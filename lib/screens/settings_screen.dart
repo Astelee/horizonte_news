@@ -400,12 +400,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
       for (final ref in [
         db.collection('banned_users').doc(uid),
         db.collection('presence').doc(uid),
-        db.collection('usernames').doc(uid),
       ]) {
         try {
           await ref.delete();
         } catch (_) {}
       }
+
+      // 4b. Libera o @ID (usernames/{id}); a leitura vem ANTES de apagar
+      // users_xp, que é de onde sai o ID atual.
+      try {
+        final xp = await db.collection('users_xp').doc(uid).get();
+        final name = xp.data()?['username'] as String?;
+        if (name != null && name.isNotEmpty) {
+          await db.collection('usernames').doc(name.toLowerCase()).delete();
+        }
+      } catch (_) {}
 
       // 5. Check-ins (subcoleção de users_xp) antes do doc principal
       await _deleteSubcollection(db, 'users_xp/$uid/checkins');
