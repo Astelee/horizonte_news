@@ -7,6 +7,7 @@ import '../services/app_notification_service.dart';
 import '../services/checkin_reminder_service.dart';
 import '../services/notification_service.dart';
 import '../services/private_profile_service.dart';
+import '../services/username_service.dart';
 import '../services/xp_service.dart';
 
 class UserXpProvider with ChangeNotifier, WidgetsBindingObserver {
@@ -185,6 +186,9 @@ class UserXpProvider with ChangeNotifier, WidgetsBindingObserver {
     });
 
     NotificationService.syncPremiumTier(uid, tier);
+
+    // Contas antigas ainda não têm a reserva usernames/{id}: cria agora.
+    UsernameService.ensureReserved(uid, _data.username);
 
     // Aviso de "assinatura perto de vencer" (até 3 dias antes). O
     // serviço só age dentro da janela e uma vez por vencimento.
