@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -8,21 +9,29 @@ import 'package:flutter/scheduler.dart';
 /// Tudo é desenhado por UM único CustomPainter (sem imagens, sem pacotes),
 /// dirigido por um Ticker. Camadas, de trás para frente:
 ///  1. brilho ambiente que "respira" (e acende nos relâmpagos);
-///  2. anéis de energia girando + faíscas em órbita + onda de choque;
-///  3. línguas de fogo atrás das letras;
-///  4. letras H e N com gradiente de fogo, núcleo quente e brilho que varre;
-///  5. descargas elétricas serpenteando pelas letras;
-///  6. relâmpagos que caem do anel até as letras;
-///  7. brasas e faíscas subindo.
+///  2. onda de choque que se expande;
+///  3. letras H e N com gradiente de fogo, núcleo quente e brilho que varre;
+///  4. descargas elétricas serpenteando pelas letras;
+///  5. relâmpagos que caem de fora até as letras.
 ///
 /// O desenho é "sem estado": cada quadro é função só do tempo [t], então não
 /// há listas de partículas para atualizar nem lixo para o coletor.
 /// Respeita "reduzir animações" do sistema (mostra um quadro estático).
 class HnFireLogo extends StatefulWidget {
-  const HnFireLogo({Key? key, this.width = 200}) : super(key: key);
+  const HnFireLogo({
+    Key? key,
+    this.width = 200,
+    this.delay = Duration.zero,
+  }) : super(key: key);
 
   /// Largura em pixels lógicos. A altura é 75% disso.
   final double width;
+
+  /// Espera antes de começar a desenhar/animar. O espaço do logo já fica
+  /// reservado (a tela não "pula"), mas o desenho pesado só começa depois,
+  /// com a tela já visível, e entra com um fade. Evita a travada de
+  /// "carregar tudo de uma vez" na abertura da tela.
+  final Duration delay;
 
   @override
   State<HnFireLogo> createState() => _HnFireLogoState();
@@ -33,14 +42,22 @@ class _HnFireLogoState extends State<HnFireLogo>
   late final Ticker _ticker;
   final ValueNotifier<double> _time = ValueNotifier<double>(0);
   bool _reduceMotion = false;
+  bool _show = false;
+  Timer? _delayTimer;
 
   @override
   void initState() {
     super.initState();
     _ticker = createTicker((elapsed) {
       _time.value = elapsed.inMicroseconds / 1000000.0;
-    })
-      ..start();
+    });
+    _delayTimer = Timer(widget.delay, _reveal);
+  }
+
+  void _reveal() {
+    if (!mounted) return;
+    setState(() => _show = true);
+    if (!_reduceMotion && !_ticker.isActive) _ticker.start();
   }
 
   @override
@@ -52,7 +69,7 @@ class _HnFireLogoState extends State<HnFireLogo>
       if (reduce) {
         _ticker.stop();
         _time.value = 3.1; // um quadro estático bonito
-      } else if (!_ticker.isActive) {
+      } else if (_show && !_ticker.isActive) {
         _ticker.start();
       }
     }
@@ -60,6 +77,7 @@ class _HnFireLogoState extends State<HnFireLogo>
 
   @override
   void dispose() {
+    _delayTimer?.cancel();
     _ticker.dispose();
     _time.dispose();
     super.dispose();
@@ -75,7 +93,15 @@ class _HnFireLogoState extends State<HnFireLogo>
         child: SizedBox(
           width: w,
           height: w * 0.75,
-          child: CustomPaint(painter: _HnFirePainter(_time, w / 200.0)),
+          child: AnimatedOpacity(
+            opacity: _show ? 1.0 : 0.0,
+            duration: const Duration(milliseconds: 500),
+            curve: Curves.easeOut,
+            // Só cria o desenho depois do atraso.
+            child: _show
+                ? CustomPaint(painter: _HnFirePainter(_time, w / 200.0))
+                : null,
+          ),
         ),
       ),
     );
@@ -85,31 +111,6 @@ class _HnFireLogoState extends State<HnFireLogo>
 // ════════════════════════════════════════════════════════════════════
 // PINTOR
 // ════════════════════════════════════════════════════════════════════
-
-class _Ember {
-  const _Ember({
-    required this.x,
-    required this.y,
-    required this.rise,
-    required this.period,
-    required this.offset,
-    required this.size,
-    required this.freq,
-    required this.amp,
-    required this.phase,
-    required this.drift,
-    required this.spark,
-  });
-
-  final double x, y, rise, period, offset, size, freq, amp, phase, drift;
-  final bool spark;
-}
-
-class _Anchor {
-  const _Anchor(this.pos, this.size);
-  final Offset pos;
-  final double size; // 0..1 — tamanho relativo da chama
-}
 
 class _Bolt {
   const _Bolt(this.main, this.branches, this.intensity);
@@ -174,53 +175,7 @@ class _HnFirePainter extends CustomPainter {
     return p;
   }();
 
-  // Onde nascem as chamas (pontas das letras, diagonal do N, travessa do H).
-  static final List<_Anchor> _anchors = () {
-    const hl = _lx;
-    const hr = _lx + _lw;
-    const nl = _lx + _lw + _gap;
-    const nr = _lx + 2 * _lw + _gap;
-    final list = <_Anchor>[
-      const _Anchor(Offset(hl, _top + 2), 1.0),
-      const _Anchor(Offset(hr, _top + 2), 1.0),
-      const _Anchor(Offset(nl, _top + 2), 1.0),
-      const _Anchor(Offset(nr, _top + 2), 1.0),
-    ];
-    for (final f in const [0.2, 0.4, 0.6, 0.8]) {
-      list.add(_Anchor(
-        Offset(ui.lerpDouble(nl, nr, f)!, ui.lerpDouble(_top, _bot, f)! - 2),
-        0.75,
-      ));
-    }
-    for (final f in const [0.3, 0.7]) {
-      list.add(_Anchor(Offset(ui.lerpDouble(hl, hr, f)!, _cy - 2), 0.65));
-    }
-    return list;
-  }();
-
-  static final List<_Ember> _embers = List.generate(44, (i) {
-    final r = math.Random(i * 6151 + 17);
-    final spark = i % 6 == 0;
-    return _Ember(
-      x: _lx - 4 + r.nextDouble() * (_totalW + 8),
-      y: _top - 2 + r.nextDouble() * r.nextDouble() * 40,
-      rise: (spark ? 46 : 34) + r.nextDouble() * 44,
-      period: spark ? 0.9 + r.nextDouble() * 0.8 : 1.6 + r.nextDouble() * 1.9,
-      offset: r.nextDouble(),
-      size: spark ? 1.1 : 1.3 + r.nextDouble() * 2.1,
-      freq: 1.0 + r.nextDouble() * 2.0,
-      amp: 3 + r.nextDouble() * 9,
-      phase: r.nextDouble() * math.pi * 2,
-      drift: (r.nextDouble() - 0.5) * 14,
-      spark: spark,
-    );
-  });
-
   // ── Util ──────────────────────────────────────────────────────────
-  static double _noise(double x) =>
-      (math.sin(x * 1.7) + math.sin(x * 2.9 + 1.3) + math.sin(x * 4.3 + 2.1)) /
-      3;
-
   static Color _a(Color c, double opacity) =>
       c.withOpacity(opacity.clamp(0.0, 1.0).toDouble());
 
@@ -238,11 +193,9 @@ class _HnFirePainter extends CustomPainter {
 
     _paintAmbient(canvas, t, ignite, flash);
     _paintRings(canvas, t, ignite, flash);
-    _paintFlames(canvas, t, ignite);
     _paintLetters(canvas, t, ignite, flash);
     _paintCrackle(canvas, t, ignite);
     if (bolt != null) _paintBolt(canvas, bolt);
-    _paintEmbers(canvas, t, ignite);
 
     canvas.restore();
   }
@@ -265,148 +218,21 @@ class _HnFirePainter extends CustomPainter {
     canvas.drawCircle(_c, r, paint);
   }
 
-  // 2. Anéis, órbitas e onda de choque ───────────────────────────────
+  // 2. Onda de choque ─────────────────────────────────────────────────
   void _paintRings(Canvas canvas, double t, double ignite, double flash) {
-    final rot = t * 0.9;
-
-    // Anel base, bem sutil.
+    // Uma onda que se expande a cada 3,2 s.
+    if (t <= 1.2) return;
+    final u = (t % 3.2) / 3.2;
+    final eased = Curves.easeOut.transform(u);
     canvas.drawCircle(
       _c,
-      _ringR,
+      28 + 52 * eased,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.8
-        ..color = _a(_orange, (0.18 + 0.25 * flash) * ignite),
-    );
-
-    // Anel com gradiente girando.
-    final ringRect = Rect.fromCircle(center: _c, radius: _ringR);
-    canvas.drawCircle(
-      _c,
-      _ringR,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = 1.9 * ignite
-        ..shader = SweepGradient(
-          colors: const [
-            Color(0x00FF6B00),
-            Color(0xE6FF6B00),
-            Color(0xFFFFD54F),
-            Color(0x00FF6B00),
-            Color(0x00FF6B00),
-          ],
-          stops: const [0.0, 0.3, 0.5, 0.62, 1.0],
-          transform: GradientRotation(rot),
-        ).createShader(ringRect),
-    );
-
-    // Anel tracejado girando ao contrário.
-    final dashRect = Rect.fromCircle(center: _c, radius: 58);
-    final dash = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 1.4
-      ..color = _a(const Color(0xFFFF8A3D), 0.38 * ignite);
-    const dashes = 14;
-    for (var i = 0; i < dashes; i++) {
-      final start = -t * 0.6 + i * (math.pi * 2 / dashes);
-      canvas.drawArc(dashRect, start, 0.2, false, dash);
-    }
-
-    // Faíscas em órbita, com rastro.
-    final spark = Paint()..blendMode = BlendMode.plus;
-    for (var k = 0; k < 3; k++) {
-      final head = rot + k * (math.pi * 2 / 3);
-      for (var j = 0; j < 10; j++) {
-        final ang = head - j * 0.07;
-        final f = 1 - j / 10;
-        spark.color = _a(_yellow, 0.85 * f * ignite);
-        canvas.drawCircle(
-          _c + Offset(math.cos(ang), math.sin(ang)) * _ringR,
-          0.5 + 2.2 * f,
-          spark,
-        );
-      }
-      final glow = Paint()
+        ..strokeWidth = 1.6 * (1 - u) + 0.3
         ..blendMode = BlendMode.plus
-        ..color = _a(_orange, 0.7 * ignite)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
-      canvas.drawCircle(
-        _c + Offset(math.cos(head), math.sin(head)) * _ringR,
-        4.5,
-        glow,
-      );
-    }
-
-    // Onda de choque a cada 3,2 s.
-    if (t > 1.2) {
-      final u = (t % 3.2) / 3.2;
-      final eased = Curves.easeOut.transform(u);
-      canvas.drawCircle(
-        _c,
-        28 + 52 * eased,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6 * (1 - u) + 0.3
-          ..blendMode = BlendMode.plus
-          ..color = _a(_orange, 0.38 * math.pow(1 - u, 2).toDouble()),
-      );
-    }
-  }
-
-  // 3. Chamas atrás das letras ───────────────────────────────────────
-  void _paintFlames(Canvas canvas, double t, double ignite) {
-    for (var i = 0; i < _anchors.length; i++) {
-      final a = _anchors[i];
-      final n = _noise(t * 3.1 + i * 7.3);
-      final n2 = _noise(t * 5.3 + i * 3.1 + 11);
-      final hf = (10 + 16 * a.size) * (0.82 + 0.3 * n) * ignite;
-      if (hf < 1) continue;
-      final wf = 3.4 + 2.4 * a.size;
-      final sway = n2 * 3.6;
-      final x = a.pos.dx;
-      final y = a.pos.dy;
-
-      canvas.drawPath(
-        _flamePath(x, y, wf, hf, sway),
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2)
-          ..shader = ui.Gradient.linear(
-            Offset(x, y),
-            Offset(x, y - hf),
-            [
-              _a(_orange, 0.85),
-              _a(_red, 0.45),
-              _a(_red, 0.0),
-            ],
-            const [0.0, 0.55, 1.0],
-          ),
-      );
-      canvas.drawPath(
-        _flamePath(x, y, wf * 0.55, hf * 0.62, sway * 0.6),
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2)
-          ..shader = ui.Gradient.linear(
-            Offset(x, y),
-            Offset(x, y - hf * 0.62),
-            [
-              _a(_yellow, 0.9),
-              _a(_cream, 0.0),
-            ],
-          ),
-      );
-    }
-  }
-
-  static Path _flamePath(double x, double y, double w, double h, double sway) {
-    return Path()
-      ..moveTo(x - w, y)
-      ..quadraticBezierTo(x - w * 0.9, y - h * 0.5, x + sway, y - h)
-      ..quadraticBezierTo(x + w * 0.9, y - h * 0.5, x + w, y)
-      ..close();
+        ..color = _a(_orange, 0.38 * math.pow(1 - u, 2).toDouble()),
+    );
   }
 
   // 4. Letras ─────────────────────────────────────────────────────────
@@ -421,20 +247,13 @@ class _HnFirePainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..strokeWidth = w;
 
-    // Brilho largo (laranja) e muito largo (vermelho).
+    // Brilho largo (laranja).
     canvas.drawPath(
       _letters,
       stroke(_stroke + 12)
         ..blendMode = BlendMode.plus
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9)
         ..color = _a(_orange, (0.55 * flick + 0.35 * flash) * ignite),
-    );
-    canvas.drawPath(
-      _letters,
-      stroke(_stroke + 22)
-        ..blendMode = BlendMode.plus
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16)
-        ..color = _a(_red, (0.30 + 0.25 * flash) * ignite),
     );
 
     // Corpo + núcleo + brilho que varre, numa camada só (fade-in).
@@ -633,52 +452,6 @@ class _HnFirePainter extends CustomPainter {
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5)
         ..color = _a(Colors.white, 0.85 * i),
     );
-  }
-
-  // 7. Brasas e faíscas ─────────────────────────────────────────────
-  void _paintEmbers(Canvas canvas, double t, double ignite) {
-    final p = Paint()..blendMode = BlendMode.plus;
-    final streak = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 1.0
-      ..blendMode = BlendMode.plus;
-
-    for (final e in _embers) {
-      final u = ((t / e.period) + e.offset) % 1.0;
-      final fadeIn = (u * 6).clamp(0.0, 1.0).toDouble();
-      final alpha = fadeIn * math.pow(1 - u, 1.4).toDouble() * ignite;
-      if (alpha <= 0.01) continue;
-
-      Offset at(double uu) => Offset(
-            e.x + math.sin(uu * math.pi * 2 * e.freq + e.phase) * e.amp * uu + uu * e.drift,
-            e.y - uu * e.rise,
-          );
-      final pos = at(u);
-
-      final Color color;
-      if (u < 0.35) {
-        color = Color.lerp(_cream, const Color(0xFFFFB300), u / 0.35)!;
-      } else if (u < 0.7) {
-        color = Color.lerp(
-            const Color(0xFFFFB300), const Color(0xFFFF5A00), (u - 0.35) / 0.35)!;
-      } else {
-        color = Color.lerp(
-            const Color(0xFFFF5A00), const Color(0xFFC62828), (u - 0.7) / 0.3)!;
-      }
-
-      if (e.spark) {
-        streak.color = _a(const Color(0xFFFFE082), alpha);
-        canvas.drawLine(at((u - 0.05).clamp(0.0, 1.0).toDouble()), pos, streak);
-        continue;
-      }
-
-      final radius = (e.size * (1 - u * 0.75)).clamp(0.3, 4.0).toDouble();
-      p.color = _a(color, alpha * 0.28);
-      canvas.drawCircle(pos, radius * 2.6, p);
-      p.color = _a(color, alpha * 0.95);
-      canvas.drawCircle(pos, radius, p);
-    }
   }
 
   @override
