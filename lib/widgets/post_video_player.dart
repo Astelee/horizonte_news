@@ -133,14 +133,40 @@ class _PostVideoPlayerState extends State<PostVideoPlayer> {
     // Presets fixos e o modo "Livre" (custom) usam a proporção definida
     // em [config]; o modo original segue a proporção real do vídeo, sem
     // cortar nada.
-    final boxAspectRatio = isCropped
-        ? (config.fixedAspectRatio ?? config.customAspectRatio)
-        : videoAspectRatio;
+    // Recorte livre: a proporção vem do retângulo escolhido no editor.
+    final boxAspectRatio = config.hasFreeCrop
+        ? (config.cropWidth! * videoAspectRatio) / config.cropHeight!
+        : isCropped
+            ? (config.fixedAspectRatio ?? config.customAspectRatio)
+            : videoAspectRatio;
 
     // Quando há corte, aplica o mesmo zoom + deslocamento definidos no
     // editor de enquadramento, para o post exibir exatamente o que foi
     // escolhido na hora de publicar.
-    final videoContent = isCropped
+    final videoContent = config.hasFreeCrop
+        // Recorte livre: amplia o vídeo inteiro de modo que só o
+        // retângulo escolhido (em qualquer canto) preencha a caixa.
+        ? LayoutBuilder(
+            builder: (context, c) {
+              final fullW = c.maxWidth / config.cropWidth!;
+              final fullH = c.maxHeight / config.cropHeight!;
+              return ClipRect(
+                child: Stack(
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    Positioned(
+                      left: -config.cropLeft! * fullW,
+                      top: -config.cropTop! * fullH,
+                      width: fullW,
+                      height: fullH,
+                      child: VideoPlayer(_controller),
+                    ),
+                  ],
+                ),
+              );
+            },
+          )
+        : isCropped
         ? FittedBox(
             fit: BoxFit.cover,
             child: SizedBox(
