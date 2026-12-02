@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../widgets/hn_fire_logo.dart';
 
 // ═══════════════════════════════════════════════════════════════════
 // SPLASH
@@ -13,13 +14,11 @@ class SplashLoading extends StatefulWidget {
 
 class _SplashLoadingState extends State<SplashLoading>
     with TickerProviderStateMixin {
-  late AnimationController _pulseCtrl;
   late AnimationController _progressCtrl;
   late AnimationController _particleCtrl;
   late AnimationController _fadeCtrl;
   late AnimationController _textCtrl;
 
-  late Animation<double> _pulseAnim;
   late Animation<double> _progressAnim;
   late Animation<double> _fadeAnim;
   late Animation<double> _textFade;
@@ -35,10 +34,6 @@ class _SplashLoadingState extends State<SplashLoading>
   @override
   void initState() {
     super.initState();
-
-    _pulseCtrl = AnimationController(
-        vsync: this, duration: const Duration(seconds: 2))
-      ..repeat(reverse: true);
 
     _progressCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 2800))
@@ -56,8 +51,6 @@ class _SplashLoadingState extends State<SplashLoading>
         vsync: this, duration: const Duration(milliseconds: 500))
       ..forward();
 
-    _pulseAnim = Tween<double>(begin: 0.92, end: 1.08).animate(
-        CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
 
     _progressAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
         CurvedAnimation(parent: _progressCtrl, curve: Curves.easeInOut));
@@ -80,7 +73,6 @@ class _SplashLoadingState extends State<SplashLoading>
 
   @override
   void dispose() {
-    _pulseCtrl.dispose();
     _progressCtrl.dispose();
     _particleCtrl.dispose();
     _fadeCtrl.dispose();
@@ -109,48 +101,8 @@ class _SplashLoadingState extends State<SplashLoading>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  AnimatedBuilder(
-                    animation: _pulseAnim,
-                    builder: (_, child) => Transform.scale(
-                        scale: _pulseAnim.value, child: child),
-                    child: AnimatedBuilder(
-                      animation: _pulseCtrl,
-                      builder: (_, child) {
-                        final glow = _pulseCtrl.value;
-                        return Container(
-                          width: 100,
-                          height: 100,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: const RadialGradient(
-                              colors: [
-                                Color(0xFFFF6D00),
-                                Color(0xFFE65100),
-                                Color(0x00000000),
-                              ],
-                              stops: [0.0, 0.45, 1.0],
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFFFF6B00)
-                                    .withOpacity(0.6 * glow),
-                                blurRadius: 48,
-                                spreadRadius: 12,
-                              ),
-                              BoxShadow(
-                                color: const Color(0xFFE65100)
-                                    .withOpacity(0.3 * glow),
-                                blurRadius: 80,
-                                spreadRadius: 4,
-                              ),
-                            ],
-                          ),
-                          child: const Icon(Icons.public,
-                              size: 52, color: Colors.white),
-                        );
-                      },
-                    ),
-                  ),
+                  // Logo animado "HN": fogo, relâmpagos, órbitas e brasas.
+                  const HnFireLogo(width: 210),
                   const SizedBox(height: 28),
                   ShaderMask(
                     shaderCallback: (bounds) => const LinearGradient(
