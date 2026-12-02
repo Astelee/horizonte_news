@@ -148,10 +148,10 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     _videoFrameConfig = post?.videoFrameConfig ?? VideoFrameConfig.original;
     _displayStatus = post?.status ?? PostStatus.draft;
 
-    // Reconstrói a tela quando os campos com contador mudam, para os
-    // contadores de caracteres atualizarem em tempo real.
-    _titleCtrl.addListener(_onCounterFieldChanged);
-    _summaryCtrl.addListener(_onCounterFieldChanged);
+    // Os contadores (título, resumo e palavras do conteúdo) se atualizam
+    // sozinhos, cada um escutando o seu controller. Antes, um setState
+    // aqui reconstruía a tela inteira a cada toque/seleção — e é isso
+    // que travava ao voltar do app minimizado.
 
     _glowCtrl = AnimationController(
       vsync: this,
@@ -163,14 +163,8 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     );
   }
 
-  void _onCounterFieldChanged() {
-    if (mounted) setState(() {});
-  }
-
   @override
   void dispose() {
-    _titleCtrl.removeListener(_onCounterFieldChanged);
-    _summaryCtrl.removeListener(_onCounterFieldChanged);
     _titleCtrl.dispose();
     _summaryCtrl.dispose();
     _contentCtrl.dispose();
@@ -542,7 +536,6 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
   // ── UI ───────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     return Scaffold(
       backgroundColor: Colors.black,
       resizeToAvoidBottomInset: true,
@@ -562,8 +555,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
                       _buildAppBar(),
                       Expanded(
                         child: ListView(
-                          padding: EdgeInsets.fromLTRB(
-                              16, 12, 16, 32 + bottomInset * 0.0),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                           keyboardDismissBehavior:
                               ScrollViewKeyboardDismissBehavior.onDrag,
                           children: [
@@ -615,7 +607,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
                                   children: [
                                     _label('Conteúdo completo'),
                                     const Spacer(),
-                                    _WordCountBadge(text: _contentCtrl.text),
+                                    _WordCountBadge(controller: _contentCtrl),
                                   ],
                                 ),
                                 const SizedBox(height: 6),
@@ -1064,7 +1056,11 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
         _uploadingCover || _uploadingVideo || _uploadingGallery;
     return Column(
       children: [
-        AnimatedBuilder(
+        // RepaintBoundary: o brilho pulsante repinta a cada frame; sem
+        // isolar, a lista inteira (campos de texto incluídos) era
+        // repintada junto, o tempo todo.
+        RepaintBoundary(
+          child: AnimatedBuilder(
           animation: _glowAnim,
           builder: (_, child) => Container(
             decoration: BoxDecoration(
@@ -1100,6 +1096,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
               ),
             ),
           ),
+        ),
         ),
         const SizedBox(height: 10),
         SizedBox(
@@ -1315,6 +1312,14 @@ class _CounterTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Só este campo se reconstrói quando o texto muda (a tela toda não).
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => _buildField(),
+    );
+  }
+
+  Widget _buildField() {
     final length = controller.text.runes.length;
     final limit = softLimit; // null = sem limite (ex.: título)
     final overLimit = limit != null && length > limit;
@@ -1395,18 +1400,51 @@ class _CounterTextField extends StatelessWidget {
 // Contador de palavras/caracteres do conteúdo completo — só
 // informativo, ao lado do label da seção.
 // ═══════════════════════════════════════════════════════════════════
-class _WordCountBadge extends StatelessWidget {
-  final String text;
-  const _WordCountBadge({required this.text});
+class _WordCountBadge extends StatefulWidget {
+  final TextEditingController controller;
+  const _WordCountBadge({required this.controller});
+
+  @override
+  State<_WordCountBadge> createState() => _WordCountBadgeState();
+}
+
+class _WordCountBadgeState extends State<_WordCountBadge> {
+  String _lastText = '';
+  int _words = 0;
+  int _chars = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _recount();
+    widget.controller.addListener(_onChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _recount() {
+    final text = widget.controller.text;
+    _lastText = text;
+    final trimmed = text.trim();
+    _words = trimmed.isEmpty ? 0 : trimmed.split(RegExp(r'\s+')).length;
+    _chars = text.runes.length;
+  }
+
+  // O controller também avisa em mudança de seleção/cursor: só recontamos
+  // (e reconstruímos) quando o texto de fato mudou.
+  void _onChanged() {
+    if (widget.controller.text == _lastText) return;
+    setState(_recount);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final trimmed = text.trim();
-    final words =
-        trimmed.isEmpty ? 0 : trimmed.split(RegExp(r'\s+')).length;
-    final chars = text.runes.length;
     return Text(
-      '$words palavras · $chars caracteres',
+      '$_words palavras · $_chars caracteres',
       style: const TextStyle(
         color: AppColors.textSecondary,
         fontSize: 10.5,
