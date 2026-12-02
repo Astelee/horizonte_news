@@ -287,9 +287,20 @@ service cloud.firestore {
     }
 
     // ── Nomes de usuário (reserva de username) ──────────────────────
-    match /usernames/{userId} {
-      allow read: if true;
-      allow write: if isOwner(userId) || isAdmin();
+    // Documento = o próprio ID em minúsculas. `get` é público (o cadastro
+    // checa disponibilidade antes de existir conta); listar é só admin.
+    // `create` só passa se o documento NÃO existe -> unicidade garantida.
+    match /usernames/{username} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.auth != null &&
+        username.matches('^[a-z0-9_]{3,20}$') &&
+        request.resource.data.keys().hasOnly(['uid', 'createdAt']) &&
+        request.resource.data.uid == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() ||
+        (request.auth != null &&
+          (resource == null || resource.data.uid == request.auth.uid));
     }
 
     // ── Aprovação de fotos de perfil (moderação manual) ───────────
