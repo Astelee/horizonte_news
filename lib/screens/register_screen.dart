@@ -88,16 +88,16 @@ class _RegisterScreenState extends State<RegisterScreen>
 
     // Novo: revalida o formulário a cada mudança para controlar o botão
     _emailController.addListener(_revalidate);
-    _passwordController.addListener(_revalidate);
-    _confirmPasswordController.addListener(_revalidate);
+    _passwordController.addListener(_onPasswordChanged);
+    _confirmPasswordController.addListener(_onPasswordChanged);
   }
 
   @override
   void dispose() {
     _usernameController.removeListener(_onUsernameChanged);
     _emailController.removeListener(_revalidate);
-    _passwordController.removeListener(_revalidate);
-    _confirmPasswordController.removeListener(_revalidate);
+    _passwordController.removeListener(_onPasswordChanged);
+    _confirmPasswordController.removeListener(_onPasswordChanged);
     _usernameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
@@ -106,6 +106,23 @@ class _RegisterScreenState extends State<RegisterScreen>
     _formAnimController.dispose();
     super.dispose();
   }
+
+  // ── Senhas em tempo real ─────────────────────────────────────────
+  // Roda a cada letra digitada em QUALQUER um dos dois campos de senha,
+  // então o aviso aparece (e some) na hora, inclusive quando o usuário
+  // volta e altera a primeira senha depois de preencher a confirmação.
+  void _onPasswordChanged() {
+    setState(() {});
+    _revalidate();
+  }
+
+  bool get _passwordsMismatch =>
+      _confirmPasswordController.text.isNotEmpty &&
+      _confirmPasswordController.text != _passwordController.text;
+
+  bool get _passwordsMatch =>
+      _confirmPasswordController.text.isNotEmpty &&
+      _confirmPasswordController.text == _passwordController.text;
 
   // ── Debounce para verificar username ─────────────────────────────
   DateTime _lastCheck = DateTime.now();
@@ -523,28 +540,58 @@ class _RegisterScreenState extends State<RegisterScreen>
                                 ),
                                 const SizedBox(height: 20),
 
-                                _buildField(
-                                  controller: _confirmPasswordController,
-                                  label: 'CONFIRMAR SENHA',
-                                  hint: '••••••••',
-                                  icon: Icons.lock_reset_rounded,
-                                  obscureText: _obscureConfirm,
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                      _obscureConfirm
-                                          ? Icons.visibility_off_outlined
-                                          : Icons.visibility_outlined,
-                                      color: const Color(0xFF616161),
-                                      size: 20,
+                                Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    _buildField(
+                                      controller: _confirmPasswordController,
+                                      label: 'CONFIRMAR SENHA',
+                                      hint: '••••••••',
+                                      icon: Icons.lock_reset_rounded,
+                                      obscureText: _obscureConfirm,
+                                      errorText: _passwordsMismatch
+                                          ? 'As senhas não coincidem'
+                                          : null,
+                                      suffixIcon: IconButton(
+                                        icon: Icon(
+                                          _obscureConfirm
+                                              ? Icons.visibility_off_outlined
+                                              : Icons.visibility_outlined,
+                                          color: const Color(0xFF616161),
+                                          size: 20,
+                                        ),
+                                        onPressed: () => setState(() =>
+                                            _obscureConfirm = !_obscureConfirm),
+                                      ),
+                                      validator: (v) {
+                                        if (v != _passwordController.text)
+                                          return 'As senhas não coincidem';
+                                        return null;
+                                      },
                                     ),
-                                    onPressed: () => setState(() =>
-                                        _obscureConfirm = !_obscureConfirm),
-                                  ),
-                                  validator: (v) {
-                                    if (v != _passwordController.text)
-                                      return 'As senhas não coincidem';
-                                    return null;
-                                  },
+                                    if (_passwordsMatch)
+                                      const Padding(
+                                        padding:
+                                            EdgeInsets.only(top: 6, left: 4),
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.check_circle_rounded,
+                                                color: Color(0xFF4CAF50),
+                                                size: 14),
+                                            SizedBox(width: 6),
+                                            Text(
+                                              'As senhas coincidem',
+                                              style: TextStyle(
+                                                color: Color(0xFF4CAF50),
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
                                 ),
                                 const SizedBox(height: 20),
 
@@ -1028,6 +1075,7 @@ class _RegisterScreenState extends State<RegisterScreen>
     TextInputType keyboardType = TextInputType.text,
     bool obscureText = false,
     Widget? suffixIcon,
+    String? errorText,
     String? Function(String?)? validator,
   }) {
     return Column(
@@ -1055,6 +1103,7 @@ class _RegisterScreenState extends State<RegisterScreen>
             prefixIcon:
                 Icon(icon, color: AppColors.primaryOrange, size: 20),
             suffixIcon: suffixIcon,
+            errorText: errorText,
             filled: true,
             fillColor: const Color(0xFF141414),
             contentPadding: const EdgeInsets.symmetric(
