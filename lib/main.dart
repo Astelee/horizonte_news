@@ -161,12 +161,8 @@ class _HorizonteNewsAppState extends State<HorizonteNewsApp> {
       ],
       supportedLocales: const [Locale('pt', 'BR')],
       home: const _AuthGate(),
-      // Observa a pilha de rotas para o botão "Fale conosco" saber em
-      // que tela está e se há diálogo/modal por cima.
+      // O atendimento fica só no menu lateral (item "Atendimento").
       navigatorObservers: [SupportRouteObserver.instance],
-      // Botão flutuante único sobre o app inteiro (ver support_fab.dart).
-      builder: (context, child) =>
-          SupportFabOverlay(child: child ?? const SizedBox.shrink()),
       onGenerateRoute: (settings) {
         final builder = AppRoutes.routes[settings.name];
         if (builder != null) {
