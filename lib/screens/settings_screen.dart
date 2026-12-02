@@ -352,72 +352,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
       // começo e qualquer falha no meio deixava a conta pela metade:
       // sem perfil, mas com comentários e ainda logada.
 
-      // 1. Remove comentários e respostas do usuário
+      // PASSOS 1 a 5 EM PARALELO.
       //
-      // Os comentários ficam em comments/{postId}/postComments/{id} e
-      // as respostas em .../{id}/replies/{id}. O código antigo
-      // buscava collectionGroup('comments'), um nome que não existe
-      // no banco (a coleção se chama 'postComments'), então NENHUM
-      // comentário era apagado. Além disso, apagar um comentário
-      // raiz não apaga as respostas dele, e apagar uma resposta não
-      // corrige o repliesCount do comentário pai.
-      await _deleteUserComments(db, uid);
-
-      // 2. Remove visualizações
-      final postViews = await db.collection('post_views').get();
-      for (final postDoc in postViews.docs) {
-        try {
-          await postDoc.reference.collection('viewers').doc(uid).delete();
-        } catch (_) {
-          // Sem viewer para este usuário neste post — segue.
-        }
-      }
-
-      // 2b. Remove as marcas de compartilhamento do usuário
-      try {
-        final postShares = await db.collection('post_shares').get();
-        for (final shareDoc in postShares.docs) {
-          try {
-            await shareDoc.reference.collection('sharers').doc(uid).delete();
-          } catch (_) {}
-        }
-      } catch (_) {}
-
-      // 3. Remove logs
-      try {
-        final adminLogs = await db
-            .collection('admin_logs')
-            .where('targetUid', isEqualTo: uid)
-            .get();
-        for (final log in adminLogs.docs) {
-          await log.reference.delete();
-        }
-      } catch (_) {
-        // Usuário comum não tem permissão de ler admin_logs — ignora.
-      }
-
-      // 4. Remove banimento, presença e username
-      for (final ref in [
-        db.collection('banned_users').doc(uid),
-        db.collection('presence').doc(uid),
-      ]) {
-        try {
-          await ref.delete();
-        } catch (_) {}
-      }
-
-      // 4b. Libera o @ID (usernames/{id}); a leitura vem ANTES de apagar
-      // users_xp, que é de onde sai o ID atual.
-      try {
-        final xp = await db.collection('users_xp').doc(uid).get();
-        final name = xp.data()?['username'] as String?;
-        if (name != null && name.isNotEmpty) {
-          await db.collection('usernames').doc(name.toLowerCase()).delete();
-        }
-      } catch (_) {}
-
-      // 5. Check-ins (subcoleção de users_xp) antes do doc principal
-      await _deleteSubcollection(db, 'users_xp/$uid/checkins');
+      // Antes, cada passo esperava o anterior e, dentro dele, cada
+      // post/comentário esperava o anterior (centenas de idas e voltas
+      // ao servidor, uma de cada vez): era isso que levava 30 s+.
+      // Estes passos não dependem uns dos outros, então rodam juntos;
+      // só o perfil (passo 6) espera todos terminarem, como antes.
+      //
+      //  • comentários e respostas do usuário (ver _deleteUserComments);
+      //  • visualizações (post_views/*/viewers/{uid});
+      //  • marcas de compartilhamento (post_shares/*/sharers/{uid});
+      //  • logs de admin sobre o usuário (usuário comum não tem
+      //    permissão de ler: ignorado);
+      //  • banimento, presença e a reserva do @ID — a leitura de
+      //    users_xp (de onde sai o ID) acontece aqui, ANTES do passo 6
+      //    que apaga o documento;
+      //  • check-ins (subcoleção de users_xp), antes do doc principal.
+      await Future.wait([
+        _deleteUserComments(db, uid),
+        _deleteUserMarks(db, 'post_views', 'viewers', uid),
+        _deleteUserMarks(db, 'post_shares', 'sharers', uid,
+            bestEffort: true),
+        _deleteAdminLogsAbout(db, uid),
+        _deleteIdentityDocs(db, uid),
+        _deleteSubcollection(db, 'users_xp/$uid/checkins'),
+      ]);
 
       // 6. Perfil e XP — por último, depois de tudo que dependia deles
       await PrivateProfileService.instance.deleteOwn();
@@ -501,18 +461,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _deleteUserComments(FirebaseFirestore db, String uid) async {
     final posts = await db.collection('comments').get();
 
-    for (final post in posts.docs) {
+    // Posts em paralelo (6 por vez) e, dentro de cada post, comentários
+    // em paralelo (10 por vez). Antes era tudo um de cada vez.
+    await _forEachInParallel(posts.docs, 6, (post) async {
       final roots = await post.reference.collection('postComments').get();
-
-      for (final root in roots.docs) {
+      await _forEachInParallel(roots.docs, 10, (root) async {
         final rootData = root.data();
 
         if (rootData['userId'] == uid) {
           try {
             await root.reference.delete();
           } catch (_) {}
-          continue;
+          return;
         }
+
+        // Comentário de outra pessoa SEM respostas (repliesCount = 0):
+        // não há resposta minha para apagar, então pula a consulta. É
+        // o caso da grande maioria dos comentários. Se o campo não
+        // existir, consulta como antes.
+        final count = rootData['repliesCount'];
+        if (count is num && count <= 0) return;
 
         // Comentário de outra pessoa: procura respostas MINHAS nele.
         QuerySnapshot<Map<String, dynamic>> mine;
@@ -522,9 +490,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               .where('userId', isEqualTo: uid)
               .get();
         } catch (_) {
-          continue;
+          return;
         }
 
+        // Em sequência dentro do MESMO comentário pai: cada exclusão
+        // mexe no repliesCount dele (-1 por vez, como as regras exigem).
         for (final r in mine.docs) {
           // Apaga a resposta E ajusta o contador do comentário pai no
           // MESMO batch: as regras só aceitam repliesCount -1 junto da
@@ -545,13 +515,112 @@ class _SettingsScreenState extends State<SettingsScreen> {
             } catch (_) {}
           }
         }
-      }
-    }
+      });
+    });
   }
 
   // ================================================================
-  // HELPER PARA SUBCOLEÇÕES
+  // HELPERS DA EXCLUSÃO DE CONTA
   // ================================================================
+
+  /// Roda [job] para cada item, [size] por vez, esperando cada grupo.
+  Future<void> _forEachInParallel<T>(
+    List<T> items,
+    int size,
+    Future<void> Function(T item) job,
+  ) async {
+    for (var i = 0; i < items.length; i += size) {
+      final end = i + size > items.length ? items.length : i + size;
+      await Future.wait(items.sublist(i, end).map(job));
+    }
+  }
+
+  /// Apaga o documento do usuário em `{parentCol}/{postId}/{subCol}/{uid}`
+  /// para TODOS os posts, em lotes de 400 (um único envio por lote em vez
+  /// de uma ida ao servidor por post). Apagar um documento que não existe
+  /// é permitido pelas regras (só exige ser o dono), então não precisa
+  /// checar antes.
+  ///
+  /// [bestEffort]: engole erros (usado nos compartilhamentos, que nunca
+  /// devem impedir a exclusão da conta).
+  Future<void> _deleteUserMarks(
+    FirebaseFirestore db,
+    String parentCol,
+    String subCol,
+    String uid, {
+    bool bestEffort = false,
+  }) async {
+    try {
+      final snap = await db.collection(parentCol).get();
+      final refs = snap.docs
+          .map((d) => d.reference.collection(subCol).doc(uid))
+          .toList();
+
+      for (var i = 0; i < refs.length; i += 400) {
+        final end = i + 400 > refs.length ? refs.length : i + 400;
+        final chunk = refs.sublist(i, end);
+        try {
+          final batch = db.batch();
+          for (final r in chunk) {
+            batch.delete(r);
+          }
+          await batch.commit();
+        } catch (_) {
+          // Se o lote inteiro for recusado, tenta um a um (em paralelo).
+          await Future.wait(chunk.map((r) async {
+            try {
+              await r.delete();
+            } catch (_) {}
+          }));
+        }
+      }
+    } catch (_) {
+      if (!bestEffort) rethrow;
+    }
+  }
+
+  Future<void> _deleteAdminLogsAbout(FirebaseFirestore db, String uid) async {
+    try {
+      final adminLogs = await db
+          .collection('admin_logs')
+          .where('targetUid', isEqualTo: uid)
+          .get();
+      if (adminLogs.docs.isEmpty) return;
+      final batch = db.batch();
+      for (final log in adminLogs.docs) {
+        batch.delete(log.reference);
+      }
+      await batch.commit();
+    } catch (_) {
+      // Usuário comum não tem permissão de ler admin_logs — ignora.
+    }
+  }
+
+  /// Banimento, presença e reserva do @ID. A leitura de users_xp (de onde
+  /// sai o ID atual) precisa acontecer antes de o perfil ser apagado.
+  Future<void> _deleteIdentityDocs(FirebaseFirestore db, String uid) async {
+    final jobs = <Future<void>>[
+      for (final ref in [
+        db.collection('banned_users').doc(uid),
+        db.collection('presence').doc(uid),
+      ])
+        () async {
+          try {
+            await ref.delete();
+          } catch (_) {}
+        }(),
+      () async {
+        try {
+          final xp = await db.collection('users_xp').doc(uid).get();
+          final name = xp.data()?['username'] as String?;
+          if (name != null && name.isNotEmpty) {
+            await db.collection('usernames').doc(name.toLowerCase()).delete();
+          }
+        } catch (_) {}
+      }(),
+    ];
+    await Future.wait(jobs);
+  }
 
   Future<void> _deleteSubcollection(
     FirebaseFirestore db,
@@ -567,8 +636,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           .collection(parts.last)
           .get();
 
-      for (final doc in snap.docs) {
-        await doc.reference.delete();
+      if (snap.docs.isEmpty) return;
+
+      // Em lotes de 400 (limite do Firestore é 500 por lote), em vez de
+      // um documento por vez.
+      for (var i = 0; i < snap.docs.length; i += 400) {
+        final end = i + 400 > snap.docs.length ? snap.docs.length : i + 400;
+        final batch = db.batch();
+        for (final doc in snap.docs.sublist(i, end)) {
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
       }
     } catch (_) {
       // Ignora se a subcoleção não existir.
