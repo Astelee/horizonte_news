@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import '../../../config/app_colors.dart';
 import '../../../models/post_model.dart';
+import 'free_crop_overlay.dart';
 
 /// Tela de ajuste de enquadramento do vídeo, aberta a partir do editor
 /// de notícia logo depois que o usuário escolhe o arquivo de vídeo.
@@ -15,9 +16,10 @@ import '../../../models/post_model.dart';
 /// - Presets prontos (Original, 16:9, 1:1, 4:5, 9:16): a caixa muda de
 ///   proporção; dentro dela dá pra arrastar o vídeo para escolher que
 ///   parte fica visível (pan) e usar o slider de zoom.
-/// - Personalizado: o usuário arrasta um controle para ajustar a
-///   proporção da caixa livremente, além de também poder mover/ampliar
-///   o vídeo dentro dela.
+/// - Livre: o vídeo aparece inteiro com uma caixa de recorte por cima.
+///   Arrasta-se dentro dela para mover, e pelos cantos/bordas para
+///   redimensionar, sem proporção travada — dá para focar em qualquer
+///   canto do vídeo.
 ///
 /// Retorna (via Navigator.pop) o [VideoFrameConfig] escolhido, ou null
 /// se o usuário cancelar.
@@ -45,9 +47,11 @@ class _VideoFrameEditorState extends State<VideoFrameEditor> {
   late double _offsetX;
   late double _offsetY;
 
-  // Faixa de proporção livre (largura/altura) para o modo personalizado.
-  static const double _minCustomRatio = 9 / 16; // bem vertical
-  static const double _maxCustomRatio = 16 / 9; // bem horizontal
+  // Caixa do recorte livre, em frações (0..1) do quadro original.
+  static const Rect _defaultFreeRect = Rect.fromLTRB(0.1, 0.1, 0.9, 0.9);
+  late Rect _freeRect;
+
+  bool get _isFree => _preset == VideoFramePreset.custom;
 
   @override
   void initState() {
@@ -58,6 +62,10 @@ class _VideoFrameEditorState extends State<VideoFrameEditor> {
     _zoom = initial.zoom;
     _offsetX = initial.offsetX;
     _offsetY = initial.offsetY;
+    _freeRect = initial.hasFreeCrop
+        ? Rect.fromLTWH(initial.cropLeft!, initial.cropTop!,
+            initial.cropWidth!, initial.cropHeight!)
+        : _defaultFreeRect;
 
     _controller = VideoPlayerController.file(widget.videoFile)
       ..initialize().then((_) {
@@ -93,7 +101,8 @@ class _VideoFrameEditorState extends State<VideoFrameEditor> {
       case VideoFramePreset.ratio9x16:
         return 9 / 16;
       case VideoFramePreset.custom:
-        return _customAspectRatio;
+        // Recorte livre: a proporção sai do retângulo escolhido.
+        return (_freeRect.width * _videoAspectRatio) / _freeRect.height;
     }
   }
 
@@ -111,7 +120,9 @@ class _VideoFrameEditorState extends State<VideoFrameEditor> {
   }
 
   void _onPanUpdate(DragUpdateDetails details, Size boxSize) {
-    if (!_isCropped) return; // sem corte, não há o que arrastar
+    // Sem corte não há o que arrastar; no modo livre quem trata os
+    // gestos é a própria caixa de recorte.
+    if (!_isCropped || _isFree) return;
     setState(() {
       // Converte o arrasto em pixels para um deslocamento normalizado
       // (-1..1), relativo ao tamanho da caixa — arrastar a tela inteira
@@ -123,13 +134,25 @@ class _VideoFrameEditorState extends State<VideoFrameEditor> {
     });
   }
 
-  VideoFrameConfig get _resultConfig => VideoFrameConfig(
-        preset: _preset,
-        customAspectRatio: _customAspectRatio,
-        zoom: _zoom,
-        offsetX: _offsetX,
-        offsetY: _offsetY,
+  VideoFrameConfig get _resultConfig {
+    if (_isFree) {
+      return VideoFrameConfig(
+        preset: VideoFramePreset.custom,
+        customAspectRatio: _boxAspectRatio,
+        cropLeft: _freeRect.left,
+        cropTop: _freeRect.top,
+        cropWidth: _freeRect.width,
+        cropHeight: _freeRect.height,
       );
+    }
+    return VideoFrameConfig(
+      preset: _preset,
+      customAspectRatio: _customAspectRatio,
+      zoom: _zoom,
+      offsetX: _offsetX,
+      offsetY: _offsetY,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -169,7 +192,39 @@ class _VideoFrameEditorState extends State<VideoFrameEditor> {
     );
   }
 
+  Widget _buildFreePreview() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth - 32;
+        final maxH = constraints.maxHeight - 24;
+        final ratio = _videoAspectRatio;
+
+        double w = maxW;
+        double h = w / ratio;
+        if (h > maxH) {
+          h = maxH;
+          w = h * ratio;
+        }
+        return SizedBox(
+          width: w,
+          height: h,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              VideoPlayer(_controller),
+              FreeCropOverlay(
+                rect: _freeRect,
+                onChanged: (r) => setState(() => _freeRect = r),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildPreview() {
+    if (_isFree) return _buildFreePreview();
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxW = constraints.maxWidth - 32;
@@ -266,29 +321,30 @@ class _VideoFrameEditorState extends State<VideoFrameEditor> {
               ],
             ),
           ),
-          if (_preset == VideoFramePreset.custom) ...[
-            const SizedBox(height: 6),
+          if (_isFree) ...[
+            const SizedBox(height: 8),
             Row(
               children: [
-                const Icon(Icons.crop_portrait_rounded,
-                    color: Colors.white38, size: 16),
-                Expanded(
-                  child: Slider(
-                    value: _customAspectRatio.clamp(
-                        _minCustomRatio, _maxCustomRatio),
-                    min: _minCustomRatio,
-                    max: _maxCustomRatio,
-                    activeColor: AppColors.primaryOrange,
-                    inactiveColor: Colors.white24,
-                    onChanged: (v) => setState(() => _customAspectRatio = v),
+                const Expanded(
+                  child: Text(
+                    'Mova a caixa e puxe os cantos ou as bordas para '
+                    'escolher exatamente a área que vai aparecer',
+                    style: TextStyle(color: Colors.white54, fontSize: 11.5),
                   ),
                 ),
-                const Icon(Icons.crop_landscape_rounded,
-                    color: Colors.white38, size: 16),
+                TextButton.icon(
+                  onPressed: () =>
+                      setState(() => _freeRect = const Rect.fromLTRB(0, 0, 1, 1)),
+                  icon: const Icon(Icons.fit_screen_rounded,
+                      size: 16, color: AppColors.primaryOrange),
+                  label: const Text('Tela toda',
+                      style: TextStyle(
+                          color: AppColors.primaryOrange, fontSize: 12)),
+                ),
               ],
             ),
           ],
-          if (_isCropped) ...[
+          if (_isCropped && !_isFree) ...[
             const SizedBox(height: 4),
             Row(
               children: [
