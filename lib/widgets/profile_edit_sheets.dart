@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../config/app_colors.dart';
 import '../services/avatar_upload_service.dart';
 import '../services/avatar_approval_service.dart';
+import '../services/username_service.dart';
 import 'app_messenger.dart';
 import 'avatar_crop_screen.dart';
 
@@ -211,18 +212,14 @@ void showEditUsernameSheet(
           setModalState(() => checkingUsername = true);
 
           try {
-            final query = await FirebaseFirestore.instance
-                .collection('users_xp')
-                .where('username', isEqualTo: username.toLowerCase())
-                .limit(1)
-                .get();
-
-            usernameAvailable = query.docs.isEmpty;
-            usernameError =
-                query.docs.isEmpty ? null : 'Este ID já está em uso.';
+            final available = await UsernameService.isAvailable(username);
+            usernameAvailable = available;
+            usernameError = available ? null : 'Este ID já está em uso.';
             checkingUsername = false;
             setModalState(() {});
           } catch (_) {
+            usernameAvailable = false;
+            usernameError = 'Não foi possível verificar o ID.';
             checkingUsername = false;
             setModalState(() {});
           }
@@ -377,12 +374,21 @@ void showEditUsernameSheet(
                             if (user == null) return;
 
                             try {
-                              await FirebaseFirestore.instance
-                                  .collection('users_xp')
-                                  .doc(user.uid)
-                                  .set({
-                                'username': newUsername,
-                              }, SetOptions(merge: true));
+                              // Troca a reserva e o perfil de forma atômica.
+                              final batch = FirebaseFirestore.instance.batch();
+                              UsernameService.reserve(
+                                  batch, newUsername, user.uid);
+                              if (currentUsername != null &&
+                                  currentUsername != newUsername) {
+                                UsernameService.release(batch, currentUsername);
+                              }
+                              batch.set(
+                                  FirebaseFirestore.instance
+                                      .collection('users_xp')
+                                      .doc(user.uid),
+                                  {'username': newUsername},
+                                  SetOptions(merge: true));
+                              await batch.commit();
 
                               if (sheetContext.mounted) {
                                 Navigator.pop(sheetContext);
