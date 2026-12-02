@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -116,6 +116,18 @@ jobs:
           path: build/app/outputs/flutter-apk/Horizonte-News-${{ github.run_number }}.apk
           if-no-files-found: error
           retention-days: 7
+
+      # Publica o APK em Releases: download direto como .apk, sem zip.
+      - name: Publicar APK em Release (download direto)
+        if: ${{ inputs.tipo_build == 'apk' || inputs.tipo_build == 'ambos' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "apk-${{ github.run_number }}" \
+            "build/app/outputs/flutter-apk/Horizonte-News-${{ github.run_number }}.apk" \
+            --title "Horizonte News #${{ github.run_number }}" \
+            --notes "APK gerado automaticamente pelo build nº ${{ github.run_number }}." \
+            --target "${{ github.sha }}"
 
       # ── AAB ──────────────────────────────────────────────────
       - name: Compilar AAB Release
