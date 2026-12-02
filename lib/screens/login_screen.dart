@@ -250,7 +250,7 @@ class _LoginScreenState extends State<LoginScreen>
     return Column(
       children: [
         // Logo animado "HN": fogo, relâmpagos, órbitas e brasas.
-        const HnFireLogo(width: 190),
+        const HnFireLogo(width: 120),
         const SizedBox(height: 16),
         ShaderMask(
           shaderCallback: (bounds) => const LinearGradient(
