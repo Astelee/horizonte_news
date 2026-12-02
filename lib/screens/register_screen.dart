@@ -8,6 +8,7 @@ import '../config/app_colors.dart';
 import '../config/app_routes.dart';
 import '../widgets/app_messenger.dart';
 import '../services/private_profile_service.dart';
+import '../services/username_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({Key? key}) : super(key: key);
@@ -135,23 +136,27 @@ class _RegisterScreenState extends State<RegisterScreen>
     setState(() => _checkingUsername = true);
 
     try {
-      final query = await FirebaseFirestore.instance
-          .collection('users_xp')
-          .where('username', isEqualTo: username.toLowerCase())
-          .limit(1)
-          .get();
+      final available = await UsernameService.isAvailable(username);
 
-      if (mounted) {
+      // Ignora resposta velha: o usuário pode ter continuado digitando.
+      if (mounted && _usernameController.text.trim() == username) {
         setState(() {
-          _usernameAvailable = query.docs.isEmpty;
-          _usernameError =
-              query.docs.isEmpty ? null : 'Este ID já está em uso.';
+          _usernameAvailable = available;
+          _usernameError = available ? null : 'Este ID já está em uso.';
           _checkingUsername = false;
         });
         _revalidate();
       }
     } catch (_) {
-      if (mounted) setState(() => _checkingUsername = false);
+      // Nunca engolir em silêncio: sem isso o botão fica cinza sem motivo.
+      if (mounted) {
+        setState(() {
+          _checkingUsername = false;
+          _usernameAvailable = false;
+          _usernameError =
+              'Não foi possível verificar o ID. Confira sua internet.';
+        });
+      }
     }
   }
 
@@ -297,15 +302,12 @@ class _RegisterScreenState extends State<RegisterScreen>
 
       // E-mail e data de nascimento vão para a área PRIVADA (só o dono e
       // administradores leem). users_xp é público para todo usuário logado.
-      await PrivateProfileService.instance.saveRegistrationData(
-        email: user.email ?? '',
-        birthDate: _birthDate!,
-      );
-
-      await FirebaseFirestore.instance
-          .collection('users_xp')
-          .doc(user.uid)
-          .set({
+      // users_xp + reserva do ID no MESMO batch: se alguém pegou o ID nesse
+      // meio tempo, o batch inteiro falha e nada fica pela metade.
+      final batch = FirebaseFirestore.instance.batch();
+      UsernameService.reserve(batch, username, user.uid);
+      batch.set(
+          FirebaseFirestore.instance.collection('users_xp').doc(user.uid), {
         'uid': user.uid,
         'username': username,
         'acceptedTermsAt': FieldValue.serverTimestamp(),
@@ -321,6 +323,33 @@ class _RegisterScreenState extends State<RegisterScreen>
           'commentsPosted': 0,
         },
       }, SetOptions(merge: true));
+
+      try {
+        await batch.commit();
+      } on FirebaseException catch (e) {
+        // ID tomado numa corrida (ou falha de rede): desfaz a conta de
+        // login para o usuário poder tentar de novo com o mesmo e-mail.
+        try {
+          await user.delete();
+        } catch (_) {}
+        setState(() {
+          _usernameAvailable = false;
+          _usernameError = e.code == 'permission-denied'
+              ? 'Este ID acabou de ser usado. Escolha outro.'
+              : null;
+          _errorMessage = e.code == 'permission-denied'
+              ? 'Este ID acabou de ser usado. Escolha outro.'
+              : 'Erro ao criar conta. Tente novamente.';
+        });
+        return;
+      }
+
+      // E-mail e data de nascimento (área PRIVADA) por último: se algo
+      // acima falhar, não sobra perfil sem conta.
+      await PrivateProfileService.instance.saveRegistrationData(
+        email: user.email ?? '',
+        birthDate: _birthDate!,
+      );
 
       if (mounted) {
         Navigator.pushReplacementNamed(context, AppRoutes.home);
