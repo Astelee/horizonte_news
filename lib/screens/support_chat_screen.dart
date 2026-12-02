@@ -15,7 +15,6 @@ import '../services/support_chat_service.dart';
 import '../services/support_launcher.dart';
 import '../widgets/app_avatar.dart';
 import '../widgets/app_messenger.dart';
-import '../widgets/support_fab.dart';
 import '../features/admin/widgets/support_delete_dialogs.dart';
 
 /// Conversa de atendimento. A MESMA tela serve o usuário (sua própria
@@ -1168,10 +1167,7 @@ class _SupportChatScreenState extends State<SupportChatScreen>
           color: AppColors.backgroundElevated,
           iconColor: Colors.white,
           onSelected: (v) {
-            if (v == 'fab') {
-              SupportFabVisibility.setHidden(false);
-              AppMessenger.success('Botão "Fale conosco" reexibido');
-            } else if (v == 'clear') {
+            if (v == 'clear') {
               _clearForMe();
             } else {
               _toggleHidePreview();
@@ -1182,12 +1178,6 @@ class _SupportChatScreenState extends State<SupportChatScreen>
               const PopupMenuItem(
                 value: 'clear',
                 child: Text('Limpar conversa (só para mim)',
-                    style: TextStyle(color: Colors.white)),
-              ),
-            if (SupportFabVisibility.hidden.value)
-              const PopupMenuItem(
-                value: 'fab',
-                child: Text('Mostrar botão "Fale conosco" nas telas',
                     style: TextStyle(color: Colors.white)),
               ),
             PopupMenuItem(
