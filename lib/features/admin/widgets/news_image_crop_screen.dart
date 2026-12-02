@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../../config/app_colors.dart';
 import '../../../widgets/app_messenger.dart';
+import 'free_crop_overlay.dart';
 
 /// Resultado do recorte: bytes já recortados (PNG) e a proporção
 /// (largura/altura) real da imagem recortada.
@@ -30,7 +31,9 @@ const List<_RatioOption> _kRatios = [
 ];
 
 /// Tela de recorte de fotos do editor de notícias (capa e galeria).
-/// Usa o mesmo pacote do recorte de avatar (crop_your_image).
+/// As proporções fixas usam o pacote crop_your_image; o modo "Livre"
+/// usa uma caixa própria ([FreeCropOverlay]) que se move e se
+/// redimensiona por cantos/bordas, sem proporção travada.
 /// Retorna [NewsCropResult] via Navigator.pop, ou null se cancelar.
 class NewsImageCropScreen extends StatefulWidget {
   final Uint8List imageBytes;
@@ -46,6 +49,100 @@ class _NewsImageCropScreenState extends State<NewsImageCropScreen> {
   final _controller = CropController();
   bool _cropping = false;
   int _selected = 1; // começa em 16:9
+
+  // Modo "Livre": imagem decodificada + caixa de recorte (frações 0..1).
+  ui.Image? _decoded;
+  Rect _freeRect = const Rect.fromLTRB(0.1, 0.1, 0.9, 0.9);
+  bool get _isFree => _kRatios[_selected].ratio == null;
+
+  @override
+  void initState() {
+    super.initState();
+    decodeImageFromList(widget.imageBytes).then((img) {
+      if (!mounted) {
+        img.dispose();
+        return;
+      }
+      setState(() => _decoded = img);
+    }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _decoded?.dispose();
+    super.dispose();
+  }
+
+  /// Recorta a região escolhida no modo livre, direto da imagem original
+  /// (sem perder resolução), e devolve como PNG.
+  Future<void> _cropFree() async {
+    final img = _decoded;
+    if (img == null) return;
+    setState(() => _cropping = true);
+    try {
+      final src = Rect.fromLTWH(
+        _freeRect.left * img.width,
+        _freeRect.top * img.height,
+        _freeRect.width * img.width,
+        _freeRect.height * img.height,
+      );
+      final outW = src.width.round().clamp(1, img.width);
+      final outH = src.height.round().clamp(1, img.height);
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawImageRect(
+        img,
+        src,
+        Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
+        Paint()..filterQuality = FilterQuality.high,
+      );
+      final out = await recorder.endRecording().toImage(outW, outH);
+      final data = await out.toByteData(format: ui.ImageByteFormat.png);
+      out.dispose();
+      if (data == null) throw StateError('png');
+      await _finish(data.buffer.asUint8List());
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _cropping = false);
+      AppMessenger.error('Não foi possível recortar a foto.');
+    }
+  }
+
+  Widget _buildFreeCrop() {
+    final img = _decoded;
+    if (img == null) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.primaryOrange),
+      );
+    }
+    final ratio = img.width / img.height;
+    return LayoutBuilder(
+      builder: (context, c) {
+        double w = c.maxWidth - 24;
+        double h = w / ratio;
+        if (h > c.maxHeight - 24) {
+          h = c.maxHeight - 24;
+          w = h * ratio;
+        }
+        return Center(
+          child: SizedBox(
+            width: w,
+            height: h,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.memory(widget.imageBytes, fit: BoxFit.fill),
+                FreeCropOverlay(
+                  rect: _freeRect,
+                  onChanged: (r) => setState(() => _freeRect = r),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   Future<void> _finish(Uint8List bytes) async {
     try {
@@ -80,6 +177,10 @@ class _NewsImageCropScreenState extends State<NewsImageCropScreen> {
             onPressed: _cropping
                 ? null
                 : () {
+                    if (_isFree) {
+                      _cropFree();
+                      return;
+                    }
                     setState(() => _cropping = true);
                     _controller.crop();
                   },
@@ -106,7 +207,9 @@ class _NewsImageCropScreenState extends State<NewsImageCropScreen> {
       body: Column(
         children: [
           Expanded(
-            child: Crop(
+            child: _isFree
+                ? _buildFreeCrop()
+                : Crop(
               key: ValueKey(option.ratio),
               controller: _controller,
               image: widget.imageBytes,
