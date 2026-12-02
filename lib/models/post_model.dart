@@ -28,13 +28,36 @@ class VideoFrameConfig {
   final double offsetX;
   final double offsetY;
 
+  /// Recorte livre (só quando preset == custom): retângulo em frações
+  /// (0..1) do quadro ORIGINAL do vídeo. Qualquer área pode ser escolhida,
+  /// inclusive um canto. Nulo em posts antigos, que usam só
+  /// [customAspectRatio] + [zoom] + deslocamento.
+  final double? cropLeft;
+  final double? cropTop;
+  final double? cropWidth;
+  final double? cropHeight;
+
   const VideoFrameConfig({
     this.preset = VideoFramePreset.original,
     this.customAspectRatio = 16 / 9,
     this.zoom = 1.0,
     this.offsetX = 0.0,
     this.offsetY = 0.0,
+    this.cropLeft,
+    this.cropTop,
+    this.cropWidth,
+    this.cropHeight,
   });
+
+  /// true quando há um recorte livre válido para exibir/editar.
+  bool get hasFreeCrop =>
+      preset == VideoFramePreset.custom &&
+      cropLeft != null &&
+      cropTop != null &&
+      cropWidth != null &&
+      cropHeight != null &&
+      cropWidth! > 0 &&
+      cropHeight! > 0;
 
   static const original = VideoFrameConfig(preset: VideoFramePreset.original);
 
@@ -66,6 +89,10 @@ class VideoFrameConfig {
     double? zoom,
     double? offsetX,
     double? offsetY,
+    double? cropLeft,
+    double? cropTop,
+    double? cropWidth,
+    double? cropHeight,
   }) {
     return VideoFrameConfig(
       preset: preset ?? this.preset,
@@ -73,6 +100,10 @@ class VideoFrameConfig {
       zoom: zoom ?? this.zoom,
       offsetX: offsetX ?? this.offsetX,
       offsetY: offsetY ?? this.offsetY,
+      cropLeft: cropLeft ?? this.cropLeft,
+      cropTop: cropTop ?? this.cropTop,
+      cropWidth: cropWidth ?? this.cropWidth,
+      cropHeight: cropHeight ?? this.cropHeight,
     );
   }
 
@@ -85,6 +116,10 @@ class VideoFrameConfig {
       zoom: (raw['zoom'] as num?)?.toDouble() ?? 1.0,
       offsetX: (raw['offsetX'] as num?)?.toDouble() ?? 0.0,
       offsetY: (raw['offsetY'] as num?)?.toDouble() ?? 0.0,
+      cropLeft: (raw['cropLeft'] as num?)?.toDouble(),
+      cropTop: (raw['cropTop'] as num?)?.toDouble(),
+      cropWidth: (raw['cropWidth'] as num?)?.toDouble(),
+      cropHeight: (raw['cropHeight'] as num?)?.toDouble(),
     );
   }
 
@@ -95,6 +130,10 @@ class VideoFrameConfig {
       'zoom': zoom,
       'offsetX': offsetX,
       'offsetY': offsetY,
+      if (cropLeft != null) 'cropLeft': cropLeft,
+      if (cropTop != null) 'cropTop': cropTop,
+      if (cropWidth != null) 'cropWidth': cropWidth,
+      if (cropHeight != null) 'cropHeight': cropHeight,
     };
   }
 }
