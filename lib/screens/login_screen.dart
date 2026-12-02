@@ -5,6 +5,7 @@ import '../config/app_colors.dart';
 import '../config/app_routes.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
+import '../widgets/hn_fire_logo.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({Key? key}) : super(key: key);
@@ -26,14 +27,12 @@ class _LoginScreenState extends State<LoginScreen>
 
   late AnimationController _bgAnimController;
   late AnimationController _formAnimController;
-  late AnimationController _pulseController;
   late AnimationController _glowController;
   late AnimationController _particleController;
   late AnimationController _buttonBreatheController;
 
   late Animation<double> _formFadeAnim;
   late Animation<Offset> _formSlideAnim;
-  late Animation<double> _pulseAnim;
   late Animation<double> _glowAnim;
   late Animation<double> _buttonBreatheAnim;
 
@@ -60,11 +59,6 @@ class _LoginScreenState extends State<LoginScreen>
       duration: const Duration(milliseconds: 900),
     );
 
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
-
     _glowController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 3),
@@ -88,10 +82,6 @@ class _LoginScreenState extends State<LoginScreen>
         Tween<Offset>(begin: const Offset(0, 0.08), end: Offset.zero).animate(
       CurvedAnimation(
           parent: _formAnimController, curve: Curves.easeOutCubic),
-    );
-
-    _pulseAnim = Tween<double>(begin: 0.95, end: 1.05).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
 
     _glowAnim = Tween<double>(begin: 0.4, end: 1.0).animate(
@@ -139,7 +129,6 @@ class _LoginScreenState extends State<LoginScreen>
     _passwordFocus.dispose();
     _bgAnimController.dispose();
     _formAnimController.dispose();
-    _pulseController.dispose();
     _glowController.dispose();
     _particleController.dispose();
     _buttonBreatheController.dispose();
@@ -260,47 +249,8 @@ class _LoginScreenState extends State<LoginScreen>
   Widget _buildLogo() {
     return Column(
       children: [
-        AnimatedBuilder(
-          animation: _pulseAnim,
-          builder: (_, child) => Transform.scale(
-            scale: _pulseAnim.value,
-            child: child,
-          ),
-          child: AnimatedBuilder(
-            animation: _glowAnim,
-            builder: (_, child) => Container(
-              width: 90,
-              height: 90,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const RadialGradient(
-                  colors: [
-                    Color(0xFFFF6D00),
-                    Color(0xFFE65100),
-                    Color(0x00000000),
-                  ],
-                  stops: [0.0, 0.5, 1.0],
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primaryOrange
-                        .withOpacity(0.6 * _glowAnim.value),
-                    blurRadius: 32,
-                    spreadRadius: 8,
-                  ),
-                  BoxShadow(
-                    color: AppColors.emergencyRed
-                        .withOpacity(0.3 * _glowAnim.value),
-                    blurRadius: 48,
-                    spreadRadius: 4,
-                  ),
-                ],
-              ),
-              child: child,
-            ),
-            child: const Icon(Icons.public, size: 48, color: Colors.white),
-          ),
-        ),
+        // Logo animado "HN": fogo, relâmpagos, órbitas e brasas.
+        const HnFireLogo(width: 190),
         const SizedBox(height: 16),
         ShaderMask(
           shaderCallback: (bounds) => const LinearGradient(
