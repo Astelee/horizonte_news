@@ -47,12 +47,17 @@ class UsernameService {
   static String? _migratedFor;
 
   static Future<void> ensureReserved(String uid, String? username) async {
-    if (username == null || !isValid(username)) return;
-    final key = '$uid:$username';
+    if (username == null) return;
+    // Contas antigas podem ter o ID salvo com maiúsculas (ex: "HorizonteNews").
+    // A reserva é sempre em minúsculas, então normaliza ANTES de validar;
+    // senão o ID antigo nunca era reservado e aparecia como "disponível".
+    final id = username.trim().toLowerCase();
+    if (!isValid(id)) return;
+    final key = '$uid:$id';
     if (_migratedFor == key) return;
     _migratedFor = key;
     try {
-      final r = ref(username);
+      final r = ref(id);
       final snap = await r.get();
       if (snap.exists) return;
       await r.set({
