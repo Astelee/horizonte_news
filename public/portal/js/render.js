@@ -37,15 +37,17 @@ export function fmtShort(iso) {
 
 // ── Imagens (Cloudinary: WebP/AVIF automático e tamanho sob medida) ─────────
 const UP = '/image/upload/';
+const VTHUMB = /\/video\/upload\/(so_\d+)\//; // quadro de vídeo do Cloudinary
 export function imgUrl(url, w) {
   if (!url) return '';
   if (url.startsWith('//')) url = 'https:' + url;
+  if (VTHUMB.test(url)) return url.replace(VTHUMB, `/video/upload/$1,c_limit,w_${w},q_auto/`);
   if (url.includes('res.cloudinary.com') && url.includes(UP) && /^v\d+\//.test(url.split(UP)[1] || '')) {
     return url.replace(UP, `${UP}f_auto,q_auto,c_limit,w_${w}/`);
   }
   return url;
 }
-const isCdn = (u) => u.includes('res.cloudinary.com') && u.includes(UP);
+const isCdn = (u) => u.includes('res.cloudinary.com') && (u.includes(UP) || VTHUMB.test(u));
 
 export function picture(url, alt, { w = 800, sizes = '100vw', eager = false, ratio } = {}) {
   if (!url) return `<div class="ph" role="img" aria-label="${esc(alt)}"><img src="${CONFIG.logo}" alt="" width="64" height="64"></div>`;
