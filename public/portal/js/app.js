@@ -1,0 +1,358 @@
+// Roteador e telas do portal (SPA leve, sem bibliotecas).
+import { CONFIG, categoryBySlug } from './config.js';
+import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd } from './api.js';
+import { esc, postUrl, postPath, categoryPath, fmtFull, picture, adHtml, heroSlide, card, row, rankItem,
+  sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
+import { PAGES } from './pages.js';
+
+const $app = document.getElementById('app');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let navId = 0, carouselTimer = null;
+
+// ── SEO / metadados ─────────────────────────────────────────────────────────
+function setTag(sel, attr, val, create) {
+  let el = document.head.querySelector(sel);
+  if (!el && create) { el = create(); document.head.appendChild(el); }
+  if (el) el.setAttribute(attr, val);
+}
+function setMeta({ title, description, image, path, type = 'website', robots = 'index,follow,max-image-preview:large', jsonld, publishedAt }) {
+  const full = title ? `${title} | ${CONFIG.siteName}` : `${CONFIG.siteName} — ${CONFIG.tagline}`;
+  const url = CONFIG.siteUrl + (path === '/' ? '/' : path || location.pathname);
+  const img = image || CONFIG.siteUrl + CONFIG.logo;
+  const desc = description || CONFIG.tagline;
+  document.title = full;
+  const mk = (name, prop) => () => { const m = document.createElement('meta'); m.setAttribute(prop ? 'property' : 'name', name); return m; };
+  setTag('meta[name="description"]', 'content', desc);
+  setTag('meta[name="robots"]', 'content', robots);
+  setTag('link[rel="canonical"]', 'href', url);
+  for (const [k, v] of [['og:title', full], ['og:description', desc], ['og:image', img], ['og:url', url], ['og:type', type]]) {
+    setTag(`meta[property="${k}"]`, 'content', v, mk(k, true));
+  }
+  for (const [k, v] of [['twitter:title', full], ['twitter:description', desc], ['twitter:image', img]]) {
+    setTag(`meta[name="${k}"]`, 'content', v, mk(k));
+  }
+  document.head.querySelectorAll('meta[property^="article:"]').forEach((m) => m.remove());
+  if (publishedAt) {
+    const m = document.createElement('meta'); m.setAttribute('property', 'article:published_time'); m.setAttribute('content', publishedAt);
+    document.head.appendChild(m);
+  }
+  let s = document.getElementById('jsonld');
+  if (s) s.remove();
+  if (jsonld) {
+    s = document.createElement('script'); s.type = 'application/ld+json'; s.id = 'jsonld';
+    s.textContent = JSON.stringify(jsonld).replace(/</g, '\\u003c');
+    document.head.appendChild(s);
+  }
+}
+
+function breadcrumbLd(items) {
+  return { '@type': 'BreadcrumbList', itemListElement: items.map((it, i) => ({
+    '@type': 'ListItem', position: i + 1, name: it.name, item: CONFIG.siteUrl + it.path })) };
+}
+
+// ── Analytics (só carrega se `analyticsId` estiver configurado) ─────────────
+function initAnalytics() {
+  const id = CONFIG.analyticsId;
+  if (!id || !/^G-[A-Z0-9]+$/.test(id)) return;
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function () { window.dataLayer.push(arguments); };
+  window.gtag('js', new Date());
+  window.gtag('config', id, { send_page_view: false });
+  const s = document.createElement('script'); s.async = true;
+  s.src = `https://www.googletagmanager.com/gtag/js?id=${id}`;
+  document.head.appendChild(s);
+}
+const track = () => window.gtag && window.gtag('event', 'page_view', { page_path: location.pathname, page_title: document.title });
+
+// ── Utilidades de UI ────────────────────────────────────────────────────────
+const stopCarousel = () => { clearInterval(carouselTimer); carouselTimer = null; };
+const errorState = (retry = true) => emptyState('Não foi possível carregar as notícias',
+  'Verifique sua conexão e tente novamente.', retry ? '<button class="btn" data-retry>Tentar novamente</button>' : '');
+const appCta = () => `<aside class="panel cta"><h3>Baixe o app</h3><p>Notícias e alertas no seu celular.</p><a class="btn" href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Google Play</a></aside>`;
+const catChips = () => `<div class="chips">${CONFIG.categories.map((c) => `<a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a>`).join('')}</div>`;
+
+function sidebar(mostRead, ad) {
+  const rank = mostRead.length
+    ? `<section class="panel"><h3>Mais acessadas</h3><ol class="rank-list">${mostRead.map((p, i) => rankItem(p, i + 1)).join('')}</ol></section>` : '';
+  return `<aside class="side">${rank}${adHtml(ad, 'side')}<section class="panel"><h3>Categorias</h3>${catChips()}</section>${appCta()}</aside>`;
+}
+
+function setupCarousel(root) {
+  const track = root.querySelector('.carousel__track');
+  if (!track) return;
+  const slides = track.children, dots = root.querySelectorAll('.dots button');
+  const go = (i) => track.scrollTo({ left: track.clientWidth * i, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+  const idx = () => Math.round(track.scrollLeft / track.clientWidth);
+  track.addEventListener('scroll', () => dots.forEach((d, i) => d.setAttribute('aria-current', i === idx() ? 'true' : 'false')), { passive: true });
+  dots.forEach((d, i) => d.addEventListener('click', () => go(i)));
+  root.querySelector('.prev')?.addEventListener('click', () => go((idx() - 1 + slides.length) % slides.length));
+  root.querySelector('.next')?.addEventListener('click', () => go((idx() + 1) % slides.length));
+  if (!reduceMotion.matches && slides.length > 1) {
+    const start = () => { stopCarousel(); carouselTimer = setInterval(() => go((idx() + 1) % slides.length), 6000); };
+    root.addEventListener('pointerenter', stopCarousel);
+    root.addEventListener('focusin', stopCarousel);
+    root.addEventListener('pointerleave', start);
+    start();
+  }
+}
+
+function loadMore(btn, listEl, fetcher, render) {
+  let busy = false;
+  btn.addEventListener('click', async () => {
+    if (busy) return; busy = true; btn.disabled = true; btn.textContent = 'Carregando…';
+    try {
+      const more = await fetcher();
+      listEl.insertAdjacentHTML('beforeend', more.map(render).join(''));
+      if (more.length < CONFIG.pageSize) btn.remove();
+      else { btn.disabled = false; btn.textContent = 'Carregar mais'; }
+    } catch { btn.disabled = false; btn.textContent = 'Tentar novamente'; }
+    busy = false;
+  });
+}
+
+// ── Telas ───────────────────────────────────────────────────────────────────
+async function viewHome(id) {
+  $app.innerHTML = `<div class="wrap"><div class="skel skel--hero" aria-hidden="true"></div>${skeletonList(5)}</div>`;
+  setMeta({ title: '', path: '/', jsonld: { '@context': 'https://schema.org', '@graph': [
+    { '@type': 'WebSite', name: CONFIG.siteName, url: CONFIG.siteUrl + '/', inLanguage: 'pt-BR',
+      potentialAction: { '@type': 'SearchAction', target: `${CONFIG.siteUrl}/busca?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
+    { '@type': 'NewsMediaOrganization', name: CONFIG.siteName, url: CONFIG.siteUrl + '/', logo: { '@type': 'ImageObject', url: CONFIG.siteUrl + CONFIG.logo } }] } });
+  const [feedR, readR, adR] = await Promise.allSettled([fetchFeed({ limit: CONFIG.feedSize }), fetchMostRead(6), fetchAd()]);
+  if (id !== navId) return;
+  if (feedR.status === 'rejected') { $app.innerHTML = `<div class="wrap">${errorState()}</div>`; return; }
+  const feed = feedR.value, mostRead = readR.value || [], ad = adR.value || null;
+  if (!feed.length) { $app.innerHTML = `<div class="wrap">${emptyState('Ainda não há notícias publicadas', 'Volte em instantes.')}</div>`; return; }
+
+  const hero = feed.slice(0, 5), side = feed.slice(5, 8), rest = feed.slice(8);
+  const heroHtml = `<section class="hero" aria-label="Destaques">
+    <div class="carousel" role="region" aria-roledescription="carrossel" aria-label="Notícias em destaque">
+      <div class="carousel__track" tabindex="0">${hero.map(heroSlide).join('')}</div>
+      ${hero.length > 1 ? `<button class="nav prev" aria-label="Anterior">‹</button><button class="nav next" aria-label="Próxima">›</button>
+      <div class="dots">${hero.map((_, i) => `<button aria-label="Ir para ${i + 1}" aria-current="${i === 0}"></button>`).join('')}</div>` : ''}
+    </div>
+    ${side.length ? `<div class="hero__side">${side.map(row).join('')}</div>` : ''}</section>`;
+
+  const latest = rest.slice(0, 6).map(row).join('') + adHtml(ad, 'feed') + rest.slice(6).map(row).join('');
+  const groups = CONFIG.categories.map((c) => ({ c, items: feed.filter((p) => p.category === c.name).slice(0, 4) }))
+    .filter((g) => g.items.length >= 2).slice(0, 4);
+  const sections = groups.map((g) => `<section class="block">${sectionHead(g.c.name, `/categoria/${g.c.slug}`)}<div class="grid">${g.items.map((p) => card(p)).join('')}</div></section>`).join('');
+  const videos = feed.filter((p) => p.video).slice(0, 4);
+  const videoHtml = videos.length ? `<section class="block">${sectionHead('Vídeos')}<div class="grid">${videos.map((p) => card(p)).join('')}</div></section>` : '';
+
+  $app.innerHTML = `<div class="wrap">${adHtml(ad, 'top')}${heroHtml}
+    <div class="layout"><div class="main">
+      ${rest.length ? `<section class="block">${sectionHead('Últimas notícias')}<div class="list" id="latest">${latest}</div>
+        ${feed.length >= CONFIG.feedSize ? '<button class="btn btn--ghost more" id="more">Carregar mais</button>' : ''}</section>` : ''}
+      ${sections}${videoHtml}</div>${sidebar(mostRead, ad)}</div></div>`;
+  setupCarousel($app);
+  const more = document.getElementById('more');
+  if (more) {
+    let cursor = feed[feed.length - 1].publishedAt;
+    loadMore(more, document.getElementById('latest'), async () => {
+      const items = await fetchFeed({ before: cursor, limit: CONFIG.pageSize });
+      if (items.length) cursor = items[items.length - 1].publishedAt;
+      return items;
+    }, row);
+  }
+}
+
+async function viewCategory(id, cat) {
+  const path = `/categoria/${cat.slug}`;
+  setMeta({ title: cat.name, description: `Últimas notícias de ${cat.name} no ${CONFIG.siteName}.`, path,
+    jsonld: { '@context': 'https://schema.org', ...breadcrumbLd([{ name: 'Início', path: '/' }, { name: cat.name, path }]) } });
+  $app.innerHTML = `<div class="wrap"><h1 class="page-title">${esc(cat.name)}</h1>${skeletonList(5)}</div>`;
+  const [r, adR] = await Promise.allSettled([fetchFeed({ category: cat.name, limit: CONFIG.pageSize }), fetchAd()]);
+  if (id !== navId) return;
+  if (r.status === 'rejected') { $app.innerHTML = `<div class="wrap">${errorState()}</div>`; return; }
+  const items = r.value, ad = adR.value || null;
+  if (!items.length) { $app.innerHTML = `<div class="wrap"><h1 class="page-title">${esc(cat.name)}</h1>${emptyState('Nenhuma notícia nesta categoria', 'Veja as últimas notícias do portal.', '<a class="btn" href="/" data-link>Ir para o início</a>')}</div>`; return; }
+  $app.innerHTML = `<div class="wrap">${adHtml(ad, 'top')}<nav class="crumbs" aria-label="Você está em"><a href="/" data-link>Início</a><span>${esc(cat.name)}</span></nav>
+    <h1 class="page-title">${esc(cat.name)}</h1>
+    <div class="grid grid--3" id="catlist">${items.map((p, i) => card(p, { eager: i < 2 })).join('')}</div>
+    ${items.length >= CONFIG.pageSize ? '<button class="btn btn--ghost more" id="more">Carregar mais</button>' : ''}</div>`;
+  const more = document.getElementById('more');
+  if (more) {
+    let cursor = items[items.length - 1].publishedAt;
+    loadMore(more, document.getElementById('catlist'), async () => {
+      const next = await fetchFeed({ category: cat.name, before: cursor, limit: CONFIG.pageSize });
+      if (next.length) cursor = next[next.length - 1].publishedAt;
+      return next;
+    }, (p) => card(p));
+  }
+}
+
+async function viewSearch(id) {
+  const q = (new URLSearchParams(location.search).get('q') || '').trim().slice(0, 80);
+  setMeta({ title: q ? `Busca: ${q}` : 'Busca', path: '/busca', robots: 'noindex,follow' });
+  const form = `<form class="searchbox" role="search" action="/busca" data-search><input type="search" name="q" value="${esc(q)}" placeholder="Buscar notícias" aria-label="Buscar notícias" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit">Buscar</button></form>`;
+  if (q.length < 2) { $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Buscar</h1>${form}<p class="muted">Digite pelo menos 2 letras.</p></div>`; return; }
+  $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Resultados para “${esc(q)}”</h1>${form}${skeletonList(4)}</div>`;
+  let items;
+  try { items = await searchPosts(q); } catch { if (id === navId) $app.innerHTML = `<div class="wrap">${errorState()}</div>`; return; }
+  if (id !== navId) return;
+  $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Resultados para “${esc(q)}”</h1>${form}
+    ${items.length ? `<p class="muted">${items.length} ${items.length === 1 ? 'notícia encontrada' : 'notícias encontradas'}</p><div class="list">${items.map(row).join('')}</div>`
+      : emptyState('Nada encontrado', 'Tente outras palavras ou veja as categorias.', catChips())}</div>`;
+}
+
+function shareBar(p) {
+  const url = postUrl(p), t = encodeURIComponent(p.title), u = encodeURIComponent(url);
+  return `<div class="share" aria-label="Compartilhar">
+    <a class="share__wa" href="https://wa.me/?text=${encodeURIComponent(p.title + ' ' + url)}" target="_blank" rel="noopener">WhatsApp</a>
+    <a href="https://www.facebook.com/sharer/sharer.php?u=${u}" target="_blank" rel="noopener">Facebook</a>
+    <a href="https://twitter.com/intent/tweet?text=${t}&url=${u}" target="_blank" rel="noopener">X</a>
+    <a href="https://t.me/share/url?url=${u}&text=${t}" target="_blank" rel="noopener">Telegram</a>
+    <button type="button" data-copy="${esc(url)}">Copiar link</button>
+    ${navigator.share ? `<button type="button" data-native="${esc(url)}" data-title="${esc(p.title)}">Mais…</button>` : ''}</div>`;
+}
+
+async function viewPost(id, postId) {
+  $app.innerHTML = `<div class="wrap narrow"><div class="skel skel--title"></div><div class="skel skel--hero"></div>${skeletonList(3)}</div>`;
+  const [r, adR, readR] = await Promise.allSettled([fetchPost(postId), fetchAd(), fetchMostRead(5)]);
+  if (id !== navId) return;
+  if (r.status === 'rejected') { $app.innerHTML = `<div class="wrap">${errorState()}</div>`; return; }
+  const p = r.value;
+  if (!p) { return view404(true); }
+  const ad = adR.value || null, mostRead = readR.value || [];
+  const path = postPath(p), cat = p.category, catHref = categoryPath(cat);
+  // Redireciona para o endereço canônico (com título no link) sem recarregar.
+  if (location.pathname !== path) history.replaceState({}, '', path);
+  const desc = plain(p.summary || p.content, 160);
+  const img = p.cover && p.cover.includes('res.cloudinary.com') && p.cover.includes('/image/upload/')
+    ? p.cover.replace('/image/upload/', '/image/upload/c_fill,w_1200,h_630,q_auto,f_jpg/') : p.cover;
+  setMeta({ title: p.title, description: desc, image: img, path, type: 'article', publishedAt: p.publishedAt,
+    jsonld: { '@context': 'https://schema.org', '@graph': [
+      { '@type': 'NewsArticle', headline: p.title.slice(0, 110), description: desc, image: img ? [img] : undefined,
+        datePublished: p.publishedAt, dateModified: p.updatedAt || p.publishedAt, inLanguage: 'pt-BR',
+        mainEntityOfPage: CONFIG.siteUrl + path, articleSection: cat || undefined,
+        author: [{ '@type': p.author ? 'Person' : 'Organization', name: p.author || CONFIG.siteName }],
+        publisher: { '@type': 'NewsMediaOrganization', name: CONFIG.siteName, logo: { '@type': 'ImageObject', url: CONFIG.siteUrl + CONFIG.logo } } },
+      breadcrumbLd([{ name: 'Início', path: '/' }, ...(catHref ? [{ name: cat, path: catHref }] : []), { name: p.title, path }])] } });
+
+  const media = p.video
+    ? `<video class="cover" controls preload="none" playsinline${p.cover ? ` poster="${esc(p.cover)}"` : ''} src="${esc(p.video)}"></video>`
+    : p.cover ? `<figure class="cover">${picture(p.cover, p.title, { w: 1200, sizes: '(min-width:1024px) 760px, 100vw', eager: true, ratio: p.coverRatio ? Math.min(Math.max(p.coverRatio, 0.8), 2) : '' })}</figure>` : '';
+  const gallery = p.gallery.length ? `<section class="gallery" aria-label="Galeria de imagens">${p.gallery.map((g) => `<a href="${esc(g)}" target="_blank" rel="noopener">${picture(g, 'Imagem da matéria', { w: 600, sizes: '(min-width:640px) 33vw, 50vw' })}</a>`).join('')}</section>` : '';
+
+  $app.innerHTML = `<div class="progress" id="progress" aria-hidden="true"></div><div class="wrap">
+    <div class="layout"><article class="main article">
+      <nav class="crumbs" aria-label="Você está em"><a href="/" data-link>Início</a>${catHref ? `<a href="${catHref}" data-link>${esc(cat)}</a>` : ''}</nav>
+      ${cat ? `<span class="badge badge--lg">${esc(cat)}</span>` : ''}
+      <h1 class="article__title">${esc(p.title)}</h1>
+      ${p.summary ? `<p class="article__sub">${esc(p.summary)}</p>` : ''}
+      <p class="byline">${p.author ? `Por <strong>${esc(p.author)}</strong> · ` : ''}<time datetime="${esc(p.publishedAt)}">${fmtFull(p.publishedAt)}</time></p>
+      ${shareBar(p)}${media}
+      <div class="prose">${renderContent(p.content, adHtml(ad, 'inline'))}</div>
+      ${gallery}
+      <div class="share share--end"><strong>Gostou? Compartilhe</strong>${shareBar(p)}</div>
+      <section class="block" id="related"></section></article>${sidebar(mostRead, ad)}</div></div>`;
+
+  const prog = document.getElementById('progress');
+  const onScroll = () => { const h = document.documentElement; prog.style.transform = `scaleX(${Math.min(1, h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight))})`; };
+  addEventListener('scroll', onScroll, { passive: true }); cleanup.push(() => removeEventListener('scroll', onScroll));
+
+  // Relacionadas: mesma categoria + últimas do portal (carregadas depois, sem travar a leitura).
+  Promise.allSettled([cat ? fetchFeed({ category: cat, limit: 6 }) : Promise.resolve([]), fetchFeed({ limit: 8 })]).then(([a, b]) => {
+    if (id !== navId) return;
+    const same = (a.value || []).filter((x) => x.id !== p.id).slice(0, 4);
+    const used = new Set([p.id, ...same.map((x) => x.id)]);
+    const others = (b.value || []).filter((x) => !used.has(x.id)).slice(0, 4);
+    document.getElementById('related').innerHTML =
+      (same.length ? `${sectionHead(`Mais em ${cat}`, catHref)}<div class="grid">${same.map((x) => card(x)).join('')}</div>` : '')
+      + (others.length ? `${sectionHead('Últimas notícias', '/')}<div class="list">${others.map(row).join('')}</div>` : '');
+  });
+}
+
+function viewPage(key) {
+  const pg = PAGES[key];
+  setMeta({ title: pg.title, description: pg.description, path: '/' + key });
+  $app.innerHTML = `<div class="wrap narrow"><nav class="crumbs" aria-label="Você está em"><a href="/" data-link>Início</a><span>${esc(pg.title)}</span></nav>
+    <h1 class="page-title">${esc(pg.title)}</h1><div class="prose">${pg.html}</div></div>`;
+}
+
+function view404(post = false) {
+  setMeta({ title: 'Página não encontrada', robots: 'noindex,follow' });
+  $app.innerHTML = `<div class="wrap">${emptyState(post ? 'Matéria não encontrada' : 'Página não encontrada',
+    post ? 'Ela pode ter sido removida ou o link está incorreto.' : 'O endereço não existe.', '<a class="btn" href="/" data-link>Ir para o início</a>')}</div>`;
+}
+
+// ── Roteamento ──────────────────────────────────────────────────────────────
+const cleanup = [];
+function route() {
+  const id = ++navId;
+  stopCarousel(); cleanup.splice(0).forEach((f) => f());
+  closeDrawer();
+  const path = decodeURIComponent(location.pathname).replace(/\/+$/, '') || '/';
+  let m;
+  const run = async () => {
+    if (path === '/') return viewHome(id);
+    if ((m = /^\/categoria\/([a-z0-9-]+)$/.exec(path))) { const c = categoryBySlug(m[1]); return c ? viewCategory(id, c) : view404(); }
+    if (path === '/busca') return viewSearch(id);
+    if ((m = /^\/materia\/([A-Za-z0-9_-]+)(\/.*)?$/.exec(path))) return viewPost(id, m[1]);
+    if ((m = /^\/([a-z]+)$/.exec(path)) && PAGES[m[1]]) return viewPage(m[1]);
+    return view404();
+  };
+  run().then(() => { if (id === navId) { track(); highlightNav(path); } })
+    .catch(() => { if (id === navId) $app.innerHTML = `<div class="wrap">${errorState()}</div>`; });
+}
+
+function navigate(href) {
+  if (href === location.pathname + location.search) { scrollTo(0, 0); return; }
+  history.pushState({}, '', href);
+  scrollTo(0, 0);
+  route();
+}
+
+function highlightNav(path) {
+  document.querySelectorAll('.catnav a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href') === path));
+}
+
+// Menu mobile
+const drawer = document.getElementById('drawer'), burger = document.getElementById('burger');
+function openDrawer() { drawer.hidden = false; requestAnimationFrame(() => drawer.classList.add('open')); burger.setAttribute('aria-expanded', 'true'); document.body.classList.add('lock'); drawer.querySelector('a,button')?.focus(); }
+function closeDrawer() { if (drawer.hidden) return; drawer.classList.remove('open'); burger.setAttribute('aria-expanded', 'false'); document.body.classList.remove('lock'); setTimeout(() => { if (!drawer.classList.contains('open')) drawer.hidden = true; }, 200); }
+burger.addEventListener('click', () => (drawer.hidden ? openDrawer() : closeDrawer()));
+drawer.addEventListener('click', (e) => { if (e.target === drawer || e.target.closest('[data-close]')) closeDrawer(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeSearch(); } });
+
+// Busca do cabeçalho (mobile abre/fecha; desktop sempre visível)
+const searchBar = document.getElementById('searchbar'), searchToggle = document.getElementById('search-toggle');
+function closeSearch() { searchBar.classList.remove('open'); searchToggle.setAttribute('aria-expanded', 'false'); }
+searchToggle.addEventListener('click', () => {
+  const open = searchBar.classList.toggle('open');
+  searchToggle.setAttribute('aria-expanded', String(open));
+  if (open) searchBar.querySelector('input').focus();
+});
+
+// Cliques globais: links internos, tentar de novo, copiar, compartilhar, buscar
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest('a[data-link]');
+  if (a && !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !a.target) {
+    e.preventDefault(); navigate(a.getAttribute('href')); return;
+  }
+  if (e.target.closest('[data-retry]')) { route(); return; }
+  const copy = e.target.closest('[data-copy]');
+  if (copy) {
+    try { await navigator.clipboard.writeText(copy.dataset.copy); copy.textContent = 'Link copiado!'; }
+    catch { copy.textContent = 'Copie pela barra do navegador'; }
+    setTimeout(() => { copy.textContent = 'Copiar link'; }, 2000); return;
+  }
+  const nat = e.target.closest('[data-native]');
+  if (nat) { try { await navigator.share({ title: nat.dataset.title, url: nat.dataset.native }); } catch { /* cancelado */ } }
+});
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest('form[data-search]');
+  if (!f) return;
+  e.preventDefault();
+  const q = new FormData(f).get('q').toString().trim();
+  if (q) { closeSearch(); closeDrawer(); navigate(`/busca?q=${encodeURIComponent(q)}`); }
+});
+addEventListener('popstate', route);
+
+document.getElementById('year').textContent = new Date().getFullYear();
+if (CONFIG.searchConsoleToken) {
+  const m = document.createElement('meta'); m.name = 'google-site-verification'; m.content = CONFIG.searchConsoleToken; document.head.appendChild(m);
+}
+history.scrollRestoration = 'manual';
+initAnalytics();
+route();
