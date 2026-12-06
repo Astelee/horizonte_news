@@ -1,7 +1,7 @@
 // Roteador e telas do portal (SPA leve, sem bibliotecas).
 import { CONFIG, categoryBySlug } from './config.js';
 import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd } from './api.js';
-import { esc, postUrl, postPath, categoryPath, fmtFull, picture, adHtml, heroSlide, card, row, rankItem,
+import { esc, imgUrl, postUrl, postPath, categoryPath, fmtFull, picture, adHtml, heroSlide, card, row, rankItem,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
 import { PAGES } from './pages.js';
 
@@ -218,8 +218,10 @@ async function viewPost(id, postId) {
   // Redireciona para o endereço canônico (com título no link) sem recarregar.
   if (location.pathname !== path) history.replaceState({}, '', path);
   const desc = plain(p.summary || p.content, 160);
-  const img = p.cover && p.cover.includes('res.cloudinary.com') && p.cover.includes('/image/upload/')
-    ? p.cover.replace('/image/upload/', '/image/upload/c_fill,w_1200,h_630,q_auto,f_jpg/') : p.cover;
+  const img = !p.cover ? '' : p.cover.includes('/image/upload/') && p.cover.includes('res.cloudinary.com')
+    ? p.cover.replace('/image/upload/', '/image/upload/c_fill,w_1200,h_630,q_auto,f_jpg/')
+    : p.cover.includes('/video/upload/so_') && p.cover.includes('res.cloudinary.com')
+      ? p.cover.replace(/\/video\/upload\/(so_\d+)\//, '/video/upload/$1,c_fill,w_1200,h_630,q_auto/') : p.cover;
   setMeta({ title: p.title, description: desc, image: img, path, type: 'article', publishedAt: p.publishedAt,
     jsonld: { '@context': 'https://schema.org', '@graph': [
       { '@type': 'NewsArticle', headline: p.title.slice(0, 110), description: desc, image: img ? [img] : undefined,
@@ -230,7 +232,7 @@ async function viewPost(id, postId) {
       breadcrumbLd([{ name: 'Início', path: '/' }, ...(catHref ? [{ name: cat, path: catHref }] : []), { name: p.title, path }])] } });
 
   const media = p.video
-    ? `<video class="cover" controls preload="none" playsinline${p.cover ? ` poster="${esc(p.cover)}"` : ''} src="${esc(p.video)}"></video>`
+    ? `<video class="cover" controls preload="none" playsinline${p.cover ? ` poster="${esc(imgUrl(p.cover, 1200))}"` : ''} src="${esc(p.video)}"></video>`
     : p.cover ? `<figure class="cover">${picture(p.cover, p.title, { w: 1200, sizes: '(min-width:1024px) 760px, 100vw', eager: true, ratio: p.coverRatio ? Math.min(Math.max(p.coverRatio, 0.8), 2) : '' })}</figure>` : '';
   const gallery = p.gallery.length ? `<section class="gallery" aria-label="Galeria de imagens">${p.gallery.map((g) => `<a href="${esc(g)}" target="_blank" rel="noopener">${picture(g, 'Imagem da matéria', { w: 600, sizes: '(min-width:640px) 33vw, 50vw' })}</a>`).join('')}</section>` : '';
 
