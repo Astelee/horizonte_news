@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Horizonte News — Notícias de Horizonte, Pacajus, Itaitinga, Chorozinho e Ceará</title>
+<meta name="description" content="Notícias de Horizonte, Pacajus, Itaitinga, Chorozinho e Ceará.">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#000000">
+<link rel="canonical" href="https://horizontenews.app.br/">
+<link rel="icon" href="/noticia/icon.png">
+<link rel="apple-touch-icon" href="/noticia/icon.png">
+<meta property="og:site_name" content="Horizonte News">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Horizonte News">
+<meta property="og:description" content="Notícias de Horizonte, Pacajus, Itaitinga, Chorozinho e Ceará.">
+<meta property="og:image" content="https://horizontenews.app.br/noticia/icon.png">
+<meta property="og:url" content="https://horizontenews.app.br/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://res.cloudinary.com" crossorigin>
+<link rel="stylesheet" href="/portal/css/portal.css">
+</head>
+<body>
+<a class="skip" href="#app">Pular para o conteúdo</a>
+
+<header class="hdr">
+  <div class="hdr__in">
+    <button class="ibtn burger" id="burger" aria-label="Abrir menu" aria-expanded="false" aria-controls="drawer">
+      <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <a class="brand" href="/" data-link aria-label="Horizonte News — início">
+      <img src="/noticia/icon.png" alt="" width="36" height="36">
+      <b>Horizonte<span>News</span></b>
+    </a>
+    <div class="searchbar" id="searchbar">
+      <form class="searchbox" role="search" action="/busca" data-search>
+        <input type="search" name="q" placeholder="Buscar notícias" aria-label="Buscar notícias" autocomplete="off" enterkeyhint="search">
+        <button class="btn" type="submit" aria-label="Buscar">Buscar</button>
+      </form>
+    </div>
+    <button class="ibtn" id="search-toggle" aria-label="Buscar" aria-expanded="false" aria-controls="searchbar">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    </button>
+  </div>
+  <nav class="catnav" aria-label="Categorias">
+    <ul>
+      <li><a href="/" data-link>Início</a></li>
+      <li><a href="/categoria/horizonte" data-link>Horizonte</a></li>
+      <li><a href="/categoria/pacajus" data-link>Pacajus</a></li>
+      <li><a href="/categoria/itaitinga" data-link>Itaitinga</a></li>
+      <li><a href="/categoria/chorozinho" data-link>Chorozinho</a></li>
+      <li><a href="/categoria/ceara" data-link>Ceará</a></li>
+      <li><a href="/categoria/brasil" data-link>Brasil</a></li>
+      <li><a href="/categoria/mundo" data-link>Mundo</a></li>
+      <li><a href="/categoria/esportes" data-link>Esportes</a></li>
+      <li><a href="/categoria/saude" data-link>Saúde</a></li>
+      <li><a href="/categoria/entretenimento" data-link>Entretenimento</a></li>
+    </ul>
+  </nav>
+</header>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel" role="dialog" aria-modal="true" aria-label="Menu">
+    <button class="ibtn drawer__x" data-close aria-label="Fechar menu"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <form class="searchbox" role="search" action="/busca" data-search>
+      <input type="search" name="q" placeholder="Buscar notícias" aria-label="Buscar notícias" autocomplete="off" enterkeyhint="search">
+    </form>
+    <h2>Categorias</h2>
+    <a href="/categoria/horizonte" data-link>Horizonte</a><a href="/categoria/pacajus" data-link>Pacajus</a>
+    <a href="/categoria/itaitinga" data-link>Itaitinga</a><a href="/categoria/chorozinho" data-link>Chorozinho</a>
+    <a href="/categoria/ceara" data-link>Ceará</a><a href="/categoria/brasil" data-link>Brasil</a>
+    <a href="/categoria/mundo" data-link>Mundo</a><a href="/categoria/esportes" data-link>Esportes</a>
+    <a href="/categoria/saude" data-link>Saúde</a><a href="/categoria/entretenimento" data-link>Entretenimento</a>
+    <h2>Portal</h2>
+    <a href="/sobre" data-link>Sobre</a><a href="/contato" data-link>Contato</a><a href="/anuncie" data-link>Anuncie</a>
+    <a href="https://play.google.com/store/apps/details?id=com.astelee.horizonte_news" target="_blank" rel="noopener">Baixar o app</a>
+  </div>
+</div>
+
+<main id="app" tabindex="-1">
+  <noscript><div class="wrap"><div class="empty"><h2>Ative o JavaScript</h2><p>O portal precisa de JavaScript para exibir as notícias. Você também pode ler no aplicativo.</p></div></div></noscript>
+</main>
+
+<footer class="ftr">
+  <div class="ftr__in">
+    <div>
+      <a class="brand" href="/" data-link><img src="/noticia/icon.png" alt="" width="36" height="36"><b>Horizonte<span>News</span></b></a>
+      <p>Notícias de Horizonte, Pacajus, Itaitinga, Chorozinho e Ceará.</p>
+      <a class="btn" href="https://play.google.com/store/apps/details?id=com.astelee.horizonte_news" target="_blank" rel="noopener">Baixar o app</a>
+    </div>
+    <nav aria-label="Categorias do rodapé"><h2>Categorias</h2>
+      <ul class="ftr__cats">
+        <li><a href="/categoria/horizonte" data-link>Horizonte</a></li><li><a href="/categoria/pacajus" data-link>Pacajus</a></li>
+        <li><a href="/categoria/itaitinga" data-link>Itaitinga</a></li><li><a href="/categoria/chorozinho" data-link>Chorozinho</a></li>
+        <li><a href="/categoria/ceara" data-link>Ceará</a></li><li><a href="/categoria/brasil" data-link>Brasil</a></li>
+        <li><a href="/categoria/mundo" data-link>Mundo</a></li><li><a href="/categoria/esportes" data-link>Esportes</a></li>
+        <li><a href="/categoria/saude" data-link>Saúde</a></li><li><a href="/categoria/entretenimento" data-link>Entretenimento</a></li>
+      </ul></nav>
+    <nav aria-label="Institucional"><h2>Institucional</h2>
+      <ul>
+        <li><a href="/sobre" data-link>Sobre</a></li><li><a href="/contato" data-link>Contato</a></li>
+        <li><a href="/anuncie" data-link>Publicidade e parcerias</a></li>
+        <li><a href="/privacidade" data-link>Política de Privacidade</a></li><li><a href="/termos" data-link>Termos de Uso</a></li>
+        <li><a href="https://instagram.com/horizontenews" target="_blank" rel="noopener">Instagram</a></li>
+      </ul></nav>
+  </div>
+  <div class="ftr__copy">© <span id="year">2026</span> Horizonte News. Todos os direitos reservados.</div>
+</footer>
+<script type="module" src="/portal/js/app.js"></script>
+</body>
+</html>
