@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /busca
+
+Sitemap: https://horizontenews.app.br/sitemap.xml
