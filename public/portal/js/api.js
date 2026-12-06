@@ -12,6 +12,14 @@ const LIST_FIELDS = ['titulo', 'resumo', 'categoria', 'capaUrl', 'capaAspectRati
 
 export class ApiError extends Error {}
 
+/** Quadro do vídeo como imagem (mesmo método do app): .../video/upload/so_1/.../arq.jpg */
+export function videoThumb(url, second = 1) {
+  if (!url || !/^https:\/\/res\.cloudinary\.com\//i.test(url) || !url.includes('/video/upload/')) return '';
+  const noQuery = url.split('?')[0];
+  const out = noQuery.replace('/video/upload/', `/video/upload/so_${second}/`);
+  return out.replace(/\.[A-Za-z0-9]+$/, '') + '.jpg';
+}
+
 // ── Conversão de valores do Firestore ───────────────────────────────────────
 function fromValue(v) {
   if (!v) return null;
@@ -41,7 +49,7 @@ export function toPost(raw) {
     summary: (raw.resumo || '').trim(),
     content: raw.conteudo || '',
     category: cat,
-    cover: raw.capaUrl || '',
+    cover: raw.capaUrl || videoThumb(raw.videoUrl),
     coverRatio: typeof raw.capaAspectRatio === 'number' ? raw.capaAspectRatio : null,
     gallery: Array.isArray(raw.galeria) ? raw.galeria.filter(Boolean) : [],
     video: raw.videoUrl || '',
