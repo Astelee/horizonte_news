@@ -1,0 +1,266 @@
+// Portal horizontenews.app.br — SEO dinâmico, prévias sociais e sitemaps.
+//
+//   GET /materia/{id}[/{slug}]   matéria com <title>, descrição, canonical, Open Graph,
+//                                dados estruturados NewsArticle e o texto no HTML
+//                                (Google, WhatsApp, Facebook, X e Telegram não precisam
+//                                executar JavaScript para entender a página)
+//   GET /sitemap.xml             início, categorias, páginas e as 1000 matérias mais recentes
+//   GET /sitemap-news.xml        matérias das últimas 48 h (formato Google News)
+//
+// O HTML-base vem do próprio Firebase Hosting (/index.html); o Worker só injeta as tags
+// e o texto da matéria. Depois de carregar, o JavaScript do portal assume a página.
+// Respostas ficam em cache no Cloudflare por alguns minutos para economizar leituras
+// do Firestore.
+
+import { escapeHtml, plainText, previewImage } from './share.js';
+
+const DEFAULT_HOST = 'horizontenews.app.br';
+const SITE_NAME = 'Horizonte News';
+const POST_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+// Mantenha igual a public/portal/js/config.js (categorias do app).
+export const CATEGORIES = [
+  ['Horizonte', 'horizonte'], ['Pacajus', 'pacajus'], ['Itaitinga', 'itaitinga'],
+  ['Chorozinho', 'chorozinho'], ['Ceará', 'ceara'], ['Brasil', 'brasil'], ['Mundo', 'mundo'],
+  ['Esportes', 'esportes'], ['Saúde', 'saude'], ['Entretenimento', 'entretenimento'],
+];
+const PAGES = ['sobre', 'contato', 'anuncie', 'privacidade', 'termos'];
+
+const CACHE_OK = 300; // segundos
+const CACHE_404 = 60;
+const NEWS_WINDOW_MS = 48 * 3600 * 1000;
+
+// ── Utilidades ──────────────────────────────────────────────────────────────
+export function slugify(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70).replace(/-+$/, '');
+}
+export const postSlug = (post) => slugify(post?.titulo) || 'noticia';
+
+const xmlEscape = (v) => String(v ?? '').replace(/[<>&"']/g, (c) =>
+  ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
+const iso = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString() : '');
+const categoryOf = (post) => {
+  const name = typeof post?.categoria === 'string' ? post.categoria
+    : Array.isArray(post?.categorias) ? String(post.categorias[0] || '') : '';
+  const found = CATEGORIES.find(([n]) => n === name);
+  return found ? { name: found[0], slug: found[1] } : null;
+};
+
+/** Texto puro da matéria em parágrafos (seguro: tudo escapado). */
+export function contentToParagraphs(content, maxChars = 60000) {
+  const text = String(content || '')
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\s*br\s*\/?>|<\/(p|div|h[1-6]|li|blockquote|tr)>/gi, '\n\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+    .slice(0, maxChars);
+  return text.split(/\n\s*\n+/).map((b) => b.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    .map((b) => `<p>${escapeHtml(b)}</p>`).join('');
+}
+
+// ── Sitemaps ────────────────────────────────────────────────────────────────
+export function renderSitemap({ host, posts }) {
+  const base = `https://${host}`;
+  const urls = [`<url><loc>${base}/</loc><changefreq>hourly</changefreq><priority>1.0</priority></url>`];
+  for (const [, slug] of CATEGORIES) {
+    urls.push(`<url><loc>${base}/categoria/${slug}</loc><changefreq>hourly</changefreq><priority>0.7</priority></url>`);
+  }
+  for (const p of PAGES) urls.push(`<url><loc>${base}/${p}</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>`);
+  for (const post of posts) {
+    const last = iso(post.atualizadoEm) || iso(post.publicadoEm);
+    urls.push(`<url><loc>${xmlEscape(`${base}/materia/${post.id}/${postSlug(post)}`)}</loc>${last ? `<lastmod>${last}</lastmod>` : ''}</url>`);
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
+}
+
+export function renderNewsSitemap({ host, posts, nowMs }) {
+  const base = `https://${host}`;
+  const items = posts
+    .filter((p) => p.publicadoEm instanceof Date && nowMs - p.publicadoEm.getTime() <= NEWS_WINDOW_MS)
+    .map((p) => `<url><loc>${xmlEscape(`${base}/materia/${p.id}/${postSlug(p)}`)}</loc><news:news>`
+      + `<news:publication><news:name>${SITE_NAME}</news:name><news:language>pt</news:language></news:publication>`
+      + `<news:publication_date>${iso(p.publicadoEm)}</news:publication_date>`
+      + `<news:title>${xmlEscape(plainText(p.titulo, 200))}</news:title></news:news></url>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">\n${items.join('\n')}\n</urlset>\n`;
+}
+
+// ── Injeção no HTML do Hosting ──────────────────────────────────────────────
+function stripHead(html) {
+  return html
+    .replace(/<title>[\s\S]*?<\/title>/i, '')
+    .replace(/<meta\s+name="(?:description|robots)"[^>]*>/gi, '')
+    .replace(/<link\s+rel="canonical"[^>]*>/gi, '')
+    .replace(/<meta\s+property="og:(?:title|description|image|url|type)"[^>]*>/gi, '')
+    .replace(/<meta\s+name="twitter:[^"]*"[^>]*>/gi, '');
+}
+
+export function injectPage(template, { headTags, bodyHtml }) {
+  let html = stripHead(template).replace('</head>', () => `${headTags}\n</head>`);
+  if (bodyHtml != null) {
+    html = html.replace(/(<main id="app"[^>]*>)[\s\S]*?(<\/main>)/, (_, a, b) => a + bodyHtml + b);
+  }
+  return html;
+}
+
+function buildHead({ title, description, url, image, type = 'website', robots, published, jsonld }) {
+  const t = escapeHtml(title), d = escapeHtml(description), u = escapeHtml(url);
+  const img = image ? escapeHtml(image) : '';
+  return [
+    `<title>${t}</title>`,
+    `<meta name="description" content="${d}" />`,
+    `<meta name="robots" content="${escapeHtml(robots)}" />`,
+    `<link rel="canonical" href="${u}" />`,
+    `<meta property="og:type" content="${type}" />`,
+    `<meta property="og:title" content="${t}" />`,
+    `<meta property="og:description" content="${d}" />`,
+    `<meta property="og:url" content="${u}" />`,
+    img && `<meta property="og:image" content="${img}" />`,
+    img && '<meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />',
+    published && `<meta property="article:published_time" content="${escapeHtml(published)}" />`,
+    '<meta name="twitter:card" content="summary_large_image" />',
+    `<meta name="twitter:title" content="${t}" />`,
+    `<meta name="twitter:description" content="${d}" />`,
+    img && `<meta name="twitter:image" content="${img}" />`,
+    jsonld && `<script type="application/ld+json">${JSON.stringify(jsonld).replace(/</g, '\\u003c')}</script>`,
+  ].filter(Boolean).join('\n');
+}
+
+export function renderPostPage({ template, post, id, host }) {
+  const base = `https://${host}`;
+  const slug = postSlug(post);
+  const url = `${base}/materia/${id}/${slug}`;
+  const title = plainText(post.titulo, 120) || SITE_NAME;
+  const description = plainText(post.resumo, 200) || plainText(post.conteudo, 200) || 'Leia a matéria completa no Horizonte News.';
+  const image = previewImage(post, host);
+  const published = iso(post.publicadoEm);
+  const modified = iso(post.atualizadoEm) || published;
+  const cat = categoryOf(post);
+  const crumbs = [{ name: 'Início', path: '/' }, ...(cat ? [{ name: cat.name, path: `/categoria/${cat.slug}` }] : []), { name: title, path: `/materia/${id}/${slug}` }];
+  const jsonld = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'NewsArticle', headline: title.slice(0, 110), description, image: [image],
+        ...(published ? { datePublished: published } : {}), ...(modified ? { dateModified: modified } : {}),
+        inLanguage: 'pt-BR', mainEntityOfPage: url, ...(cat ? { articleSection: cat.name } : {}),
+        author: [post.autorNome ? { '@type': 'Person', name: post.autorNome } : { '@type': 'Organization', name: SITE_NAME }],
+        publisher: { '@type': 'NewsMediaOrganization', name: SITE_NAME, logo: { '@type': 'ImageObject', url: `${base}/noticia/icon.png` } },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name, item: base + c.path })),
+      },
+    ],
+  };
+  const headTags = buildHead({ title: `${title} | ${SITE_NAME}`, description, url, image, type: 'article', robots: 'index,follow,max-image-preview:large', published, jsonld });
+  const bodyHtml = `<div class="wrap narrow"><article class="article">`
+    + `<h1 class="article__title">${escapeHtml(title)}</h1>`
+    + (post.resumo ? `<p class="article__sub">${escapeHtml(plainText(post.resumo, 300))}</p>` : '')
+    + `<p class="byline">${post.autorNome ? `Por ${escapeHtml(post.autorNome)} · ` : ''}<time datetime="${published}">${published.slice(0, 10)}</time></p>`
+    + `<div class="prose">${contentToParagraphs(post.conteudo)}</div></article></div>`;
+  return injectPage(template, { headTags, bodyHtml });
+}
+
+export function renderNotFoundPage({ template, host }) {
+  const headTags = buildHead({
+    title: `Matéria não encontrada | ${SITE_NAME}`, description: 'Esta matéria não está disponível.',
+    url: `https://${host}/`, robots: 'noindex,follow',
+  });
+  return injectPage(template, { headTags, bodyHtml: null });
+}
+
+// ── Handler ─────────────────────────────────────────────────────────────────
+const defaultCache = () => (typeof caches !== 'undefined' ? caches.default : null);
+
+export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch(req), getCache = defaultCache, now = () => Date.now() }) {
+  const host = env.PUBLIC_HOST || DEFAULT_HOST;
+
+  async function fromCache(request) {
+    try { const c = getCache(); return c ? (await c.match(new Request(request.url, { method: 'GET' }))) || null : null; } catch { return null; }
+  }
+  async function toCache(request, response) {
+    try { const c = getCache(); if (c) await c.put(new Request(request.url, { method: 'GET' }), response.clone()); } catch { /* cache é só otimização */ }
+  }
+
+  async function loadTemplate(request) {
+    const res = await fetchOrigin(new Request(new URL('/index.html', request.url).href, { headers: { accept: 'text/html' } }));
+    const type = res.headers.get('content-type') || '';
+    if (!res.ok || !type.includes('text/html')) return { error: res };
+    return { html: await res.text() };
+  }
+
+  return async function handlePortal(request, path) {
+    const head = request.method === 'HEAD';
+    const send = (body, status, headers) => new Response(head ? null : body, { status, headers });
+
+    // Sitemaps
+    if (path === '/sitemap.xml' || path === '/sitemap-news.xml') {
+      const cached = await fromCache(request);
+      if (cached) return head ? new Response(null, cached) : cached;
+      const isNews = path === '/sitemap-news.xml';
+      let posts;
+      try {
+        posts = await fs.queryRecent('noticias', {
+          where: [['status', 'publicado']], orderBy: 'publicadoEm', limit: isNews ? 100 : 1000,
+          select: ['titulo', 'publicadoEm', 'atualizadoEm'],
+        });
+      } catch (e) {
+        console.error('sitemap: falha ao ler notícias', e);
+        return send('Sitemap indisponível no momento.', 503, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '120' });
+      }
+      const xml = isNews ? renderNewsSitemap({ host, posts, nowMs: now() }) : renderSitemap({ host, posts });
+      const res = new Response(xml, { status: 200, headers: {
+        'content-type': 'application/xml; charset=utf-8',
+        'cache-control': `public, max-age=300, s-maxage=${isNews ? 300 : 900}`,
+      } });
+      await toCache(request, res);
+      return send(xml, 200, res.headers);
+    }
+
+    // Matéria
+    const m = /^\/materia\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+    if (!m) return null;
+    let id = m[1];
+    try { id = decodeURIComponent(id); } catch { /* id inválido cai na página 404 */ }
+
+    const cached = await fromCache(request);
+    if (cached) return head ? new Response(null, cached) : cached;
+
+    const tpl = await loadTemplate(request);
+    if (tpl.error) return tpl.error; // Hosting fora do ar: devolve a resposta dele
+
+    const htmlHeaders = (ttl) => ({
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': `public, max-age=60, s-maxage=${ttl}`,
+    });
+    const notFound = async () => {
+      const html = renderNotFoundPage({ template: tpl.html, host });
+      const res = new Response(html, { status: 404, headers: htmlHeaders(CACHE_404) });
+      await toCache(request, res);
+      return send(html, 404, res.headers);
+    };
+
+    if (!POST_ID.test(id)) return notFound();
+
+    let post = null;
+    try {
+      post = await fs.get(`noticias/${id}`);
+    } catch (e) {
+      // Firestore indisponível: entrega o portal normal (o JavaScript carrega a matéria).
+      console.error('portal: falha ao ler notícia', e);
+      return send(tpl.html, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    }
+    if (!post || post.status !== 'publicado') return notFound();
+
+    const slug = postSlug(post);
+    if (m[2] !== slug) {
+      return new Response(null, { status: 301, headers: { location: `/materia/${id}/${slug}`, 'cache-control': 'public, max-age=300' } });
+    }
+    const html = renderPostPage({ template: tpl.html, post, id, host });
+    const res = new Response(html, { status: 200, headers: htmlHeaders(CACHE_OK) });
+    await toCache(request, res);
+    return send(html, 200, res.headers);
+  };
+}
