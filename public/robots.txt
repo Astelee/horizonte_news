@@ -3,3 +3,4 @@ Allow: /
 Disallow: /busca
 
 Sitemap: https://horizontenews.app.br/sitemap.xml
+Sitemap: https://horizontenews.app.br/sitemap-news.xml
