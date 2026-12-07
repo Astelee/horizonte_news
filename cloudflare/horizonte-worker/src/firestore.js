@@ -147,6 +147,29 @@ export function createFirestore({ projectId, getToken, fetchImpl = fetch }) {
       return rows.filter((r) => r.document).map((r) => decodeDoc(r.document));
     },
 
+    /** Consulta de igualdade ordenada (mais recente primeiro), com projeção de campos.
+     *  Usada pelo sitemap para ler só título/datas, sem baixar o texto das matérias. */
+    async queryRecent(collectionId, { where = [], orderBy, limit = 50, select = [] } = {}) {
+      const filters = where.map(([field, value]) => ({
+        fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: encodeValue(value) },
+      }));
+      const structuredQuery = {
+        from: [{ collectionId }],
+        limit,
+        ...(filters.length === 1
+          ? { where: filters[0] }
+          : filters.length > 1
+            ? { where: { compositeFilter: { op: 'AND', filters } } }
+            : {}),
+        ...(orderBy ? { orderBy: [{ field: { fieldPath: orderBy }, direction: 'DESCENDING' }] } : {}),
+        ...(select.length ? { select: { fields: select.map((f) => ({ fieldPath: f })) } } : {}),
+      };
+      const res = await call('POST', `${base}:runQuery`, { structuredQuery });
+      if (!res.ok) await fail(res, `Consultar ${collectionId}`);
+      const rows = await res.json();
+      return rows.filter((r) => r.document).map((r) => decodeDoc(r.document));
+    },
+
     /** Cria (falha com 409 se já existir). */
     async create(collectionPath, docId, data) {
       const res = await call(
