@@ -8,6 +8,8 @@
 //   POST /v1/billing/rtdn?secret=...                   (avisos do Google Play via Pub/Sub)
 //   GET  /v1/health
 //   GET  /noticia/{id}                                 (página do link compartilhado, com prévia)
+//   GET  /materia/{id}[/slug]                          (matéria do portal com SEO e prévia sociais)
+//   GET  /sitemap.xml | /sitemap-news.xml              (mapas do site para o Google)
 //
 // O app envia o ID token do Firebase em `Authorization: Bearer ...`.
 // Nenhum segredo (OneSignal, conta de serviço) existe no app.
@@ -20,6 +22,7 @@ import { createNotifyHandlers } from './notify.js';
 import { createBilling, createPlayClient } from './billing.js';
 import { createXpHandlers } from './xp.js';
 import { createShareHandler } from './share.js';
+import { createPortalHandler } from './portal.js';
 import { createRateLimiter } from './ratelimit.js';
 import { HttpError, jsonResponse, timingSafeEqual, base64ToBytes } from './util.js';
 
@@ -48,7 +51,7 @@ async function readJson(request) {
   }
 }
 
-export function createApp({ env, verifyIdToken, notify, billing, xp = {}, share = null, now = () => Date.now() }) {
+export function createApp({ env, verifyIdToken, notify, billing, xp = {}, share = null, portal = null, now = () => Date.now() }) {
   const limitNotify = createRateLimiter({ max: 60, windowMs: 60_000, now });
   const limitBilling = createRateLimiter({ max: 20, windowMs: 60_000, now });
 
@@ -118,6 +121,10 @@ export function createApp({ env, verifyIdToken, notify, billing, xp = {}, share 
         try { postId = decodeURIComponent(postId); } catch { /* id inválido cai na página genérica */ }
         return share(request, postId);
       }
+      if (portal && (request.method === 'GET' || request.method === 'HEAD')) {
+        const page = await portal(request, path);
+        if (page) return page;
+      }
       if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed', 'Método não permitido.');
 
       if (path === '/v1/billing/rtdn') return jsonResponse(await handleRtdn(request, url));
@@ -179,6 +186,7 @@ function createDefaultApp(env) {
     billing: createBilling({ fs, play }),
     xp: createXpHandlers({ fs }),
     share: createShareHandler({ fs, env }),
+    portal: createPortalHandler({ fs, env }),
   });
 }
 
