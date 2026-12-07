@@ -103,7 +103,9 @@ export function renderPage({ post, postId, host, packageName }) {
     var referrer = postId ? '&referrer=' + encodeURIComponent('postId=' + postId) : '';
     var playStoreUrl = 'https://play.google.com/store/apps/details?id=' + ${pkg} + referrer;
     document.getElementById('storeLink').href = playStoreUrl;
-    setTimeout(function () { window.location.replace(playStoreUrl); }, 300);
+    var isAndroid = /Android/i.test(navigator.userAgent);
+    var target = !isAndroid && postId ? '/materia/' + encodeURIComponent(postId) : playStoreUrl;
+    setTimeout(function () { window.location.replace(target); }, isAndroid ? 300 : 0);
   </script>
 </body>
 </html>`;
