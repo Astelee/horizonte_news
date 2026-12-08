@@ -1,0 +1,188 @@
+// Contas do portal — usa o MESMO projeto Firebase do app (Auth + Firestore). Nada é duplicado:
+// o UID do Firebase Authentication é a identidade; perfil e progressão ficam em users_xp/{uid}.
+// O SDK é carregado só quando alguma tela de conta é usada (as páginas de notícias não pagam esse custo).
+import { CONFIG } from './config.js';
+import * as M from './user-model.js';
+
+let sdkPromise = null;
+async function sdk() {
+  if (!sdkPromise) {
+    sdkPromise = (async () => {
+      const { apiKey, projectId, authDomain, sdkVersion } = CONFIG.firebase;
+      const base = `https://www.gstatic.com/firebasejs/${sdkVersion}`;
+      const [appM, authM, fsM] = await Promise.all([
+        import(`${base}/firebase-app.js`), import(`${base}/firebase-auth.js`), import(`${base}/firebase-firestore.js`)]);
+      const app = appM.initializeApp({ apiKey, authDomain, projectId });
+      return { authM, fsM, auth: authM.getAuth(app), db: fsM.getFirestore(app) };
+    })().catch((e) => { sdkPromise = null; const err = new Error('sdk'); err.code = 'sdk-load'; err.cause = e; throw err; });
+  }
+  return sdkPromise;
+}
+
+const FLAG = 'hn:auth';
+export const hasSessionHint = () => { try { return localStorage.getItem(FLAG) === '1'; } catch { return false; } };
+const setHint = (on) => { try { on ? localStorage.setItem(FLAG, '1') : localStorage.removeItem(FLAG); } catch { /* ignora */ } };
+
+// ── Sessão ──────────────────────────────────────────────────────────────────
+let firstState = null; // promessa do primeiro estado conhecido
+export async function currentUser() {
+  const { auth, authM } = await sdk();
+  if (!firstState) {
+    firstState = new Promise((resolve) => { const off = authM.onAuthStateChanged(auth, (u) => { off(); resolve(u); }); });
+  }
+  const u = await firstState;
+  return auth.currentUser || u;
+}
+export async function onUserChange(cb) {
+  const { auth, authM } = await sdk();
+  return authM.onAuthStateChanged(auth, (u) => { if (!u) setHint(false); cb(u); });
+}
+
+// ── ID de usuário ───────────────────────────────────────────────────────────
+export async function usernameAvailable(username) {
+  const { db, fsM, auth } = await sdk();
+  const snap = await fsM.getDoc(fsM.doc(db, 'usernames', M.normalizeUsername(username)));
+  if (!snap.exists()) return true;
+  return !!auth.currentUser && snap.data()?.uid === auth.currentUser.uid;
+}
+
+// ── Perfil (users_xp / users_private) ───────────────────────────────────────
+export async function getXpProfile(uid) {
+  const { db, fsM } = await sdk();
+  const snap = await fsM.getDoc(fsM.doc(db, 'users_xp', uid));
+  return snap.exists() ? snap.data() : null;
+}
+export const profileIsComplete = (d) => !!(d && typeof d.username === 'string' && d.username);
+
+export async function watchXpProfile(uid, cb) {
+  const { db, fsM } = await sdk();
+  return fsM.onSnapshot(fsM.doc(db, 'users_xp', uid), (s) => cb(s.exists() ? s.data() : null), () => cb(null));
+}
+
+/** Cria (ou completa) o perfil. Reserva do ID + users_xp no MESMO batch: se o ID foi tomado, nada fica pela metade. */
+export async function createProfile(user, { username, displayName, birthDate }) {
+  const { db, fsM } = await sdk();
+  const uname = M.normalizeUsername(username), name = M.normalizeName(displayName);
+  const ts = fsM.serverTimestamp();
+  const existing = await getXpProfile(user.uid);
+  const batch = fsM.writeBatch(db);
+  batch.set(fsM.doc(db, 'usernames', uname), M.buildUsernameDoc(user.uid, ts));
+  if (existing) batch.update(fsM.doc(db, 'users_xp', user.uid), M.buildXpComplete({ username: uname, displayName: name, ts }));
+  else batch.set(fsM.doc(db, 'users_xp', user.uid), M.buildXpCreate({ uid: user.uid, username: uname, displayName: name, ts }), { merge: true });
+  try {
+    await batch.commit();
+  } catch (e) {
+    if (e?.code === 'permission-denied') { const err = new Error('username-taken'); err.code = 'username-taken'; throw err; }
+    throw e;
+  }
+  // E-mail e nascimento vão para a área PRIVADA (só o dono e admins leem), por último.
+  const birth = M.parseBirthDate(birthDate);
+  await fsM.setDoc(fsM.doc(db, 'users_private', user.uid),
+    M.buildPrivateDoc({ email: user.email || '', birthTimestamp: fsM.Timestamp.fromDate(birth), ts }), { merge: true });
+}
+
+// ── Cadastro / login ────────────────────────────────────────────────────────
+async function persist(remember) {
+  const { auth, authM } = await sdk();
+  await authM.setPersistence(auth, remember ? authM.browserLocalPersistence : authM.browserSessionPersistence);
+}
+
+export async function registerWithEmail({ email, password, username, displayName, birthDate }) {
+  const { auth, authM } = await sdk();
+  if (!(await usernameAvailable(username))) { const e = new Error('taken'); e.code = 'username-taken'; throw e; }
+  await persist(true);
+  const cred = await authM.createUserWithEmailAndPassword(auth, M.normalizeEmail(email), password);
+  const user = cred.user;
+  try {
+    await authM.updateProfile(user, { displayName: M.normalizeName(displayName) });
+    await createProfile(user, { username, displayName, birthDate });
+  } catch (e) {
+    // Mesmo comportamento do app: se o perfil falhar, desfaz a conta para poder tentar de novo.
+    try { await authM.deleteUser(user); } catch { /* ignora */ }
+    throw e;
+  }
+  try { await authM.sendEmailVerification(user); } catch { /* o aviso na tela permite reenviar */ }
+  setHint(true);
+  return user;
+}
+
+let pendingLink = null; // credencial do Google aguardando o login com senha (contas já existentes)
+export const hasPendingGoogleLink = () => !!pendingLink;
+export const pendingLinkEmail = () => pendingLink?.email || '';
+
+export async function loginWithEmail({ email, password, remember }) {
+  const { auth, authM } = await sdk();
+  await persist(remember);
+  const cred = await authM.signInWithEmailAndPassword(auth, M.normalizeEmail(email), password);
+  if (pendingLink) { // vincula o Google à conta existente (mesmo UID, sem duplicar)
+    try { await authM.linkWithCredential(cred.user, pendingLink.credential); } catch { /* segue logado mesmo assim */ }
+    pendingLink = null;
+  }
+  setHint(true);
+  return cred.user;
+}
+
+export async function loginWithGoogle() {
+  const { auth, authM } = await sdk();
+  await persist(true);
+  const provider = new authM.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try {
+    const res = await authM.signInWithPopup(auth, provider);
+    setHint(true);
+    return { user: res.user, isNew: !!authM.getAdditionalUserInfo(res)?.isNewUser };
+  } catch (e) {
+    if (e?.code === 'auth/account-exists-with-different-credential') {
+      pendingLink = { credential: authM.GoogleAuthProvider.credentialFromError(e), email: e.customData?.email || '' };
+    }
+    throw e;
+  }
+}
+
+export async function sendReset(email) {
+  const { auth, authM } = await sdk();
+  try { await authM.sendPasswordResetEmail(auth, M.normalizeEmail(email)); }
+  catch (e) { if (e?.code !== 'auth/user-not-found') throw e; } // não revela se o e-mail existe
+}
+
+export async function resendVerification() {
+  const { auth, authM } = await sdk();
+  if (auth.currentUser) await authM.sendEmailVerification(auth.currentUser);
+}
+
+export async function logout() {
+  const { auth, authM } = await sdk();
+  await authM.signOut(auth);
+  setHint(false);
+}
+
+/** Conta criada só com Google não tem senha — o app entra com e-mail+senha. Vincula uma senha à MESMA conta. */
+export const hasPassword = (user) => !!user?.providerData?.some((p) => p.providerId === 'password');
+export async function setAccountPassword(password) {
+  const { auth, authM } = await sdk();
+  const user = auth.currentUser;
+  const credential = authM.EmailAuthProvider.credential(user.email, password);
+  try {
+    await authM.linkWithCredential(user, credential);
+  } catch (e) {
+    if (e?.code !== 'auth/requires-recent-login') throw e;
+    await authM.reauthenticateWithPopup(user, new authM.GoogleAuthProvider());
+    await authM.linkWithCredential(user, credential);
+  }
+}
+
+// ── Ranking ─────────────────────────────────────────────────────────────────
+export async function loadRanking() {
+  const { db, fsM } = await sdk();
+  const snap = await fsM.getDocs(fsM.query(fsM.collection(db, 'users_xp'), fsM.orderBy('totalXp', 'desc'), fsM.limit(120)));
+  return snap.docs.filter((d) => d.data().hiddenFromRanking !== true).slice(0, 100).map((d) => ({ uid: d.id, ...d.data() }));
+}
+export async function myRankPosition(totalXp) {
+  const { db, fsM } = await sdk();
+  const col = fsM.collection(db, 'users_xp');
+  const above = (await fsM.getCountFromServer(fsM.query(col, fsM.where('totalXp', '>', totalXp)))).data().count;
+  // Contas ocultas do ranking (admins) não contam, igual à lista do app. São poucas (1 leitura cada).
+  const hidden = await fsM.getDocs(fsM.query(col, fsM.where('hiddenFromRanking', '==', true)));
+  const hiddenAbove = hidden.docs.filter((d) => Number(d.data().totalXp) > totalXp).length;
+  return Math.max(0, above - hiddenAbove) + 1;
+}
