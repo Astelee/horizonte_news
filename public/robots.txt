@@ -1,6 +1,12 @@
 User-agent: *
 Allow: /
 Disallow: /busca
+Disallow: /entrar
+Disallow: /cadastro
+Disallow: /recuperar-senha
+Disallow: /completar-perfil
+Disallow: /perfil
+Disallow: /ranking
 
 Sitemap: https://horizontenews.app.br/sitemap.xml
 Sitemap: https://horizontenews.app.br/sitemap-news.xml
