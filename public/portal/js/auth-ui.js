@@ -1,0 +1,401 @@
+// Telas de conta do portal: entrar, cadastro, recuperar senha, completar perfil, perfil e ranking.
+// Carregado sob demanda (só quando o visitante usa alguma tela de conta).
+import { CONFIG } from './config.js';
+import * as M from './user-model.js';
+import * as F from './firebase.js';
+import { buildProgress, clampLevel, levelTitle, rarityLabel, levelFromXp } from './levels.js';
+import { auraExtent, activateAuras } from './aura.js';
+import { esc, imgUrl } from './render.js';
+
+const PROTECTED_NEXT = /^\/(?!\/)[A-Za-z0-9/_\-?=&%.]*$/;
+const ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+const GOOGLE_G = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.8 3.6-4.9 6.7-4.9z"/></svg>';
+
+// ── Avatar com aura de nível ────────────────────────────────────────────────
+const initials = (name) => (String(name || '').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('') || '?').toUpperCase();
+
+export function avatarHtml({ level, size, photoUrl, name, aura = true }) {
+  const lv = clampLevel(level);
+  const total = Math.round(size * (1 + 2 * auraExtent(lv, size)));
+  const img = photoUrl && /^https:\/\//i.test(photoUrl)
+    ? `<img src="${esc(imgUrl(photoUrl, size * 2))}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`
+    : `<span class="av__ini" style="font-size:${Math.round(size * 0.38)}px">${esc(initials(name))}</span>`;
+  return `<span class="av" style="width:${total}px;height:${total}px">`
+    + (aura ? `<canvas data-aura data-level="${lv}" data-avatar="${size}" aria-hidden="true"></canvas>` : '')
+    + `<span class="av__img" style="width:${size}px;height:${size}px">${img}</span></span>`;
+}
+const displayNameOf = (d, user) => (d?.displayName || '').trim() || (d?.username || '').trim() || user?.displayName || 'Usuário';
+
+// ── Utilidades de formulário ────────────────────────────────────────────────
+function field({ id, label, type = 'text', autocomplete = '', value = '', extra = '', hint = '' }) {
+  const pw = type === 'password';
+  return `<div class="field"><label for="${id}">${label}</label>
+    <div class="field__row"><input id="${id}" name="${id}" type="${type}" value="${esc(value)}" autocomplete="${autocomplete}" ${extra} aria-describedby="err-${id}${hint ? ` hint-${id}` : ''}">
+    ${pw ? `<button type="button" class="pw-toggle" data-toggle="${id}" aria-label="Mostrar senha">Mostrar</button>` : ''}</div>
+    ${hint ? `<p class="field__hint" id="hint-${id}">${hint}</p>` : ''}<p class="field__err" id="err-${id}" role="alert" hidden></p></div>`;
+}
+const alertBox = () => '<div class="alert" id="msg" role="alert" hidden></div>';
+
+function showMsg(kind, text) {
+  const el = document.getElementById('msg'); if (!el) return;
+  el.className = `alert alert--${kind}`; el.textContent = text; el.hidden = !text;
+  if (text) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function setErr(id, text) {
+  const err = document.getElementById(`err-${id}`), input = document.getElementById(id);
+  if (!err) return;
+  err.textContent = text || ''; err.hidden = !text;
+  input?.setAttribute('aria-invalid', text ? 'true' : 'false');
+}
+function busy(form, on, label) {
+  const btn = form.querySelector('button[type="submit"]'); if (!btn) return;
+  if (on) { btn.dataset.label = btn.textContent; btn.textContent = label; } else if (btn.dataset.label) btn.textContent = btn.dataset.label;
+  form.querySelectorAll('button, input').forEach((el) => { el.disabled = on; });
+}
+function bindPasswordToggles(root) {
+  root.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', () => {
+    const input = document.getElementById(b.dataset.toggle), show = input.type === 'password';
+    input.type = show ? 'text' : 'password'; b.textContent = show ? 'Ocultar' : 'Mostrar';
+    b.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
+  }));
+}
+const maxBirth = () => { const d = new Date(); d.setFullYear(d.getFullYear() - M.MIN_AGE); return d.toISOString().slice(0, 10); };
+const termsLabel = '<a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a>';
+const safeNext = (host) => { const n = new URLSearchParams(location.search).get('next'); return n && PROTECTED_NEXT.test(n) ? n : ''; };
+
+function shell(title, subtitle, body) {
+  return `<div class="wrap narrow"><section class="auth" aria-labelledby="auth-title">
+    <h1 id="auth-title" class="auth__title">${title}</h1><p class="auth__sub">${subtitle}</p>${body}</section></div>`;
+}
+const googleButton = (label) => `<button type="button" class="btn btn--google" id="google">${GOOGLE_G}<span>${label}</span></button>`;
+const sdkError = () => `<div class="wrap"><div class="empty"><h2>Não foi possível carregar sua conta</h2><p>Verifique sua conexão e tente novamente.</p><button class="btn" data-retry>Tentar novamente</button></div></div>`;
+
+// ── Cabeçalho (botão da conta) ──────────────────────────────────────────────
+export async function refreshHeader() {
+  const el = document.getElementById('account'); if (!el) return;
+  let user = null;
+  try { user = await F.currentUser(); } catch { return; }
+  if (!user) { el.href = '/entrar'; el.innerHTML = ICON_USER; el.setAttribute('aria-label', 'Entrar'); el.classList.remove('ibtn--acc'); return; }
+  const xp = await F.getXpProfile(user.uid).catch(() => null);
+  el.href = '/perfil'; el.setAttribute('aria-label', 'Minha conta'); el.classList.add('ibtn--acc');
+  el.innerHTML = avatarHtml({ level: buildProgress(xp || {}).level, size: 30, photoUrl: xp?.photoUrl, name: displayNameOf(xp, user) });
+  activateAuras(el);
+}
+export async function initHeader() {
+  if (!F.hasSessionHint()) return;
+  try { await F.onUserChange(() => refreshHeader()); } catch { /* sem SDK: mantém "Entrar" */ }
+}
+
+// ── Roteador das telas de conta ─────────────────────────────────────────────
+export async function renderAuthRoute(path, host) {
+  const { $app, setMeta, current } = host;
+  setMeta({ title: titleFor(path), path, robots: 'noindex,nofollow' });
+  $app.innerHTML = '<div class="wrap narrow"><div class="skel skel--title"></div><div class="skel skel--hero"></div></div>';
+  let user;
+  try { user = await F.currentUser(); } catch { if (current()) $app.innerHTML = sdkError(); return; }
+  if (!current()) return;
+
+  const go = (to) => host.navigate(to);
+  let xp = null;
+  if (user) { try { xp = await F.getXpProfile(user.uid); } catch { /* segue sem perfil */ } if (!current()) return; }
+  const complete = F.profileIsComplete(xp);
+
+  switch (path) {
+    case '/entrar': if (user) return go(safeNext(host) || (complete ? '/perfil' : '/completar-perfil')); return viewLogin(host);
+    case '/cadastro': if (user) return go(complete ? '/perfil' : '/completar-perfil'); return viewRegister(host);
+    case '/recuperar-senha': return viewReset(host);
+    case '/completar-perfil': if (!user) return go('/entrar'); if (complete) return go('/perfil'); return viewComplete(host, user);
+    case '/perfil': if (!user) return go('/entrar?next=/perfil'); if (!complete) return go('/completar-perfil'); return viewProfile(host, user, xp);
+    case '/ranking': return viewRanking(host, user, xp);
+    default: return go('/');
+  }
+}
+function titleFor(path) {
+  return ({ '/entrar': 'Entrar', '/cadastro': 'Criar conta', '/recuperar-senha': 'Recuperar senha', '/completar-perfil': 'Completar cadastro', '/perfil': 'Meu perfil', '/ranking': 'Ranking' })[path] || 'Conta';
+}
+
+async function afterAuth(host, user) {
+  await refreshHeader();
+  let xp = null; try { xp = await F.getXpProfile(user.uid); } catch { /* ignora */ }
+  host.navigate(F.profileIsComplete(xp) ? (safeNext(host) || '/perfil') : '/completar-perfil');
+}
+
+async function googleFlow(host, form) {
+  busy(form, true, 'Abrindo o Google…'); showMsg('info', '');
+  try {
+    const { user } = await F.loginWithGoogle();
+    await afterAuth(host, user);
+  } catch (e) {
+    if (e?.code === 'auth/account-exists-with-different-credential') { viewLogin(host); return; } // mostra o aviso de vínculo
+    if (!M.isSilentError(e)) showMsg('err', M.errorMessage(e));
+    busy(form, false);
+  }
+}
+
+// ── Entrar ──────────────────────────────────────────────────────────────────
+function viewLogin(host) {
+  const pending = F.hasPendingGoogleLink();
+  host.$app.innerHTML = shell('Entrar', 'Use a mesma conta do aplicativo Horizonte News.', `
+    ${pending ? '<div class="alert alert--info">Já existe uma conta com este e-mail. Entre com sua senha para vincular o Google à mesma conta.</div>' : ''}
+    ${alertBox()}
+    <form id="form" novalidate>
+      ${field({ id: 'email', label: 'E-mail', type: 'email', autocomplete: 'email', value: F.pendingLinkEmail(), extra: 'inputmode="email" autocapitalize="off" required' })}
+      ${field({ id: 'password', label: 'Senha', type: 'password', autocomplete: 'current-password', extra: 'required' })}
+      <div class="auth__row"><label class="check"><input type="checkbox" id="remember" checked> Manter conectado</label>
+        <a href="/recuperar-senha" data-link>Esqueci a senha</a></div>
+      <button class="btn auth__submit" type="submit">Entrar</button>
+    </form>
+    ${pending ? '' : `<p class="auth__or"><span>ou</span></p>${googleButton('Entrar com Google')}`}
+    <p class="auth__alt">Ainda não tem conta? <a href="/cadastro" data-link>Criar conta</a></p>`);
+  const form = document.getElementById('form');
+  bindPasswordToggles(host.$app);
+  document.getElementById('google')?.addEventListener('click', () => googleFlow(host, form));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = form.email.value, password = form.password.value;
+    const e1 = M.validateEmail(email), e2 = password ? '' : 'Informe sua senha.';
+    setErr('email', e1); setErr('password', e2);
+    if (e1 || e2) { (e1 ? form.email : form.password).focus(); return; }
+    busy(form, true, 'Entrando…'); showMsg('info', '');
+    try {
+      const user = await F.loginWithEmail({ email, password, remember: form.remember.checked });
+      await afterAuth(host, user);
+    } catch (err) { showMsg('err', M.errorMessage(err)); busy(form, false); }
+  });
+}
+
+// ── Cadastro ────────────────────────────────────────────────────────────────
+function profileFields(prefill = {}) {
+  return `
+    ${field({ id: 'displayName', label: 'Nome de exibição', autocomplete: 'name', value: prefill.displayName || '', extra: 'maxlength="40" required', hint: 'Como seu nome aparece no ranking.' })}
+    ${field({ id: 'username', label: 'ID de usuário', autocomplete: 'username', value: prefill.username || '', extra: 'maxlength="20" autocapitalize="off" spellcheck="false" required', hint: '3 a 20 caracteres: letras minúsculas, números e _.' })}
+    <p class="field__status" id="username-status" aria-live="polite"></p>
+    ${field({ id: 'birthDate', label: 'Data de nascimento', type: 'date', autocomplete: 'bday', extra: `max="${maxBirth()}" required`, hint: `Idade mínima: ${M.MIN_AGE} anos. Guardada só na sua área privada.` })}`;
+}
+function termsField() {
+  return `<div class="field"><label class="check"><input type="checkbox" id="terms"> <span>Li e aceito os ${termsLabel}.</span></label><p class="field__err" id="err-terms" role="alert" hidden></p></div>`;
+}
+function bindUsernameCheck(form) {
+  let timer = 0, seq = 0;
+  const status = document.getElementById('username-status');
+  form.username.addEventListener('input', () => {
+    clearTimeout(timer); const my = ++seq;
+    const v = form.username.value, err = M.validateUsername(v);
+    status.className = 'field__status'; setErr('username', '');
+    if (!v) { status.textContent = ''; return; }
+    if (err) { status.textContent = err; status.classList.add('is-bad'); return; }
+    status.textContent = 'Verificando…';
+    timer = setTimeout(async () => {
+      try {
+        const free = await F.usernameAvailable(v);
+        if (my !== seq) return;
+        status.textContent = free ? '✓ ID disponível' : '✗ Este ID já está em uso';
+        status.classList.add(free ? 'is-ok' : 'is-bad');
+      } catch { if (my === seq) status.textContent = ''; }
+    }, 450);
+  });
+}
+function readProfile(form) {
+  return { displayName: form.displayName.value, username: form.username.value, birthDate: form.birthDate.value, terms: form.terms.checked };
+}
+function validateProfile(v) {
+  const errs = { displayName: M.validateDisplayName(v.displayName), username: M.validateUsername(v.username), birthDate: M.validateBirthDate(v.birthDate), terms: M.validateTerms(v.terms) };
+  for (const [k, msg] of Object.entries(errs)) setErr(k, msg);
+  return errs;
+}
+
+function viewRegister(host) {
+  host.$app.innerHTML = shell('Criar conta', 'Uma conta só para o portal e o aplicativo: mesmo perfil, nível e ranking.', `
+    ${alertBox()}
+    <form id="form" novalidate>
+      <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+      ${profileFields()}
+      ${field({ id: 'email', label: 'E-mail', type: 'email', autocomplete: 'email', extra: 'inputmode="email" autocapitalize="off" required' })}
+      ${field({ id: 'password', label: 'Senha', type: 'password', autocomplete: 'new-password', extra: 'required', hint: `Mínimo de ${M.MIN_PASSWORD} caracteres.` })}
+      ${field({ id: 'confirm', label: 'Confirmar senha', type: 'password', autocomplete: 'new-password', extra: 'required' })}
+      ${termsField()}
+      <button class="btn auth__submit" type="submit">Criar conta</button>
+    </form>
+    <p class="auth__or"><span>ou</span></p>${googleButton('Continuar com Google')}
+    <p class="auth__alt">Já tem conta? <a href="/entrar" data-link>Entrar</a></p>`);
+  const form = document.getElementById('form');
+  bindPasswordToggles(host.$app); bindUsernameCheck(form);
+  document.getElementById('google').addEventListener('click', () => googleFlow(host, form));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (form.website.value) return; // anti-spam (campo invisível)
+    const v = readProfile(form);
+    const errs = validateProfile(v);
+    errs.email = M.validateEmail(form.email.value); setErr('email', errs.email);
+    errs.password = M.validatePassword(form.password.value); setErr('password', errs.password);
+    errs.confirm = M.validateConfirm(form.password.value, form.confirm.value); setErr('confirm', errs.confirm);
+    const first = Object.keys(errs).find((k) => errs[k]);
+    if (first) { document.getElementById(first)?.focus(); return; }
+    busy(form, true, 'Criando conta…'); showMsg('info', '');
+    try {
+      await F.registerWithEmail({ email: form.email.value, password: form.password.value, username: v.username, displayName: v.displayName, birthDate: v.birthDate });
+      await refreshHeader();
+      host.navigate('/perfil?novo=1');
+    } catch (err) {
+      if (!M.isSilentError(err)) showMsg('err', M.errorMessage(err));
+      if (err?.code === 'username-taken') setErr('username', M.errorMessage(err));
+      busy(form, false);
+    }
+  });
+}
+
+// ── Completar cadastro (primeiro acesso com Google, ou conta sem ID) ────────
+function viewComplete(host, user) {
+  host.$app.innerHTML = shell('Complete seu cadastro', `Falta pouco, ${esc((user.displayName || '').split(' ')[0] || 'leitor')}! Escolha seu ID e confirme seus dados para usar o ranking.`, `
+    ${alertBox()}
+    <form id="form" novalidate>
+      ${profileFields({ displayName: user.displayName || '', username: M.suggestUsername(user.email, user.displayName) })}
+      ${termsField()}
+      <button class="btn auth__submit" type="submit">Concluir cadastro</button>
+    </form>
+    <p class="auth__alt"><a href="#" id="leave">Sair e usar outra conta</a></p>`);
+  const form = document.getElementById('form');
+  bindUsernameCheck(form); form.username.dispatchEvent(new Event('input'));
+  document.getElementById('leave').addEventListener('click', async (e) => { e.preventDefault(); await F.logout(); await refreshHeader(); host.navigate('/entrar'); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = readProfile(form), errs = validateProfile(v);
+    const first = Object.keys(errs).find((k) => errs[k]);
+    if (first) { document.getElementById(first)?.focus(); return; }
+    busy(form, true, 'Salvando…'); showMsg('info', '');
+    try {
+      await F.createProfile(user, { username: v.username, displayName: v.displayName, birthDate: v.birthDate });
+      if (!user.emailVerified) { try { await F.resendVerification(); } catch { /* opcional */ } }
+      await refreshHeader();
+      host.navigate('/perfil?novo=1');
+    } catch (err) {
+      showMsg('err', M.errorMessage(err));
+      if (err?.code === 'username-taken') setErr('username', M.errorMessage(err));
+      busy(form, false);
+    }
+  });
+}
+
+// ── Recuperar senha ─────────────────────────────────────────────────────────
+function viewReset(host) {
+  host.$app.innerHTML = shell('Recuperar senha', 'Informe o e-mail da conta. Enviaremos um link para criar uma nova senha.', `
+    ${alertBox()}
+    <form id="form" novalidate>
+      ${field({ id: 'email', label: 'E-mail', type: 'email', autocomplete: 'email', extra: 'inputmode="email" autocapitalize="off" required' })}
+      <button class="btn auth__submit" type="submit">Enviar link</button>
+    </form>
+    <p class="auth__alt"><a href="/entrar" data-link>Voltar para entrar</a></p>`);
+  const form = document.getElementById('form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = M.validateEmail(form.email.value); setErr('email', err);
+    if (err) { form.email.focus(); return; }
+    busy(form, true, 'Enviando…'); showMsg('info', '');
+    try {
+      await F.sendReset(form.email.value);
+      showMsg('ok', 'Se existir uma conta com este e-mail, você receberá o link em instantes. Confira também a caixa de spam.');
+    } catch (e2) { showMsg('err', M.errorMessage(e2)); }
+    busy(form, false);
+  });
+}
+
+// ── Perfil ──────────────────────────────────────────────────────────────────
+const fmtTime = (s) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h > 0 ? `${h}h ${m}min` : `${m}min`; };
+const nf = (n) => new Intl.NumberFormat('pt-BR').format(n || 0);
+const num = (v) => Math.max(0, Math.trunc(Number(v) || 0));
+
+function liveProfileHtml(d, user, rank) {
+  const p = buildProgress(d), stats = d.stats || {};
+  const next = p.maxed ? 'Nível máximo alcançado!' : `${nf(p.xpInLevel)} / ${nf(p.xpForNext)} XP para ${esc(levelTitle(p.level + 1))}`;
+  const stat = (label, value) => `<div class="stat"><strong>${value}</strong><span>${label}</span></div>`;
+  return `<header class="profile__head">${avatarHtml({ level: p.level, size: 96, photoUrl: d.photoUrl, name: displayNameOf(d, user) })}
+      <div class="profile__id"><h1>${esc(displayNameOf(d, user))}</h1><p class="muted">@${esc(d.username)}</p>
+        <p class="lvl">Nível ${p.level} · <strong>${esc(levelTitle(p.level))}</strong></p><span class="badge">${esc(rarityLabel(p.level))}</span></div></header>
+    <section class="panel xpcard" aria-label="Progresso">
+      <div class="xpcard__top"><strong>${nf(p.totalXp)} XP</strong><span class="muted">Nível ${p.level}${p.maxed ? '' : ` → ${p.level + 1}`}</span></div>
+      <div class="xpbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p.progress * 100)}"><span style="width:${(p.progress * 100).toFixed(1)}%"></span></div>
+      <p class="muted">${next}</p></section>
+    <section class="stats" aria-label="Estatísticas">
+      ${stat('Posição no ranking', rank ? `#${nf(rank)}` : '—')}${stat('Tempo online', fmtTime(num(d.totalSecondsOnline)))}
+      ${stat('Matérias lidas', nf(num(stats.articlesRead)))}${stat('Compartilhadas', nf(num(stats.articlesShared)))}
+      ${stat('Comentários', nf(num(stats.commentsPosted)))}${stat('Sequência de check-in', `${num(d.checkinStreak)} dias`)}
+      ${stat('Conquistas', nf(Array.isArray(d.achievements) ? d.achievements.length : 0))}</section>`;
+}
+
+async function viewProfile(host, user, initial) {
+  const fresh = new URLSearchParams(location.search).get('novo') === '1';
+  const needsPw = !F.hasPassword(user);
+  host.$app.innerHTML = `<div class="wrap narrow profile">
+    ${fresh ? `<div class="alert alert--ok">Conta criada! ${user.emailVerified ? '' : 'Enviamos um e-mail para confirmar seu endereço.'}</div>` : ''}
+    <div id="live"></div>
+    ${user.emailVerified ? '' : `<div class="panel notice" id="verify"><p><strong>Confirme seu e-mail.</strong> Verifique ${esc(user.email || '')} e clique no link que enviamos.</p><button class="btn btn--ghost" id="resend">Reenviar e-mail</button></div>`}
+    ${needsPw ? `<section class="panel" id="pwbox"><h2 class="panel__h">Definir senha para usar no app</h2>
+      <p class="muted">Você entrou com o Google. O aplicativo usa e-mail e senha: defina uma senha para entrar nele com esta mesma conta.</p>
+      ${alertBox()}<form id="pwform" novalidate>${field({ id: 'newpw', label: 'Nova senha', type: 'password', autocomplete: 'new-password', extra: 'required' })}
+      ${field({ id: 'newpw2', label: 'Confirmar senha', type: 'password', autocomplete: 'new-password', extra: 'required' })}
+      <button class="btn" type="submit">Definir senha</button></form></section>` : ''}
+    <section class="panel cta"><h2 class="panel__h">Mesma conta no aplicativo</h2>
+      <p>Entre no app Horizonte News com o e-mail <strong>${esc(user.email || '')}</strong>${needsPw ? ' e a senha que você definir acima' : ' e a mesma senha'}. Seu nível, XP e ranking são os mesmos.</p>
+      <p><a class="btn" href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Baixar o app</a></p></section>
+    <div class="profile__actions"><a class="btn btn--ghost" href="/ranking" data-link>Ver ranking</a><button class="btn btn--ghost" id="logout">Sair da conta</button></div></div>`;
+  const live = document.getElementById('live');
+  let rank = null, lastXp = -1;
+  const paint = (d) => { if (d) { live.innerHTML = liveProfileHtml(d, user, rank); activateAuras(live); } };
+  paint(initial);
+  const refreshRank = async (d) => {
+    if (!d || num(d.totalXp) === lastXp) return; lastXp = num(d.totalXp);
+    try { rank = await F.myRankPosition(lastXp); paint(d); } catch { /* sem posição */ }
+  };
+  refreshRank(initial);
+  try {
+    const off = await F.watchXpProfile(user.uid, (d) => { if (d && host.current()) { paint(d); refreshRank(d); } });
+    host.cleanup.push(off);
+  } catch { /* sem tempo real */ }
+
+  document.getElementById('logout').addEventListener('click', async () => { await F.logout(); await refreshHeader(); host.navigate('/'); });
+  document.getElementById('resend')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try { await F.resendVerification(); e.target.textContent = 'E-mail enviado!'; } catch (err) { e.target.disabled = false; alert(M.errorMessage(err)); }
+  });
+  if (needsPw) {
+    bindPasswordToggles(host.$app);
+    const f = document.getElementById('pwform');
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const e1 = M.validatePassword(f.newpw.value), e2 = M.validateConfirm(f.newpw.value, f.newpw2.value);
+      setErr('newpw', e1); setErr('newpw2', e2); if (e1 || e2) return;
+      busy(f, true, 'Salvando…');
+      try { await F.setAccountPassword(f.newpw.value); document.getElementById('pwbox').innerHTML = '<div class="alert alert--ok">Senha definida! Agora você também pode entrar no app com e-mail e senha.</div>'; }
+      catch (err) { showMsg('err', M.errorMessage(err)); busy(f, false); }
+    });
+  }
+}
+
+// ── Ranking ─────────────────────────────────────────────────────────────────
+async function viewRanking(host, user, myXp) {
+  const { $app } = host;
+  if (!user) {
+    $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>Entre para ver o ranking</h2>
+      <p>O ranking é exclusivo para quem tem conta no Horizonte News — a mesma do aplicativo.</p>
+      <div class="empty__actions"><a class="btn" href="/entrar?next=/ranking" data-link>Entrar</a><a class="btn btn--ghost" href="/cadastro" data-link>Criar conta</a></div></div></div>`;
+    return;
+  }
+  $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="skel skel--row"></div><div class="skel skel--row"></div><div class="skel skel--row"></div></div>';
+  let list;
+  try { list = await F.loadRanking(); } catch { if (host.current()) $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>Não foi possível carregar o ranking</h2><button class="btn" data-retry>Tentar novamente</button></div></div>'; return; }
+  if (!host.current()) return;
+  if (!list.length) { $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>O ranking ainda está vazio</h2></div></div>'; return; }
+  const mine = list.findIndex((u) => u.uid === user.uid);
+  const rows = list.map((u, i) => {
+    const level = clampLevel(u.level ?? levelFromXp(num(u.totalXp)));
+    const name = displayNameOf(u, null);
+    return `<li class="rankrow${u.uid === user.uid ? ' is-me' : ''}${i < 3 ? ` is-top${i + 1}` : ''}">
+      <span class="rankrow__pos">${i + 1}</span>${avatarHtml({ level, size: 40, photoUrl: u.photoUrl, name })}
+      <span class="rankrow__who"><strong>${esc(name)}</strong><small>${u.username ? `@${esc(u.username)} · ` : ''}Nível ${level} · ${esc(levelTitle(level))}</small></span>
+      <span class="rankrow__xp">${nf(num(u.totalXp))}<small>XP</small></span></li>`;
+  }).join('');
+  $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Ranking</h1>
+    <p class="muted">Top 100 — o mesmo ranking do aplicativo.${mine >= 0 ? ` Você está em <strong>#${mine + 1}</strong>.` : ''}</p>
+    <ol class="rank-table">${rows}</ol></div>`;
+  activateAuras($app);
+}
