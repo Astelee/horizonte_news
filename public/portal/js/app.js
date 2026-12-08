@@ -280,6 +280,9 @@ function view404(post = false) {
 
 // ── Roteamento ──────────────────────────────────────────────────────────────
 const cleanup = [];
+const AUTH_ROUTES = new Set(['/entrar', '/cadastro', '/recuperar-senha', '/completar-perfil', '/perfil', '/ranking']);
+// Contexto entregue às telas de conta (carregadas sob demanda).
+const hostFor = (id) => ({ $app, setMeta, navigate, cleanup, current: () => id === navId });
 function route() {
   const id = ++navId;
   stopCarousel(); cleanup.splice(0).forEach((f) => f());
@@ -290,6 +293,7 @@ function route() {
     if (path === '/') return viewHome(id);
     if ((m = /^\/categoria\/([a-z0-9-]+)$/.exec(path))) { const c = categoryBySlug(m[1]); return c ? viewCategory(id, c) : view404(); }
     if (path === '/busca') return viewSearch(id);
+    if (AUTH_ROUTES.has(path)) { const ui = await import('./auth-ui.js'); return ui.renderAuthRoute(path, hostFor(id)); }
     if ((m = /^\/materia\/([A-Za-z0-9_-]+)(\/.*)?$/.exec(path))) return viewPost(id, m[1]);
     if ((m = /^\/([a-z]+)$/.exec(path)) && PAGES[m[1]]) return viewPage(m[1]);
     return view404();
@@ -358,3 +362,5 @@ if (CONFIG.searchConsoleToken) {
 history.scrollRestoration = 'manual';
 initAnalytics();
 route();
+// Visitante que já entrou antes: mostra o avatar no cabeçalho (o SDK de contas só carrega nesse caso).
+try { if (localStorage.getItem('hn:auth') === '1') import('./auth-ui.js').then((m) => m.initHeader()); } catch { /* sem localStorage */ }
