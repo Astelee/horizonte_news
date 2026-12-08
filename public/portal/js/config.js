@@ -14,6 +14,10 @@ export const CONFIG = {
   firebase: {
     projectId: 'horizontenews-6b48f',
     apiKey: 'AIzaSyAAzDgrlLGUTsu3helestO6USQ5UMC8N3A',
+    // Domínio usado no login com Google. O padrão do Firebase funciona sem configurar nada;
+    // 'horizontenews.app.br' exige adicionar a URL de redirecionamento no Google Cloud (ver guia).
+    authDomain: 'horizontenews-6b48f.firebaseapp.com',
+    sdkVersion: '10.14.1',
   },
 
   contact: {
