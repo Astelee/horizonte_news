@@ -6,6 +6,7 @@ import * as F from './firebase.js';
 import { buildProgress, clampLevel, levelTitle, rarityLabel, levelFromXp } from './levels.js';
 import { auraExtent, activateAuras } from './aura.js';
 import { esc, imgUrl } from './render.js';
+import { doCheckin } from './xp.js';
 
 const PROTECTED_NEXT = /^\/(?!\/)[A-Za-z0-9/_\-?=&%.]*$/;
 const ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
@@ -328,6 +329,10 @@ async function viewProfile(host, user, initial) {
   host.$app.innerHTML = `<div class="wrap narrow profile">
     ${fresh ? `<div class="alert alert--ok">Conta criada! ${user.emailVerified ? '' : 'Enviamos um e-mail para confirmar seu endereço.'}</div>` : ''}
     <div id="live"></div>
+    <section class="panel" id="checkin"><h2 class="panel__h">Check-in diário</h2>
+      <p class="muted">Faça check-in todos os dias para ganhar XP e aumentar sua sequência.</p>
+      <button class="btn" id="checkin-btn" type="button">Fazer check-in de hoje</button>
+      <p class="muted" id="checkin-msg" role="status" aria-live="polite"></p></section>
     ${user.emailVerified ? '' : `<div class="panel notice" id="verify"><p><strong>Confirme seu e-mail.</strong> Verifique ${esc(user.email || '')} e clique no link que enviamos.</p><button class="btn btn--ghost" id="resend">Reenviar e-mail</button></div>`}
     ${needsPw ? `<section class="panel" id="pwbox"><h2 class="panel__h">Definir senha para usar no app</h2>
       <p class="muted">Você entrou com o Google. O aplicativo usa e-mail e senha: defina uma senha para entrar nele com esta mesma conta.</p>
@@ -353,6 +358,27 @@ async function viewProfile(host, user, initial) {
   } catch { /* sem tempo real */ }
 
   document.getElementById('logout').addEventListener('click', async () => { await F.logout(); await refreshHeader(); host.navigate('/'); });
+
+  // Check-in do dia: o XP e a sequência atualizam sozinhos via watchXpProfile acima.
+  const checkinBtn = document.getElementById('checkin-btn'), checkinMsg = document.getElementById('checkin-msg');
+  checkinBtn.addEventListener('click', async () => {
+    checkinBtn.disabled = true; checkinBtn.textContent = 'Fazendo check-in…'; checkinMsg.textContent = '';
+    const res = await doCheckin();
+    if (!res) { checkinMsg.textContent = 'Não foi possível fazer o check-in. Verifique sua conexão e tente novamente.'; checkinBtn.disabled = false; checkinBtn.textContent = 'Fazer check-in de hoje'; return; }
+    if (res.ok && res.credited) {
+      checkinMsg.textContent = `+${nf(num(res.xp))} XP · sequência de ${num(res.streak)} ${num(res.streak) === 1 ? 'dia' : 'dias'}${res.reward ? ` · Recompensa desbloqueada: ${res.reward.name}` : ''}`;
+      checkinBtn.textContent = 'Check-in feito!';
+    } else if (res.reason === 'already_done') {
+      checkinMsg.textContent = 'Check-in de hoje já feito.';
+      checkinBtn.textContent = 'Check-in feito!';
+    } else if (res.reason === 'clock_invalid') {
+      checkinMsg.textContent = 'Não foi possível validar a data. Verifique o relógio do aparelho e tente novamente.';
+      checkinBtn.disabled = false; checkinBtn.textContent = 'Fazer check-in de hoje';
+    } else {
+      checkinMsg.textContent = 'Não foi possível fazer o check-in. Tente novamente.';
+      checkinBtn.disabled = false; checkinBtn.textContent = 'Fazer check-in de hoje';
+    }
+  });
   document.getElementById('resend')?.addEventListener('click', async (e) => {
     e.target.disabled = true;
     try { await F.resendVerification(); e.target.textContent = 'E-mail enviado!'; } catch (err) { e.target.disabled = false; alert(M.errorMessage(err)); }
