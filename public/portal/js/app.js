@@ -196,6 +196,19 @@ async function viewVideos(id) {
     <div class="grid grid--3">${items.map((p, i) => card(p, { eager: i < 2 })).join('')}</div></div>`;
 }
 
+async function viewPets(id) {
+  const path = '/pets';
+  setMeta({ title: 'Pets', description: `Seus pets do ${CONFIG.siteName}: acompanhe seu companheiro luminoso e desbloqueie novos pets conforme sobe de nível.`, path,
+    jsonld: { '@context': 'https://schema.org', ...breadcrumbLd([{ name: 'Início', path: '/' }, { name: 'Pets', path }]) } });
+  $app.innerHTML = `<div class="wrap"><nav class="crumbs" aria-label="Você está em"><a href="/" data-link>Início</a><span>Pets</span></nav>
+    <h1 class="page-title">Pets</h1>${skeletonList(5)}</div>`;
+  // Fora de AUTH_ROUTES de propósito: a página mesma trata o deslogado
+  // (convite para entrar) e nunca quebra sem sessão.
+  const { mountPetsPage } = await import('./pets.js');
+  if (id !== navId) return;
+  await mountPetsPage(hostFor(id));
+}
+
 async function viewSearch(id) {
   const q = (new URLSearchParams(location.search).get('q') || '').trim().slice(0, 80);
   setMeta({ title: q ? `Busca: ${q}` : 'Busca', path: '/busca', robots: 'noindex,follow' });
@@ -308,6 +321,7 @@ function route() {
     if (path === '/') return viewHome(id);
     if ((m = /^\/categoria\/([a-z0-9-]+)$/.exec(path))) { const c = categoryBySlug(m[1]); return c ? viewCategory(id, c) : view404(); }
     if (path === '/videos') return viewVideos(id);
+    if (path === '/pets') return viewPets(id);
     if (path === '/busca') return viewSearch(id);
     if (AUTH_ROUTES.has(path)) { const ui = await import('./auth-ui.js'); return ui.renderAuthRoute(path, hostFor(id)); }
     if ((m = /^\/materia\/([A-Za-z0-9_-]+)(\/.*)?$/.exec(path))) return viewPost(id, m[1]);

@@ -24,7 +24,9 @@ test('logado: selos Nv. e fogo, e "Entrar" some do menu', () => {
 
 test('logado: rotas reais do portal (check-in e Mais Lidas mapeados)', () => {
   const m = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
-  assert.deepEqual(labels(m), ['Início', 'Meu Perfil', 'Check-in Diário', 'Ranking', 'Pesquisar', 'Mais Lidas', 'Atendimento']);
+  assert.deepEqual(labels(m), ['Início', 'Meu Perfil', 'Pet', 'Check-in Diário', 'Ranking', 'Pesquisar', 'Mais Lidas', 'Atendimento']);
+  assert.equal(item(m, 'pet').href, '/pets'); // Pet existe no portal desde a etapa "Pets no portal"
+  assert.equal(item(m, 'pet').icon, 'paw');
   assert.equal(item(m, 'checkin').href, '/perfil'); // check-in fica em /perfil
   assert.equal(item(m, 'mais-lidas').href, '/');   // home mostra "Mais acessadas"
   assert.equal(item(m, 'atendimento').href, '/contato');
@@ -32,11 +34,12 @@ test('logado: rotas reais do portal (check-in e Mais Lidas mapeados)', () => {
   assert.equal(item(m, 'busca').href, '/busca');
 });
 
-test('omitidos: Pet, Notícias Salvas, Configurações, Fale Conosco e Administração', () => {
+test('omitidos: Notícias Salvas, Configurações, Fale Conosco e Administração', () => {
   const m = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
-  for (const gone of ['Pet', 'Notícias Salvas', 'Configurações', 'Fale Conosco', 'Administração', 'Admin']) {
+  for (const gone of ['Notícias Salvas', 'Configurações', 'Fale Conosco', 'Administração', 'Admin']) {
     assert.ok(!labels(m).includes(gone), gone);
   }
+  assert.ok(labels(m).includes('Pet')); // Pet NÃO é mais omitido: existe em /pets
   assert.equal(m.sections.length, 2); // só Menu Principal e Suporte
 });
 
@@ -56,6 +59,7 @@ test('sem dados de XP não quebra: selos somem, menu continua', () => {
 
 test('item ativo corresponde ao caminho (empate de rota fica com o primeiro item)', () => {
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/ranking' }).activeId, 'ranking');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/pets' }).activeId, 'pet');
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/busca' }).activeId, 'busca');
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/contato' }).activeId, 'atendimento');
   const perfil = buildDrawerModel({ user: USER, xp: XP30, path: '/perfil' });
@@ -78,6 +82,8 @@ test('deslogado: sem seções logadas; o menu atual continua no HTML', () => {
     assert.ok(html.includes(kept), kept);
   }
   assert.ok(html.includes('id="drawer-user" hidden')); // versão logada começa oculta
+  assert.ok(html.includes('data-drawer-item="pet"')); // item Pet no drawer logado
+  assert.ok(html.includes('href="/pets"'));
   assert.ok(html.includes('Versão 1.0.1 © Horizonte News'));
   assert.ok(html.includes('<script type="module" src="/portal/js/drawer.js">'));
   assert.ok(html.includes('data-badge="level"') && html.includes('data-badge="streak"'));
