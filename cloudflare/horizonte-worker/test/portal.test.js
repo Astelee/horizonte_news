@@ -406,3 +406,119 @@ test('ranking: segunda chamada vem do cache (0 leituras)', async () => {
   await get(); await get();
   assert.equal(queries.length, 1);
 });
+
+// ── Pré-render de home e categorias ─────────────────────────────────────────
+function makeList(docs, { cache = null } = {}) {
+  const fs = fakeFirestore(docs);
+  const queries = [];
+  fs.queryRecent = async (col, opts) => {
+    queries.push([col, opts]);
+    let rows = [...fs.docs.keys()].filter((p) => p.startsWith(`${col}/`)).map((p) => ({ id: p.split('/')[1], ...fs.docs.get(p) }));
+    for (const [f, v] of opts.where || []) rows = rows.filter((d) => d[f] === v);
+    if (opts.before) rows = rows.filter((d) => d.publicadoEm < opts.before);
+    const key = opts.orderBy; rows.sort((a, b) => (b[key] > a[key] ? 1 : -1));
+    return rows.slice(0, opts.limit);
+  };
+  const store = new Map();
+  const getCache = cache ? () => ({ match: async (r) => store.get(r.url)?.clone(), put: async (r, res) => { store.set(r.url, res); } }) : () => null;
+  const handler = createPortalHandler({ fs, env: {}, getCache, fetchOrigin: async () => new Response(TEMPLATE, { headers: { 'content-type': 'text/html' } }) });
+  // A raiz chega com path '' (index.js tira a barra final de '/').
+  const get = (path, method = 'GET') => handler(new Request(`https://horizontenews.app.br${path === '' ? '/' : path}`, { method }), path);
+  return { fs, queries, get };
+}
+const ldOf = (html) => JSON.parse(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/.exec(html)[1]);
+
+test('home: title, canonical, OG/Twitter, JSON-LD e a lista de notícias no HTML', async () => {
+  const { get } = makeList(FEED_DOCS);
+  const res = await get('');
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  assert.match(html, /<title>Horizonte News — Notícias de Horizonte, Pacajus, Itaitinga, Chorozinho e Ceará<\/title>/);
+  assert.equal((html.match(/<title>/g) || []).length, 1);
+  assert.match(html, /<link rel="canonical" href="https:\/\/horizontenews\.app\.br\/" \/>/);
+  assert.match(html, /og:image" content="https:\/\/horizontenews\.app\.br\/noticia\/icon\.png"/);
+  assert.match(html, /name="twitter:image" content="https:\/\/horizontenews\.app\.br\/noticia\/icon\.png"/);
+  assert.match(html, /name="robots" content="index,follow,max-image-preview:large"/);
+  assert.match(html, /<script id="jsonld" type="application\/ld\+json">/); // mesmo id do cliente: setMeta() remove este bloco antes de injetar o seu
+  const ld = ldOf(html);
+  assert.equal(ld['@graph'][0]['@type'], 'WebSite');
+  assert.match(ld['@graph'][0].potentialAction.target, /\/busca\?q=/);
+  assert.equal(ld['@graph'][1]['@type'], 'NewsMediaOrganization');
+  assert.match(html, /<h1 class="page-title">Últimas notícias<\/h1>/);
+  assert.match(html, new RegExp(`/materia/a/${slugify('A')}`));
+  assert.match(html, new RegExp(`/materia/b/${slugify('B')}`));
+  assert.equal(html.includes('/materia/c/'), false); // rascunho fora
+  assert.equal(html.includes('<b>'), false); // título escapado/limpo
+  assert.match(html, /Mais acessadas/);
+  assert.ok(html.indexOf('/materia/a/') < html.indexOf('/materia/d/')); // 90 views antes de 50
+  assert.match(res.headers.get('cache-control'), /s-maxage=300/);
+});
+
+test('categoria: title, canonical, BreadcrumbList e só as notícias dela', async () => {
+  const { get } = makeList(FEED_DOCS);
+  const res = await get('/categoria/pacajus');
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  assert.match(html, /<title>Pacajus \| Horizonte News<\/title>/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/horizontenews\.app\.br\/categoria\/pacajus" \/>/);
+  const ld = ldOf(html);
+  assert.equal(ld['@type'], 'BreadcrumbList');
+  assert.deepEqual(ld.itemListElement.map((i) => i.name), ['Início', 'Pacajus']);
+  assert.match(html, /<h1 class="page-title">Pacajus<\/h1>/);
+  assert.match(html, new RegExp(`/materia/a/${slugify('A')}`));
+  assert.match(html, new RegExp(`/materia/d/${slugify('D')}`));
+  assert.equal(html.includes('/materia/b/'), false); // Ceará não é Pacajus
+  assert.match(res.headers.get('cache-control'), /s-maxage=300/);
+});
+
+test('categoria: lista dinâmica (coleção categories) e estado vazio com 200', async () => {
+  const { get } = makeList(CAT_DOCS);
+  const res = await get('/categoria/fortaleza');
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  assert.match(html, /<title>Fortaleza \| Horizonte News<\/title>/);
+  assert.match(html, /\/materia\/f1\//);
+  // Sem docs na coleção, a lista fixa vale: 'Mundo' existe, mas não tem
+  // notícias — 200 com o estado vazio do portal, não 404.
+  const empty = await makeList(FEED_DOCS).get('/categoria/mundo');
+  assert.equal(empty.status, 200);
+  assert.match(await empty.text(), /Nenhuma notícia nesta categoria/);
+});
+
+test('categoria: slug desconhecido, sem slug e com segmento extra = 404 com noindex', async () => {
+  const { get } = makeList(FEED_DOCS);
+  for (const p of ['/categoria/inventada', '/categoria', '/categoria/pacajus/extra']) {
+    const res = await get(p);
+    const html = await res.text();
+    assert.equal(res.status, 404, p);
+    assert.match(html, /name="robots" content="noindex,follow"/);
+    assert.equal(html.includes('Prefeitura'), false);
+  }
+});
+
+test('home/categoria: Firestore fora do ar entrega o portal normal (200)', async () => {
+  const { get, fs } = makeList(FEED_DOCS);
+  fs.queryRecent = async () => { throw new Error('boom'); };
+  for (const p of ['', '/categoria/pacajus']) {
+    const res = await get(p);
+    assert.equal(res.status, 200, p || 'home');
+    const html = await res.text();
+    assert.match(html, /id="app"/);
+    assert.equal(html.includes('page-title'), false); // template cru, sem lista injetada
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+  }
+});
+
+test('home/categoria: segunda chamada vem do cache (0 leituras)', async () => {
+  const { get, queries } = makeList(FEED_DOCS, { cache: true });
+  await get(''); await get(''); await get('/categoria/pacajus'); await get('/categoria/pacajus');
+  assert.equal(queries.length, 3); // home: feed + mais; categoria: feed
+});
+
+test('createApp: GET na raiz e na categoria responde 200 pelo portal', async () => {
+  const { get } = makeList(FEED_DOCS);
+  const app = createApp({ env: {}, verifyIdToken: async () => ({}), notify: {}, billing: {}, portal: (req, path) => get(path, req.method) });
+  assert.equal((await app(new Request('https://x.test/'))).status, 200);
+  assert.equal((await app(new Request('https://x.test/categoria/pacajus'))).status, 200);
+  assert.equal((await app(new Request('https://x.test/categoria/inventada'))).status, 404);
+});
