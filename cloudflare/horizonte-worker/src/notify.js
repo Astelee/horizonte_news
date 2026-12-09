@@ -44,7 +44,39 @@ export function createNotifyHandlers({ fs, onesignal, now = () => Date.now() }) 
     return display || username || 'Leitor';
   }
 
+  // Núcleo do push de notícia publicada, reutilizado pelo handler HTTP
+  // (news, que exige admin) e pelo cron de agendamento (scheduled.js), que
+  // já virou o status dentro de uma transação e chama o núcleo direto.
+  // `post` é o doc já lido do Firestore (com id, status publicado e
+  // publicadoEm preenchido). A chave de idempotência news|{postId}|{publishedMs}
+  // impede o OneSignal de duplicar o envio se a mesma publicação for
+  // processada duas vezes.
+  async function sendNewsPush(post, imageUrl) {
+    let category = '';
+    if (typeof post.categoria === 'string' && post.categoria.trim()) category = post.categoria.trim();
+    else if (Array.isArray(post.categorias) && post.categorias.length) category = String(post.categorias[0]);
+
+    let image = typeof post.capaUrl === 'string' ? post.capaUrl.trim() : '';
+    if (!image && typeof imageUrl === 'string' && /^https:\/\//.test(imageUrl) && imageUrl.length < 1000) {
+      image = imageUrl;
+    }
+    const publishedMs = post.publicadoEm instanceof Date ? post.publicadoEm.getTime() : 0;
+
+    const result = await onesignal.send({
+      included_segments: ['All'],
+      headings: { en: category ? category.toUpperCase() : 'HORIZONTE NEWS' },
+      contents: { en: truncate(post.titulo || 'Nova notícia', 200) },
+      big_picture: image || undefined,
+      data: { postId: post.id },
+      idempotency_key: await deterministicUuid(`news|${post.id}|${publishedMs}`),
+    });
+    return publicResult(result);
+  }
+
   return {
+    /** O mesmo núcleo do push, exposto para o cron de agendamento. */
+    sendNewsPush,
+
     /** Notícia publicada → todos os inscritos. Só administrador. */
     async news(caller, body) {
       const postId = requireDocId(body.postId, 'postId');
@@ -56,25 +88,7 @@ export function createNotifyHandlers({ fs, onesignal, now = () => Date.now() }) 
         throw new HttpError(409, 'not_published', 'A notícia não está publicada.');
       }
 
-      let category = '';
-      if (typeof post.categoria === 'string' && post.categoria.trim()) category = post.categoria.trim();
-      else if (Array.isArray(post.categorias) && post.categorias.length) category = String(post.categorias[0]);
-
-      let image = typeof post.capaUrl === 'string' ? post.capaUrl.trim() : '';
-      if (!image && typeof body.imageUrl === 'string' && /^https:\/\//.test(body.imageUrl) && body.imageUrl.length < 1000) {
-        image = body.imageUrl;
-      }
-      const publishedMs = post.publicadoEm instanceof Date ? post.publicadoEm.getTime() : 0;
-
-      const result = await onesignal.send({
-        included_segments: ['All'],
-        headings: { en: category ? category.toUpperCase() : 'HORIZONTE NEWS' },
-        contents: { en: truncate(post.titulo || 'Nova notícia', 200) },
-        big_picture: image || undefined,
-        data: { postId },
-        idempotency_key: await deterministicUuid(`news|${postId}|${publishedMs}`),
-      });
-      return publicResult(result);
+      return sendNewsPush(post, body.imageUrl);
     },
 
     /** Resposta ou curtida em comentário → push individual ao destinatário. */

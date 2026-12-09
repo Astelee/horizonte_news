@@ -49,7 +49,13 @@ export function fakeFirestore(seed = {}) {
       for (const w of writes) {
         calls.push(['tx-' + w.type, w.path]);
         if (w.type === 'create') docs.set(w.path, { ...w.data });
-        else docs.set(w.path, { ...(docs.get(w.path) || {}), ...w.data });
+        else {
+          // update: aplica os campos e apaga os de deleteFields, como o
+          // Firestore real faz com o updateMask (ver toRestWrite).
+          const next = { ...(docs.get(w.path) || {}), ...w.data };
+          for (const f of w.deleteFields || []) delete next[f];
+          docs.set(w.path, next);
+        }
       }
       return { committed: true };
     },

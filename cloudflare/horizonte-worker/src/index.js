@@ -9,6 +9,7 @@
 //   POST /v1/billing/status                            (estado da assinatura do usuário)
 //   POST /v1/billing/rtdn?secret=...                   (avisos do Google Play via Pub/Sub)
 //   GET  /v1/health
+//   Cron (a cada 5 min, [triggers] no wrangler.toml)   (publica rascunhos agendados + push)
 //   GET  /noticia/{id}                                 (página do link compartilhado, com prévia)
 //   GET  /materia/{id}[/slug]                          (matéria do portal com SEO e prévia sociais)
 //   GET  /sitemap.xml | /sitemap-news.xml              (mapas do site para o Google)
@@ -24,6 +25,7 @@ import { createNotifyHandlers } from './notify.js';
 import { createBilling, createPlayClient } from './billing.js';
 import { createXpHandlers } from './xp.js';
 import { createViewHandlers } from './views.js';
+import { createScheduledHandler } from './scheduled.js';
 import { createShareHandler } from './share.js';
 import { createPortalHandler } from './portal.js';
 import { createRateLimiter } from './ratelimit.js';
@@ -54,7 +56,7 @@ async function readJson(request) {
   }
 }
 
-export function createApp({ env, verifyIdToken, notify, billing, xp = {}, views = {}, share = null, portal = null, passthrough = (req) => fetch(req), now = () => Date.now() }) {
+export function createApp({ env, verifyIdToken, notify, billing, xp = {}, views = {}, share = null, portal = null, scheduled = null, passthrough = (req) => fetch(req), now = () => Date.now() }) {
   const limitNotify = createRateLimiter({ max: 60, windowMs: 60_000, now });
   const limitBilling = createRateLimiter({ max: 20, windowMs: 60_000, now });
   const limitXp = createRateLimiter({ max: 60, windowMs: 60_000, now });
@@ -106,7 +108,7 @@ export function createApp({ env, verifyIdToken, notify, billing, xp = {}, views 
     return { ok: true, ignored: 'unsupported_notification' };
   }
 
-  return async function handle(request) {
+  async function handle(request) {
     try {
       const url = new URL(request.url);
       const path = url.pathname.replace(/\/+$/, '');
@@ -221,6 +223,10 @@ export function createApp({ env, verifyIdToken, notify, billing, xp = {}, views 
       return jsonResponse({ ok: false, error: 'internal_error', message: 'Erro interno.' }, 500);
     }
   };
+  // O handler do cron (scheduled.js) viaja junto com o app para o export
+  // default poder chamá-lo; null nos testes que não passam o cron.
+  handle.scheduled = scheduled;
+  return handle;
 }
 
 function createDefaultApp(env) {
@@ -228,15 +234,17 @@ function createDefaultApp(env) {
   const fs = createFirestore({ projectId: env.FIREBASE_PROJECT_ID, getToken });
   const onesignal = createOneSignal({ appId: env.ONESIGNAL_APP_ID, apiKey: env.ONESIGNAL_REST_API_KEY });
   const play = createPlayClient({ packageName: env.ANDROID_PACKAGE_NAME, getToken });
+  const notify = createNotifyHandlers({ fs, onesignal });
   return createApp({
     env,
     verifyIdToken: createIdTokenVerifier({ projectId: env.FIREBASE_PROJECT_ID }),
-    notify: createNotifyHandlers({ fs, onesignal }),
+    notify,
     billing: createBilling({ fs, play }),
     xp: createXpHandlers({ fs }),
     views: createViewHandlers({ fs }),
     share: createShareHandler({ fs, env }),
     portal: createPortalHandler({ fs, env }),
+    scheduled: createScheduledHandler({ fs, sendNewsPush: notify.sendNewsPush }),
   });
 }
 
@@ -246,5 +254,15 @@ export default {
   async fetch(request, env) {
     if (!cachedApp) cachedApp = createDefaultApp(env);
     return cachedApp(request);
+  },
+  // Cron de agendamento (ver [triggers] no wrangler.toml): publica os
+  // rascunhos cujo scheduledAt venceu e dispara o push de cada um.
+  async scheduled(event, env, ctx) {
+    if (!cachedApp) cachedApp = createDefaultApp(env);
+    if (cachedApp.scheduled) {
+      const run = cachedApp.scheduled(event);
+      if (ctx?.waitUntil) ctx.waitUntil(run);
+      await run;
+    }
   },
 };
