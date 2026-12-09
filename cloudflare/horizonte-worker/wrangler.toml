@@ -21,9 +21,9 @@ keep_vars = true
 # painel da Cloudflare e está codificada aqui para não se perder.
 routes = [
   { pattern = "horizontenews.app.br/noticia/*", zone_name = "horizontenews.app.br" },
-  { pattern = "horizontenews.app.br/portal-feed.json", zone_name = "horizontenews.app.br" },
-  { pattern = "horizontenews.app.br/sitemap.xml", zone_name = "horizontenews.app.br" },
-  { pattern = "horizontenews.app.br/sitemap-news.xml", zone_name = "horizontenews.app.br" },
+  { pattern = "horizontenews.app.br/portal-feed.json*", zone_name = "horizontenews.app.br" },
+  { pattern = "horizontenews.app.br/sitemap.xml*", zone_name = "horizontenews.app.br" },
+  { pattern = "horizontenews.app.br/sitemap-news.xml*", zone_name = "horizontenews.app.br" },
   { pattern = "horizontenews.app.br/materia/*", zone_name = "horizontenews.app.br" },
   { pattern = "horizontenews.app.br/v1/*", zone_name = "horizontenews.app.br" },
 ]

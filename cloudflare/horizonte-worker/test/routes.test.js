@@ -19,9 +19,12 @@ function declaredPatterns() {
 
 const EXPECTED = [
   'horizontenews.app.br/noticia/*',
-  'horizontenews.app.br/portal-feed.json',
-  'horizontenews.app.br/sitemap.xml',
-  'horizontenews.app.br/sitemap-news.xml',
+  // O curinga no fim é obrigatório: rota exata (sem *) não casa com URL que
+  // tem query string — /portal-feed.json?tipo=videos caía no Firebase e
+  // voltava HTML, enquanto /portal-feed.json sem query chegava ao Worker.
+  'horizontenews.app.br/portal-feed.json*',
+  'horizontenews.app.br/sitemap.xml*',
+  'horizontenews.app.br/sitemap-news.xml*',
   'horizontenews.app.br/materia/*',
   'horizontenews.app.br/v1/*',
 ];
