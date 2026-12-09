@@ -72,3 +72,13 @@ test('rota /noticia/{id} do Worker responde GET e não aceita POST', async () =>
   const post = await app(new Request(`https://api.test/noticia/${ID}`, { method: 'POST' }));
   assert.equal(post.status, 404);
 });
+
+test('página de share: CSP com unsafe-inline (script de redirecionamento) + HSTS', async () => {
+  const share = createShareHandler({ fs: fakeFirestore({ [`noticias/${ID}`]: POST }) });
+  const res = await get(share);
+  const csp = res.headers.get('content-security-policy') || '';
+  assert.match(csp, /script-src 'self' 'unsafe-inline'/);
+  assert.match(csp, /frame-ancestors 'self'/);
+  assert.match(csp, /object-src 'none'/);
+  assert.equal(res.headers.get('strict-transport-security'), 'max-age=31536000');
+});

@@ -97,6 +97,23 @@ export function jsonResponse(body, status = 200) {
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
+      ...SECURITY_HEADERS,
     },
   });
 }
+
+// ── Cabeçalhos de segurança (Etapa 8) ──────────────────────────────────────
+// HSTS: o site é só HTTPS (Cloudflare); 1 ano, sem includeSubDomains/preload.
+// CSP do portal: o portal não tem scripts inline nem handlers inline
+// (só módulos de mesma origem + SDK do Firebase no gstatic + gtag opcional),
+// mas USA atributos style="..." gerados pelo JS — por isso style-src precisa
+// de 'unsafe-inline'. Imagens podem vir de qualquer https (foto do usuário,
+// Cloudinary, Google); vídeos só do Cloudinary; embeds só do YouTube.
+// A mesma string vive em firebase.json ("**") para as respostas do Hosting;
+// o teste tests/portal/headers.test.mjs garante que as duas não divergem.
+// A página de share (/noticia/{id}) tem script inline de redirecionamento e
+// usa CSP_SHARE, que libera 'unsafe-inline' só em script-src.
+export const HSTS = 'max-age=31536000';
+export const SECURITY_HEADERS = { 'strict-transport-security': HSTS };
+export const CSP_PORTAL = 'default-src \'self\'; script-src \'self\' https://www.gstatic.com https://www.googletagmanager.com; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: https:; media-src \'self\' https://res.cloudinary.com; connect-src \'self\' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://*.firebaseapp.com; font-src \'self\'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; object-src \'none\'; base-uri \'self\'; form-action \'self\'; frame-ancestors \'self\'; upgrade-insecure-requests';
+export const CSP_SHARE = 'default-src \'self\'; script-src \'self\' \'unsafe-inline\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: https:; media-src \'self\' https://res.cloudinary.com; connect-src \'self\' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://*.firebaseapp.com; font-src \'self\'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; object-src \'none\'; base-uri \'self\'; form-action \'self\'; frame-ancestors \'self\'; upgrade-insecure-requests';

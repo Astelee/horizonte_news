@@ -10,6 +10,8 @@
 // Quem já tem o app instalado nunca chega aqui: o Android abre o app
 // direto pelo App Link verificado.
 
+import { SECURITY_HEADERS, CSP_SHARE } from './util.js';
+
 const DEFAULT_HOST = 'horizontenews.app.br';
 const PACKAGE_FALLBACK = 'com.astelee.horizonte_news';
 const POST_ID = /^[A-Za-z0-9_-]{1,100}$/;
@@ -114,6 +116,8 @@ export function renderPage({ post, postId, host, packageName }) {
 const HTML_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
   'cache-control': 'public, max-age=300',
+  'content-security-policy': CSP_SHARE,
+  ...SECURITY_HEADERS,
 };
 
 export function createShareHandler({ fs, env = {} }) {

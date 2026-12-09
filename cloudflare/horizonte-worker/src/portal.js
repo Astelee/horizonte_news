@@ -19,6 +19,7 @@
 // do Firestore.
 
 import { escapeHtml, plainText, previewImage } from './share.js';
+import { SECURITY_HEADERS, CSP_PORTAL } from './util.js';
 
 const DEFAULT_HOST = 'horizontenews.app.br';
 const SITE_NAME = 'Horizonte News';
@@ -425,6 +426,8 @@ export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch
     const htmlHeaders = (ttl) => ({
       'content-type': 'text/html; charset=utf-8',
       'cache-control': `public, max-age=60, s-maxage=${ttl}`,
+      'content-security-policy': CSP_PORTAL,
+      ...SECURITY_HEADERS,
     });
 
     // Feed JSON (cache no Cloudflare)
