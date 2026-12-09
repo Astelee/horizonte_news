@@ -215,6 +215,21 @@ export async function fetchMostRead(limit = 6) {
   });
 }
 
+/** Top 10 público do ranking (via Worker; sem login). null se indisponível.
+ *  Não há fallback para o Firestore direto: `users_xp` exige autenticação
+ *  (só o Worker, com a conta de serviço, lê o ranking sem login). */
+export async function fetchPublicRanking() {
+  return cached('ranking-public', async () => {
+    try {
+      const res = await fetch('/portal-ranking.json');
+      const type = res.headers.get('content-type') || '';
+      if (!res.ok || !type.includes('application/json')) return null;
+      const data = await res.json();
+      return Array.isArray(data?.ranking) ? data.ranking : null;
+    } catch { return null; }
+  });
+}
+
 /** Configuração global do app: aqui só o banner de parceiro (adsBarMode = 'partner'). */
 // ── Categorias gerenciáveis (coleção `categories`) ──────────────────────────
 // Doc ID = slug, campos {name, slug, order, active}. Lista vazia ou falha de

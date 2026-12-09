@@ -10,6 +10,7 @@ import { missionsHtml, emblemsHtml } from './profile-sections.js';
 import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases, openNameStyleSelector } from './name-style.js';
 import { esc, imgUrl } from './render.js';
 import { doCheckin } from './xp.js';
+import { fetchPublicRanking } from './api.js';
 
 const PROTECTED_NEXT = /^\/(?!\/)[A-Za-z0-9/_\-?=&%.]*$/;
 const ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
@@ -96,7 +97,9 @@ export async function initHeader() {
 // ── Roteador das telas de conta ─────────────────────────────────────────────
 export async function renderAuthRoute(path, host) {
   const { $app, setMeta, current } = host;
-  setMeta({ title: titleFor(path), path, robots: 'noindex,nofollow' });
+  // O ranking é público (Top 10 sem login) e pode ser indexado; as demais
+  // telas de conta continuam fora do índice.
+  setMeta({ title: titleFor(path), path, robots: path === '/ranking' ? 'index,follow' : 'noindex,nofollow' });
   $app.innerHTML = '<div class="wrap narrow"><div class="skel skel--title"></div><div class="skel skel--hero"></div></div>';
   let user;
   try { user = await F.currentUser(); } catch { if (current()) $app.innerHTML = sdkError(); return; }
@@ -414,30 +417,46 @@ async function viewProfile(host, user, initial) {
 }
 
 // ── Ranking ─────────────────────────────────────────────────────────────────
+// Linhas do ranking (mesma marcação para o Top 10 público e o Top 100 logado).
+// meUid = null no Top 10 público (sem destaque de "você").
+function rankingRows(list, meUid) {
+  return list.map((u, i) => {
+    const level = clampLevel(u.level ?? levelFromXp(num(u.totalXp)));
+    const name = displayNameOf(u, null);
+    return `<li class="rankrow${u.uid === meUid ? ' is-me' : ''}${i < 3 ? ` is-top${i + 1}` : ''}">
+      <span class="rankrow__pos">${i + 1}</span>${avatarHtml({ level, size: 40, photoUrl: u.photoUrl, name })}
+      <span class="rankrow__who"><strong>${esc(name)}</strong><small>${u.username ? `@${esc(u.username)} · ` : ''}Nível ${level} · ${esc(levelTitle(level))}</small></span>
+      <span class="rankrow__xp">${nf(num(u.totalXp))}<small>XP</small></span></li>`;
+  }).join('');
+}
+
 async function viewRanking(host, user, myXp) {
   const { $app } = host;
+  $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="skel skel--row"></div><div class="skel skel--row"></div><div class="skel skel--row"></div></div>';
   if (!user) {
-    $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>Entre para ver o ranking</h2>
-      <p>O ranking é exclusivo para quem tem conta no Horizonte News — a mesma do aplicativo.</p>
-      <div class="empty__actions"><a class="btn" href="/entrar?next=/ranking" data-link>Entrar</a><a class="btn btn--ghost" href="/cadastro" data-link>Criar conta</a></div></div></div>`;
+    // Top 10 público, sem login (via Worker — users_xp exige autenticação).
+    let list;
+    try { list = await fetchPublicRanking(); } catch { list = null; }
+    if (!host.current()) return;
+    if (!list) {
+      $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>Não foi possível carregar o ranking</h2><button class="btn" data-retry>Tentar novamente</button><div class="empty__actions"><a class="btn btn--ghost" href="/entrar?next=/ranking" data-link>Entrar</a></div></div></div>`;
+      return;
+    }
+    if (!list.length) { $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>O ranking ainda está vazio</h2></div></div>'; return; }
+    $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Ranking</h1>
+      <p class="muted">Top 10 — o mesmo ranking do aplicativo. Entre para ver o ranking completo e a sua posição.</p>
+      <ol class="rank-table">${rankingRows(list, null)}</ol>
+      <div class="empty__actions"><a class="btn" href="/entrar?next=/ranking" data-link>Entrar</a><a class="btn btn--ghost" href="/cadastro" data-link>Criar conta</a></div></div>`;
+    activateAuras($app);
     return;
   }
-  $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="skel skel--row"></div><div class="skel skel--row"></div><div class="skel skel--row"></div></div>';
   let list;
   try { list = await F.loadRanking(); } catch { if (host.current()) $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>Não foi possível carregar o ranking</h2><button class="btn" data-retry>Tentar novamente</button></div></div>'; return; }
   if (!host.current()) return;
   if (!list.length) { $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>O ranking ainda está vazio</h2></div></div>'; return; }
   const mine = list.findIndex((u) => u.uid === user.uid);
-  const rows = list.map((u, i) => {
-    const level = clampLevel(u.level ?? levelFromXp(num(u.totalXp)));
-    const name = displayNameOf(u, null);
-    return `<li class="rankrow${u.uid === user.uid ? ' is-me' : ''}${i < 3 ? ` is-top${i + 1}` : ''}">
-      <span class="rankrow__pos">${i + 1}</span>${avatarHtml({ level, size: 40, photoUrl: u.photoUrl, name })}
-      <span class="rankrow__who"><strong>${esc(name)}</strong><small>${u.username ? `@${esc(u.username)} · ` : ''}Nível ${level} · ${esc(levelTitle(level))}</small></span>
-      <span class="rankrow__xp">${nf(num(u.totalXp))}<small>XP</small></span></li>`;
-  }).join('');
   $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Ranking</h1>
     <p class="muted">Top 100 — o mesmo ranking do aplicativo.${mine >= 0 ? ` Você está em <strong>#${mine + 1}</strong>.` : ''}</p>
-    <ol class="rank-table">${rows}</ol></div>`;
+    <ol class="rank-table">${rankingRows(list, user.uid)}</ol></div>`;
   activateAuras($app);
 }

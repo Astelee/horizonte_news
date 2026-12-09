@@ -8,6 +8,8 @@
 //   GET /sitemap-news.xml        matérias das últimas 48 h (formato Google News)
 //   GET /portal-feed.json        dados da home/categorias/vídeos/mais lidas/banner, em cache no
 //                                Cloudflare (poupa as leituras gratuitas do Firestore)
+//   GET /portal-ranking.json     Top 10 público do ranking (só campos públicos),
+//                                em cache no Cloudflare
 //
 // O HTML-base vem do próprio Firebase Hosting (/index.html); o Worker só injeta as tags
 // e o texto da matéria. Depois de carregar, o JavaScript do portal assume a página.
@@ -262,6 +264,32 @@ async function buildFeed(fs, p) {
   return { ad: ok ? { name: cfg.adsPartnerName || 'Parceiro', image: cfg.adsPartnerImageUrl, link: cfg.adsPartnerLinkUrl } : null };
 }
 
+// ── Ranking público Top 10 ─────────────────────────────────────────────────
+// Só campos públicos — nunca uid, e-mail, stats internas ou dados de Premium.
+// O nome segue a mesma regra do app: displayName > username > "Usuário"
+// (o portal aplica o fallback na hora de exibir).
+const RANKING_LIMIT = 10;
+const RANKING_TTL = 300; // segundos
+
+/** Projeta um doc `users_xp` para a linha pública do ranking. */
+export function rankingItem(d, pos) {
+  return {
+    pos,
+    displayName: typeof d?.displayName === 'string' ? d.displayName.trim() : '',
+    username: typeof d?.username === 'string' ? d.username.trim() : '',
+    level: typeof d?.level === 'number' ? d.level : null,
+    totalXp: typeof d?.totalXp === 'number' ? d.totalXp : 0,
+    photoUrl: typeof d?.photoUrl === 'string' ? d.photoUrl : '',
+  };
+}
+
+async function buildRanking(fs) {
+  const rows = await fs.queryRecent('users_xp', { orderBy: 'totalXp', limit: 120 });
+  const ranking = rows.filter((d) => d.hiddenFromRanking !== true).slice(0, RANKING_LIMIT)
+    .map((d, i) => rankingItem(d, i + 1));
+  return { ranking };
+}
+
 // ── Handler ─────────────────────────────────────────────────────────────────
 const defaultCache = () => (typeof caches !== 'undefined' ? caches.default : null);
 
@@ -320,6 +348,22 @@ export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch
       const body = JSON.stringify(data);
       const res = new Response(body, { status: 200, headers: jsonHeaders(TTL[params.tipo]) });
       await toCache(keyReq, res);
+      return send(body, 200, res.headers);
+    }
+
+    // Ranking público Top 10 (cache no Cloudflare)
+    if (path === '/portal-ranking.json') {
+      const hit = await fromCache(request);
+      if (hit) return head ? new Response(null, hit) : hit;
+      let data;
+      try { data = await buildRanking(fs); }
+      catch (e) {
+        console.error('ranking: falha ao ler Firestore', e);
+        return send('{"error":"indisponivel"}', 503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '60' });
+      }
+      const body = JSON.stringify(data);
+      const res = new Response(body, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': `public, max-age=30, s-maxage=${RANKING_TTL}` } });
+      await toCache(request, res);
       return send(body, 200, res.headers);
     }
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/index.js';
-import { createPortalHandler, renderSitemap, renderNewsSitemap, contentToParagraphs, slugify, normalizeCategories } from '../src/portal.js';
+import { createPortalHandler, renderSitemap, renderNewsSitemap, contentToParagraphs, slugify, normalizeCategories, rankingItem } from '../src/portal.js';
 import { fakeFirestore } from './helpers.js';
 
 const TEMPLATE = `<!DOCTYPE html><html lang="pt-BR"><head>
@@ -329,4 +329,80 @@ test('sitemap.xml: usa as categorias dinâmicas e ignora a inativa', async () =>
   assert.match(xml, /\/categoria\/politica<\/loc>/);
   assert.equal(xml.includes('/categoria/velha'), false);
   assert.equal(xml.includes('/categoria/horizonte'), false); // fora da lista dinâmica
+});
+// ── Ranking público Top 10 ─────────────────────────────────────────────────
+function makeRanking(docs, { cache = null } = {}) {
+  const fs = fakeFirestore(docs);
+  const queries = [];
+  fs.queryRecent = async (col, opts) => {
+    queries.push([col, opts]);
+    const rows = [...fs.docs.keys()].filter((p) => p.startsWith(`${col}/`)).map((p) => ({ id: p.split('/')[1], ...fs.docs.get(p) }));
+    const key = opts.orderBy;
+    rows.sort((a, b) => ((b[key] ?? 0) > (a[key] ?? 0) ? 1 : -1));
+    return rows.slice(0, opts.limit);
+  };
+  const store = new Map();
+  const getCache = cache ? () => ({ match: async (r) => store.get(r.url)?.clone(), put: async (r, res) => { store.set(r.url, res); } }) : () => null;
+  const handler = createPortalHandler({ fs, env: {}, getCache, fetchOrigin: async () => new Response(TEMPLATE, { headers: { 'content-type': 'text/html' } }) });
+  const get = () => handler(new Request('https://horizontenews.app.br/portal-ranking.json'), '/portal-ranking.json');
+  return { fs, queries, get };
+}
+const RANK_DOCS = {
+  'users_xp/u1': { displayName: 'Ana', username: 'ana', level: 12, totalXp: 5000, photoUrl: 'https://img.x/a.jpg' },
+  'users_xp/u2': { displayName: 'Bruno', username: 'bruno', level: 10, totalXp: 4000, photoUrl: '' },
+  'users_xp/u3': { displayName: '', username: 'carla', level: 9, totalXp: 3000 },
+  'users_xp/u4': { displayName: 'Davi', username: 'davi', totalXp: 2000, photoUrl: 'https://img.x/d.jpg' },
+  'users_xp/admin': { displayName: 'Admin', username: 'admin', level: 30, totalXp: 99999, hiddenFromRanking: true },
+  'users_xp/secreto': {
+    displayName: 'Secreto', username: 'secreto', level: 5, totalXp: 950, photoUrl: '',
+    email: 'secreto@x.com', achievements: ['a'], stats: { articlesRead: 99 },
+    premiumTier: 'ultra', adminOverrideActive: true, checkinStreak: 30,
+  },
+};
+
+test('rankingItem: projeta só os campos públicos, com fallback de nível e XP', () => {
+  assert.deepEqual(rankingItem(RANK_DOCS['users_xp/u1'], 1),
+    { pos: 1, displayName: 'Ana', username: 'ana', level: 12, totalXp: 5000, photoUrl: 'https://img.x/a.jpg' });
+  assert.deepEqual(rankingItem(RANK_DOCS['users_xp/u4'], 4),
+    { pos: 4, displayName: 'Davi', username: 'davi', level: null, totalXp: 2000, photoUrl: 'https://img.x/d.jpg' });
+  assert.deepEqual(rankingItem({ displayName: '  ', username: 'x', totalXp: 'muito' }, 2),
+    { pos: 2, displayName: '', username: 'x', level: null, totalXp: 0, photoUrl: '' });
+});
+
+test('ranking: Top 10 por XP desc, ocultos fora, sem vazar uid/e-mail/stats/Premium', async () => {
+  const docs = { ...RANK_DOCS };
+  for (let i = 5; i <= 12; i++) docs[`users_xp/extra${i}`] = { displayName: `E${i}`, username: `e${i}`, level: 1, totalXp: 100 * i };
+  const { get, queries } = makeRanking(docs);
+  const res = await get();
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /application\/json/);
+  assert.match(res.headers.get('cache-control'), /s-maxage=300/);
+  const { ranking } = await res.json();
+  assert.equal(ranking.length, 10); // Top 10, mesmo com 12 visíveis + 1 oculto
+  assert.deepEqual(ranking.map((r) => r.pos), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(ranking.map((r) => r.username), ['ana', 'bruno', 'carla', 'davi', 'e12', 'e11', 'e10', 'secreto', 'e9', 'e8']);
+  assert.equal(ranking.some((r) => r.username === 'admin'), false); // oculto fora
+  assert.equal(JSON.stringify(ranking).includes('secreto@x.com'), false);
+  assert.equal(JSON.stringify(ranking).includes('achievements'), false);
+  assert.equal(JSON.stringify(ranking).includes('ultra'), false);
+  assert.equal(JSON.stringify(ranking).includes('u1'), false); // uid não vaza
+  assert.deepEqual(Object.keys(ranking[0]).sort(), ['displayName', 'level', 'photoUrl', 'pos', 'totalXp', 'username']);
+  assert.deepEqual(queries.at(-1), ['users_xp', { orderBy: 'totalXp', limit: 120 }]);
+});
+
+test('ranking: vazio devolve lista vazia (200); Firestore fora do ar = 503 sem cache', async () => {
+  const empty = await (await makeRanking({}).get()).json();
+  assert.deepEqual(empty, { ranking: [] });
+  const { get, fs } = makeRanking(RANK_DOCS);
+  fs.queryRecent = async () => { throw new Error('x'); };
+  const res = await get();
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await res.json(), { error: 'indisponivel' });
+});
+
+test('ranking: segunda chamada vem do cache (0 leituras)', async () => {
+  const { get, queries } = makeRanking(RANK_DOCS, { cache: true });
+  await get(); await get();
+  assert.equal(queries.length, 1);
 });
