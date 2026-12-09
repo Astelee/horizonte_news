@@ -221,8 +221,21 @@ export async function fetchMostRead(limit = 6) {
 
 /** Top 10 público do ranking (via Worker; sem login). null se indisponível.
  *  Não há fallback para o Firestore direto: `users_xp` exige autenticação
- *  (só o Worker, com a conta de serviço, lê o ranking sem login). */
-export async function fetchPublicRanking() {
+ *  (só o Worker, com a conta de serviço, lê o ranking sem login).
+ *  force=true ignora o cache local (botão "Atualizar ranking"); o valor novo
+ *  continua sendo gravado no cache. */
+export async function fetchPublicRanking({ force = false } = {}) {
+  if (force) {
+    try {
+      const res = await fetch('/portal-ranking.json');
+      const type = res.headers.get('content-type') || '';
+      if (!res.ok || !type.includes('application/json')) return null;
+      const data = await res.json();
+      const ranking = Array.isArray(data?.ranking) ? data.ranking : null;
+      if (ranking) cacheSet('ranking-public', ranking);
+      return ranking;
+    } catch { return null; }
+  }
   return cached('ranking-public', async () => {
     try {
       const res = await fetch('/portal-ranking.json');

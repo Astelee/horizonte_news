@@ -358,7 +358,9 @@ async function buildFeed(fs, p) {
 }
 
 // ── Ranking público Top 10 ─────────────────────────────────────────────────
-// Só campos públicos — nunca uid, e-mail, stats internas ou dados de Premium.
+// Só campos públicos de exibição — nunca uid, e-mail, stats internas ou
+// dados de Premium. O pet equipado entra porque o app o exibe para todo
+// mundo no ranking (PetInline) e não é dado de Premium nem de conta.
 // O nome segue a mesma regra do app: displayName > username > "Usuário"
 // (o portal aplica o fallback na hora de exibir).
 const RANKING_LIMIT = 10;
@@ -373,6 +375,7 @@ export function rankingItem(d, pos) {
     level: typeof d?.level === 'number' ? d.level : null,
     totalXp: typeof d?.totalXp === 'number' ? d.totalXp : 0,
     photoUrl: typeof d?.photoUrl === 'string' ? d.photoUrl : '',
+    equippedPetId: typeof d?.equippedPetId === 'string' ? d.equippedPetId.trim() : '',
   };
 }
 

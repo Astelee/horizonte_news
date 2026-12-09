@@ -807,7 +807,10 @@ Auditoria comparativa completa em `AUDITORIA_PARIDADE_2026-12-09.md`
   como `type="module"` com `?v=AAAAMMDD` em `public/index.html` — o CSS
   também é versionado (`portal.css?v=`).
 - Telas do app sem equivalente web (ordem das próximas etapas): perfil
-  completo (Etapa 2), pets + ranking com pódio (Etapa 3), comentários
+  completo (Etapa 2 — entregue), pets + ranking com pódio (Etapa 3 —
+  entregue: pódio Top 3 com coroa, barra "minha posição", partículas,
+  PetInline/selo de assinante, pet em destaque animado — detalhes em
+  `AUDITORIA_PARIDADE_2026-12-09.md`, seção Etapa 3), comentários
   (Etapa 4, reutilizando `comments/{postId}/postComments` — sem coleção
   paralela), notificações, favoritos (só local, como o app), configurações,
   atendimento, Premium, check-in dedicado (Etapa 5). "Horizonte Agora" e
