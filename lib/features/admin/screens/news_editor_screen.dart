@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../config/app_colors.dart';
@@ -104,6 +105,14 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
   bool _uploadingVideo = false;
   bool _saving = false;
 
+  // Controles do portal (site): destaque no carrossel e conteúdo patrocinado.
+  // São gravados à parte (não passam pelo PostModel) para que outras telas
+  // que regravam a notícia nunca apaguem esses campos.
+  bool _portalFeatured = false;
+  bool _portalSponsored = false;
+  bool _portalFlagsLoaded = false;
+  final TextEditingController _sponsorCtrl = TextEditingController();
+
   // Rótulo do estado de salvamento em andamento, exibido na tela de
   // loading (ex.: "Publicando...", "Enviando notificação..."). Não
   // altera nenhuma lógica — é só o texto mostrado durante _save().
@@ -147,6 +156,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     _videoUrl = post?.videoUrl;
     _videoFrameConfig = post?.videoFrameConfig ?? VideoFrameConfig.original;
     _displayStatus = post?.status ?? PostStatus.draft;
+    _loadPortalFlags();
 
     // Os contadores (título, resumo e palavras do conteúdo) se atualizam
     // sozinhos, cada um escutando o seu controller. Antes, um setState
@@ -169,11 +179,52 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     _summaryCtrl.dispose();
     _contentCtrl.dispose();
     _categoryCtrl.dispose();
+    _sponsorCtrl.dispose();
     _titleFocusNode.dispose();
     _summaryFocusNode.dispose();
     _contentFocusNode.dispose();
     _glowCtrl.dispose();
     super.dispose();
+  }
+
+  // ── Portal: destaque e patrocínio ───────────────────────────────────────
+  Future<void> _loadPortalFlags() async {
+    final id = widget.existingPost?.id;
+    if (id == null || id.isEmpty) {
+      _portalFlagsLoaded = true; // notícia nova: nada para carregar
+      return;
+    }
+    try {
+      final snap =
+          await FirebaseFirestore.instance.collection('noticias').doc(id).get();
+      final data = snap.data();
+      if (!mounted) return;
+      setState(() {
+        _portalFeatured = data?['destaque'] == true;
+        _portalSponsored = data?['patrocinado'] == true;
+        _sponsorCtrl.text = (data?['patrocinador'] as String?) ?? '';
+        _portalFlagsLoaded = true;
+      });
+    } catch (_) {
+      // Sem conexão: não grava os controles do portal neste salvamento,
+      // para não apagar o que já estava definido.
+    }
+  }
+
+  Future<void> _savePortalFlags(String? id) async {
+    if (id == null || id.isEmpty || !_portalFlagsLoaded) return;
+    try {
+      await FirebaseFirestore.instance.collection('noticias').doc(id).update({
+        'destaque': _portalFeatured,
+        'patrocinado': _portalSponsored,
+        'patrocinador': _portalSponsored ? _sponsorCtrl.text.trim() : '',
+      });
+    } catch (_) {
+      if (mounted) {
+        AppMessenger.warning(
+            'Notícia salva, mas não foi possível atualizar destaque/patrocínio do portal.');
+      }
+    }
   }
 
   // ── Toolbar de formatação do campo "Conteúdo completo" ──────────────────
@@ -439,6 +490,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     });
     try {
       final post = _buildPost(status);
+      String? savedId = widget.existingPost?.id;
       PushNotificationResult? pushResult;
       if (_isEditing) {
         if (status == PostStatus.published && mounted) {
@@ -450,9 +502,11 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
         if (status == PostStatus.published && mounted) {
           setState(() => _savingLabel = 'Publicando e enviando notificação...');
         }
-        final (_, result) = await widget.newsService.createNews(post);
+        final (newId, result) = await widget.newsService.createNews(post);
+        savedId = newId;
         pushResult = result;
       }
+      await _savePortalFlags(savedId);
 
       // Feedback padronizado via AppMessenger (identidade visual do app).
       if (status == PostStatus.published && mounted) {
@@ -596,6 +650,66 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
                                   onSelected: _selectCategory,
                                   onCustomSelected: _selectCustomCategory,
                                 ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            _SectionCard(
+                              title: 'Portal (site)',
+                              icon: Icons.language_rounded,
+                              children: [
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  activeColor: AppColors.primaryOrange,
+                                  title: const Text(
+                                    'Destaque no carrossel do site',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: const Text(
+                                    'Aparece no carrossel da página inicial do portal '
+                                    '(até 5 destaques, os mais recentes primeiro).',
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  value: _portalFeatured,
+                                  onChanged: (v) =>
+                                      setState(() => _portalFeatured = v),
+                                ),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  activeColor: AppColors.primaryOrange,
+                                  title: const Text(
+                                    'Conteúdo patrocinado',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: const Text(
+                                    'O portal identifica a matéria como patrocinada.',
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  value: _portalSponsored,
+                                  onChanged: (v) =>
+                                      setState(() => _portalSponsored = v),
+                                ),
+                                if (_portalSponsored) ...[
+                                  const SizedBox(height: 8),
+                                  _label('Nome do patrocinador'),
+                                  _textField(
+                                    _sponsorCtrl,
+                                    hint: 'Ex.: Loja XYZ',
+                                  ),
+                                ],
                               ],
                             ),
                             const SizedBox(height: 16),
@@ -2644,109 +2758,4 @@ class _QuietSelectionControls extends TextSelectionControls {
 
 // ═══════════════════════════════════════════════════════════════════
 // Faz o campo "Conteúdo completo" mostrar, em tempo real, o efeito da
-// formatação inserida pela toolbar: o trecho entre <mark>...</mark>
-// aparece já em laranja/negrito, e entre <b>...</b> já em negrito —
-// sem esconder as tags (elas continuam visíveis e editáveis como
-// texto), só coloridas, para o ADM ver de imediato o que vai virar
-// destaque quando a notícia for publicada.
-class _RichTextEditingController extends TextEditingController {
-  _RichTextEditingController({String? text}) : super(text: text);
-
-  static final RegExp _tagPattern = RegExp(
-    r'<(/?)(mark|b|strong)>',
-    caseSensitive: false,
-  );
-
-  // Cache do último resultado: buildTextSpan é chamado pelo Flutter não só
-  // quando o texto muda, mas também a cada toque/arrasto de seleção (ex.:
-  // ao selecionar um trecho para copiar). Sem esse cache, cada um desses
-  // toques recalculava e recriava todos os spans do zero, fazendo o menu
-  // de copiar/colar "tremer"/reposicionar. Agora só reprocessa quando o
-  // texto realmente muda; seleção sozinha reaproveita o resultado.
-  String? _cachedSource;
-  TextStyle? _cachedBaseStyle;
-  TextSpan? _cachedSpan;
-
-  @override
-  TextSpan buildTextSpan({
-    required BuildContext context,
-    TextStyle? style,
-    required bool withComposing,
-  }) {
-    final source = text;
-    final baseStyle = style ?? const TextStyle();
-
-    // Sem nenhuma tag de formatação no texto: usa o comportamento padrão
-    // do Flutter, que trata corretamente composição do teclado (IME) e
-    // seleção. É o caminho mais comum (a maior parte do texto digitado
-    // não tem tag nenhuma), e evita qualquer risco de quebrar o gesto
-    // de selecionar/colar.
-    if (!_tagPattern.hasMatch(source)) {
-      _cachedSource = null;
-      _cachedSpan = null;
-      return super.buildTextSpan(
-        context: context,
-        style: style,
-        withComposing: withComposing,
-      );
-    }
-
-    if (_cachedSource == source &&
-        _cachedBaseStyle == baseStyle &&
-        _cachedSpan != null) {
-      return _cachedSpan!;
-    }
-
-    final children = <InlineSpan>[];
-
-    final tagStyle = baseStyle.copyWith(
-      color: const Color(0xFF555555),
-      fontWeight: FontWeight.w400,
-    );
-    final markStyle = baseStyle.copyWith(
-      color: AppColors.primaryOrange,
-      fontWeight: FontWeight.w800,
-    );
-    final boldStyle = baseStyle.copyWith(fontWeight: FontWeight.w800);
-
-    int cursor = 0;
-    final List<String> stack = [];
-
-    TextStyle currentStyle() {
-      if (stack.isEmpty) return baseStyle;
-      return stack.last == 'mark' ? markStyle : boldStyle;
-    }
-
-    for (final match in _tagPattern.allMatches(source)) {
-      if (match.start > cursor) {
-        children.add(TextSpan(
-          text: source.substring(cursor, match.start),
-          style: currentStyle(),
-        ));
-      }
-      // A tag em si aparece discreta (cinza), pra não poluir, mas
-      // continua editável normalmente como parte do texto.
-      children.add(TextSpan(text: match.group(0), style: tagStyle));
-
-      final isClosing = match.group(1) == '/';
-      final tagName = match.group(2)!.toLowerCase();
-      final normalized = tagName == 'strong' ? 'b' : tagName;
-      if (isClosing) {
-        if (stack.isNotEmpty && stack.last == normalized) stack.removeLast();
-      } else {
-        stack.add(normalized);
-      }
-      cursor = match.end;
-    }
-
-    if (cursor < source.length) {
-      children.add(TextSpan(text: source.substring(cursor), style: currentStyle()));
-    }
-
-    final span = TextSpan(style: baseStyle, children: children);
-    _cachedSource = source;
-    _cachedBaseStyle = baseStyle;
-    _cachedSpan = span;
-    return span;
-  }
-}
+// formatação inse
