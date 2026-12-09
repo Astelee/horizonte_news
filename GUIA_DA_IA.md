@@ -788,6 +788,31 @@ e `getAllAchievements` (não alterados).
 
 ---
 
+# 25. Identidade visual compartilhada (paridade site↔app — Etapa 1)
+
+Auditoria comparativa completa em `AUDITORIA_PARIDADE_2026-12-09.md`
+(o que existe, o que é parcial e o que falta, por tela — base das Etapas 2–6).
+
+- O padrão visual do portal vive em `public/portal/css/portal.css`, seção
+  "Identidade visual compartilhada": tokens espelhando
+  `lib/config/app_colors.dart` (preto `#000` + laranja `#FF6B00`, gradientes,
+  bordas luminosas, raios 20/16/14 px). Antes de criar um componente web novo,
+  reutilize esses tokens e as classes existentes (`.card`, `.row`, `.badge`,
+  `.panel`, `.pf-*`, `.ns-*`); não crie uma segunda identidade.
+- O pré-render do Worker (`cloudflare/horizonte-worker/src/portal.js`)
+  injeta `.row`, `.card`, `.badge`, `.rank-list`, `.article`, `.cover` e
+  `.prose` no HTML — nenhuma classe nova pode ser exigida por essa marcação.
+  O teste `tests/portal/identity.test.mjs` trava essa cobertura.
+- CSP: nada de scripts externos novos nem JS inline; JS novo do portal entra
+  como `type="module"` com `?v=AAAAMMDD` em `public/index.html` — o CSS
+  também é versionado (`portal.css?v=`).
+- Telas do app sem equivalente web (ordem das próximas etapas): perfil
+  completo (Etapa 2), pets + ranking com pódio (Etapa 3), comentários
+  (Etapa 4, reutilizando `comments/{postId}/postComments` — sem coleção
+  paralela), notificações, favoritos (só local, como o app), configurações,
+  atendimento, Premium, check-in dedicado (Etapa 5). "Horizonte Agora" e
+  "Eventos" são stubs ("Em breve") no próprio app — não criar equivalente web.
+
 # 24. Segurança, backend e auditoria (nov/2026)
 
 Resumo do que mudou na auditoria (relatório completo em `AUDITORIA_2026-11.md`):

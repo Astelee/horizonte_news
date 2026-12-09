@@ -1,0 +1,233 @@
+# Auditoria de paridade site ↔ app — Etapa 1
+
+**Data:** 09/12/2026
+**Repositório:** https://github.com/Astelee/horizonte_news
+**Branch auditada:** `main`
+**HEAD:** `4734423` — "Merge pull request #15 from Astelee/etapa-8-higiene-seguranca"
+**Método:** leitura real de código (app Flutter + portal + Worker), seguindo as
+referências obrigatórias do briefing. Nenhum arquivo do app Flutter foi
+modificado — só leitura. Afirmações de ausência significam "não encontrado por
+leitura/grep no repositório auditado", não prova de inexistência em produção.
+**Base anterior:** `~/workspace/horizonte-audit/AUDITORIA_2026-12-09.md`
+(auditoria de 09/12/2026 sobre o HEAD `819fd67`); os itens 1–7 dela já foram
+entregues nas Etapas 0–8 e não são repetidos aqui, salvo quando afetam a paridade.
+
+## 1. Identidade visual do app (a referência)
+
+Fonte de verdade: `lib/config/app_colors.dart` e `lib/config/app_theme.dart`.
+
+| Token | Valor | Uso |
+|---|---|---|
+| `primaryOrange` | `#FF6B00` | cor principal, CTAs, selos |
+| `primaryOrangeLight` | `#FF8C3A` | gradientes, hover |
+| `primaryOrangeDark` | `#CC4400` | gradiente vertical |
+| `accentOrange` | `#F57C00` | acento secundário |
+| `emergencyRed` | `#E53935` | alertas |
+| `backgroundDark` | `#000000` | fundo (preto absoluto) |
+| `backgroundCard` | `#0F0F0F` | cartões |
+| `backgroundElevated` | `#1A1A1A` | superfícies elevadas |
+| `surfaceDark` | `#141414` | cartões do tema escuro |
+| `borderDark` / `borderSubtle` | `#222222` / `#1E1E1E` | bordas |
+| `borderGlow` / `borderOrange` | `rgba(255,107,0,.20)` / `.40` | bordas luminosas |
+| `textPrimary` / `textSecondary` / `textMuted` | `#FFFFFF` / `#AAAAAA` / `#555555` | textos |
+
+Gradientes do app: laranja horizontal `#FF6B00 → #FF8C3A` (botões, selos);
+vertical `#FF6B00 → #CC4400`; `cardOverlay` transparente → `rgba(0,0,0,.85)`
+sobre imagens; `drawerGradient` `#100800 → #000000` (diagonal); `glowOrange`
+radial `rgba(255,107,0,.33) → transparente`. Tema escuro AMOLED; AppBar preta;
+raios típicos: painéis 20 px, cartões 16 px, telhas 14 px, pílulas 999 px.
+
+**Drawer** (`lib/widgets/app_drawer.dart`, 1.247 linhas): gradiente
+`#0A0200 → #050505`, partículas animadas em canvas, brilho laranja pulsante
+na borda direita (1,5 px, gradiente vertical), brilho radial no topo, logo com
+anel giratório (sweep gradient) + sombra pulsante, título "HORIZONTE" em
+gradiente `#FF6D00 → #FFB74D → #FF6D00` + "NEWS" cinza claro + selo
+"JORNALISMO INDEPENDENTE" com ponto pulsante, seções "MENU PRINCIPAL" /
+"SUPORTE" / "ADMINISTRAÇÃO" (título laranja 9 px, letter-spacing, traço à
+esquerda), telhas com entrada escalonada (60 ms por item), item ativo com
+gradiente laranja + borda + ponto luminoso, selos `_XpBadge` (Nv.) em "Meu
+Perfil", `_StreakBadge` (fogo) em "Check-in Diário", `_SupportBadge` em
+"Atendimento", `_AdminBadge` no painel admin (só para admins), rodapé
+"Versão 1.0.1 © Horizonte News 2026". Itens: Início, Meu Perfil, Pet,
+Check-in Diário, Ranking, Notícias Salvas, Pesquisar, Mais Lidas |
+Atendimento, Fale Conosco, Configurações | Painel Administrativo (admin).
+
+**Avatar e aura** (`lib/widgets/app_avatar.dart`, `lib/widgets/level_aura.dart`):
+foto circular com borda laranja opcional; aura por nível com 10 raridades
+(COMUM → INCOMUM → RARO → ESPECIAL → ÉPICO → HEROICO → LENDÁRIO → MÍTICO →
+SUPREMO → HORIZONTE ELITE), 3 cores por faixa, 3 tiers por faixa, ciclo de
+12 s, partículas/rai os/cometas conforme a raridade. O portal já porta isso
+fielmente (`public/portal/js/aura.js`, `levels.js`).
+
+**Nome personalizado** (`lib/widgets/name_effects.dart` + `name_style_config.dart`):
+cor por preset + efeitos glow (respira ~1,9 s), gradiente animado, partículas
+flutuantes e raios — com um único relógio compartilhado (~30 fps). O portal já
+porta isso (`public/portal/js/name-style.js`, classes `.ns-*`).
+
+**Pets** (`lib/config/pet_config.dart`, `lib/widgets/pet_painters.dart`,
+`lib/screens/pet_screen.dart`): 30 pets, um por nível (Raposa Aurora nv. 1 …
+Dragão Cósmico nv. 30), cada um com cor primária própria; arte desenhada em
+código. O portal recria em canvas (`pets-art.js`, `pets-data.js`, `pets.js`).
+
+**Emblemas/medalhas** (`lib/widgets/badge_widgets.dart`,
+`lib/config/badge_config.dart`, `medal_3d_*`): conquista = disco com gradiente
+da conquista, borda luminosa (lendário: borda 1,5 px + glow 25%), bloqueada =
+`#0D0D0D` + cadeado; `PetInline` = pílula com a cor do pet (fundo 10%, borda
+45%, glow 10%); cada nível tem cor, título (Visitante → Horizonte Supremo),
+ícone e gradiente próprios — o círculo cromático inteiro, sem repetição.
+Raridade de nível: 1–3 COMUM, 4–6 INCOMUM, 7–9 RARO, 10–12 ESPECIAL, 13–15
+ÉPICO, 16–18 HEROICO, 19–21 LENDÁRIO, 22–24 MÍTICO, 25–27 SUPREMO, 28–30
+HORIZONTE ELITE.
+
+**Ranking** (`lib/screens/ranking_screen.dart`, 1.186 linhas): pódio Top 3 com
+medalhas ouro `#FFD700` / prata `#B0BEC5` / bronze `#CD7F32`, coroa no 1º
+lugar, lista Top 100, barra fixa "minha posição", partículas de fundo e som
+de ranking. Ordenação só por `totalXp`.
+
+**Comentários** (`lib/widgets/comments_section.dart`, 2.870 linhas): botão de
+alternância com contador, lista com avatar+aura do autor, nome com efeitos,
+`PetInline`, texto com "ver mais", curtidas (+5 XP ao autor, via Worker),
+respostas (com curtidas próprias), edição do próprio comentário, exclusão
+(autor/admin), menu, sheet de perfil do autor ao tocar o avatar, banner de
+resposta, barra de entrada fixa com avatar, aviso quando comentários
+desligados (`app_config/global.commentsEnabled`), cooldown de 10 s entre
+envios, XP +20 por comentário. Dados: `comments/{postId}/postComments/{id}`
++ `replies/{id}` + `likes/{uid}` — regras do Firestore já existem.
+
+## 2. Mapa tela a tela — app × portal
+
+Legenda: ✅ existe · 🟡 parcial · ❌ não existe no portal · ⏸️ stub no próprio app.
+
+| Tela / função do app | Portal | Status e detalhe |
+|---|---|---|
+| Home / feed | `/` | ✅ Hero carrossel, seções por categoria, Vídeos, "Mais acessadas", busca, "Carregar mais". Diferenças: sem pull-to-refresh; `loadMore` exige clique extra vazio quando o total é múltiplo exato de 12 (bug B1 da auditoria anterior, ainda presente). |
+| Matéria | `/materia/:id/:slug` | 🟡 Conteúdo, galeria, legenda, vídeo, relacionadas, share, progresso de leitura, XP de leitura/share, views. **Falta: comentários (Etapa 4).** Sem botão de favoritar na matéria. |
+| Categoria | `/categoria/:slug` | ✅ Pré-render + grade, com categorias dinâmicas (coleção `categories`). |
+| Busca | `/busca` | ✅ Sem paginação (máx. 40) — igual ao app (o app também não pagina a busca local). |
+| Vídeos | `/videos` | ✅ Página própria com `fetchVideos()`. |
+| Mais Lidas | `most_read_screen.dart` | 🟡 Só como sidebar "Mais acessadas" na home e na matéria; **não há página dedicada** `/mais-lidas` (o drawer mapeia para `/`). |
+| Perfil | `/perfil` | 🟡 Avatar+aura, nome estilizado, pílula Nv.+título, selo de raridade, cartão XP, pet, estatísticas, missões, emblemas, check-in. **Falta: prévia do próximo nível (o que desbloqueia — `BadgeConfig.nextLevelUnlock`), seção Premium, ações de conta do app (alterar nome/ID, mostrar idade, sair, excluir conta)** — Etapa 2. |
+| Pets | `/pets` | ✅ 30 pets, herói do pet equipado, grade, modal de detalhe, equipar via `equippedPetId`. |
+| Ranking | `/ranking` | 🟡 Top 10 público sem login + Top 100 logado. **Falta: pódio Top 3 (ouro/prata/bronze + coroa), barra "minha posição", partículas** — Etapa 3. |
+| Check-in diário | `/perfil` (botão) | 🟡 O botão faz o check-in e mostra XP/sequência/recompensa. **Falta: tela dedicada** com calendário mensal, marcos de recompensa (Faísca → Sol do Horizonte), recuperação de dia perdido, recompensas equipáveis — Etapa 5. |
+| Comentários | — | ❌ **Não existe no portal.** É a Etapa 4 (prioridade máxima do briefing). Reutilizar `comments/{postId}/postComments` e as regras existentes; nada de coleção paralela. |
+| Notificações | — | ❌ **Não existe no portal.** App: `notifications_screen.dart` (internas + suporte), coleção `notifications`, regras já existem — Etapa 5. |
+| Notícias Salvas (favoritos) | — | ❌ **Não existe no portal.** No app é **só local** (`FavoritesProvider` + `FavoritesService` com SharedPreferences — não sincroniza com o servidor). No portal o equivalente é `localStorage`, sem backend — Etapa 5. |
+| Configurações | — | ❌ **Não existe no portal.** App: `settings_screen.dart` — conta (nome, ID, mostrar idade), notificações, dados/cache, aparência, sobre/termos, sair, excluir conta — Etapa 5. |
+| Atendimento (chat de suporte) | `/contato` (página estática) | 🟡 A página de contato existe (WhatsApp/e-mail/Instagram), mas **não há o chat**. App: `support_chat_screen.dart`, `support_conversations/{uid}` + `messages/{id}`, regras já existem, push via Worker `/v1/notify/support` — Etapa 5. |
+| Premium | — | ❌ **Não existe no portal.** App: `premium_screen.dart` — planos PRO/ULTRA, tabela comparativa, compra via Google Play (`/v1/billing/*`). O portal já respeita o Premium (nome estilizado é Premium-gated), mas não há tela de planos — Etapa 5. |
+| Histórico / estatísticas | `/perfil` (grade) | 🟡 **Não há tela dedicada de histórico nem no app**: as estatísticas vivem no perfil (`_buildStatsGrid`: lidas, compartilhadas, comentários, tempo online, sequência, conquistas) e o portal já espelha a grade. Histórico de leitura não existe em nenhuma das superfícies. |
+| Horizonte Agora / Eventos | — | ⏸️ **Stub no próprio app**: as duas telas só mostram "Em breve". Nada a espelhar; não entram nas etapas. |
+| Fale Conosco | `/contato` | ✅ Equivalente existe. |
+| Login / cadastro / recuperar senha / completar perfil | `/entrar`, `/cadastro`, `/recuperar-senha`, `/completar-perfil` | ✅ Com Google sign-in no portal (assimetria conhecida: o app só tem e-mail/senha — B9 da auditoria anterior). |
+| Painel admin | — | ❌ Não existe versão web. **Fora do escopo do briefing** (as 10 abas do app não estão nas etapas 2–6); registrar como futuro, não como pendência destas etapas. |
+
+### Gaps de navegação (drawer)
+
+O drawer logado do portal omite, com motivo registrado em
+`drawer-model.js`: Notícias Salvas (não existe), Configurações (não existe),
+Fale Conosco (duplicaria Atendimento → `/contato`) e Administração (sem
+detecção de admin no portal). Quando as telas da Etapa 5 existirem, os itens
+voltam ao drawer na mesma ordem do app.
+
+### O que já estava certo antes desta etapa (não refeito)
+
+Drawer logado igual ao app (PR #3), pets com os 30 (PR #4), perfil com
+missões/emblemas/nome (PR #5), ranking público Top 10 (PR #10), views
+(PR #11), pré-render home/categorias (PR #12), legenda de foto (PR #13),
+agendamento/autores (PR #14), CSP/HSTS (PR #15), categorias dinâmicas (PR #9),
+XP no portal (PR #2). A Etapa 1 não duplica nada disso.
+
+## 3. O que a Etapa 1 entregou (identidade visual)
+
+Padrão visual compartilhado documentado no topo de
+`public/portal/css/portal.css` ("Identidade visual compartilhada"), espelhando
+`lib/config/app_colors.dart`:
+
+- **Tokens**: `--or #ff6b00`, `--or-l #ff8c3a`, `--or-d #cc4400`,
+  `--bg #000`, `--card #0f0f0f`, `--surface #141414`, `--elev #1a1a1a`,
+  `--line #222`, `--glow rgba(255,107,0,.35)` + novos `--r-lg 20px`,
+  `--grad-brand`, `--grad-brand-135` e `--shadow-glow-lg`.
+- **Cabeçalho**: logo com brilho laranja pulsante (espelha o anel do drawer
+  do app); "Horizonte" em texto gradiente `#FF6D00 → #FFB74D → #FF6D00`
+  (mesmo ShaderMask do título do drawer do app); linha gradiente sob o header
+  mantida.
+- **Navegação de categorias**: item ativo vira pílula com gradiente laranja
+  (como a categoria selecionada no app); no celular, fade nas bordas indica
+  a rolagem horizontal.
+- **Menu lateral**: fundo com brasas estáticas (radial-gradients laranja),
+  borda direita luminosa pulsante (espelha o brilho animado do app),
+  entrada escalonada dos itens do menu logado, título do drawer em gradiente.
+- **Cartões**: zoom suave da imagem no hover, elevação de 2 px, gradiente
+  `cardOverlay` na base da imagem, selo de categoria com gradiente, títulos
+  com limite de 3 linhas e resumo com 2 (grade alinhada).
+- **Botões**: pressão (scale .98) no `:active`, como o InkWell do app.
+- **"Mais acessadas"**: Top 3 com medalhas ouro/prata/bronze
+  (`#FFD700`/`#B0BEC5`/`#CD7F32`), mesmas cores do pódio do app.
+- **Compatibilidade preservada**: nenhuma classe nova é exigida pela marcação
+  do pré-render — o Worker (`portal.js`: `listRow`, `listCard`,
+  `renderPostPage`, `renderHomePage`, `renderCategoryPage`) e o cliente
+  (`render.js`) continuam usando as mesmas classes; teste de cobertura em
+  `tests/portal/identity.test.mjs`. Nada de scripts externos novos nem JS
+  inline (CSP intacta); só CSS alterado + `?v=20261209` no `<link>` do CSS em
+  `public/index.html`.
+
+## 4. Lista priorizada para as próximas etapas
+
+**Etapa 2 — Perfil completo.** Prévia do próximo nível com
+`nextLevelUnlock` (o que desbloqueia); seção Premium no perfil; ações de
+conta (alterar nome/ID, mostrar idade, sair, excluir conta — espelhar as
+regras do `settings_screen.dart` e do `profile_screen.dart`,
+`_buildAccountActions`); alinhar `getAllAchievements()` (só 10 visíveis, ~20
+desbloqueáveis — M6 da auditoria anterior).
+
+**Etapa 3 — Pets + ranking.** Pódio Top 3 no `/ranking` (ouro/prata/bronze +
+coroa no 1º, como `_PodiumSpot`); barra fixa "minha posição"
+(`_MyPositionBar`); partículas de fundo; no `/pets`, revisar detalhes do
+`_PetDetailSheet` do app contra o modal do portal.
+
+**Etapa 4 — Comentários (prioridade máxima do briefing).** Reutilizar
+`comments/{postId}/postComments/{id}` + `replies` + `likes` e as regras
+existentes; nada de coleção paralela. Espelhar `comments_section.dart`:
+alternância com contador, lista com avatar+aura + nome com efeitos +
+`PetInline`, curtidas (+5 XP ao autor via `/v1/xp/like`), respostas, edição,
+exclusão, sheet de perfil do autor, barra de entrada fixa, aviso de
+comentários desligados, cooldown de 10 s, XP +20. Pré-render: o texto dos
+comentários não precisa ir no HTML do Worker (são interativos e mudam sempre);
+só garantir que a seção não quebre o `renderPostPage`.
+
+**Etapa 5 — Demais telas.** Ordem sugerida pelo impacto: (1) check-in
+dedicado — calendário mensal, marcos de recompensa, recuperação de dia,
+recompensas equipáveis (`checkin_service.dart`,
+`checkin_rewards_config.dart`); (2) notificações — lista interna +
+suporte, coleção `notifications` (regras prontas); (3) atendimento — chat
+`support_conversations/{uid}` + `messages/{id}` (regras e Worker prontos);
+(4) favoritos — `localStorage`, mesma semântica local do app (nada de
+backend); (5) Premium — tela de planos PRO/ULTRA + compra (depende de
+`billing` — no portal, compra é via app; a tela pode vender pelo Play);
+(6) configurações — conta, notificações, dados/cache, sobre, sair/excluir;
+(7) página dedicada `/mais-lidas` (hoje só sidebar). Ao criar cada tela,
+devolver o item ao drawer logado na ordem do app.
+
+**Etapa 6 — Testes.** Cobrir as telas novas (comentários, check-in,
+notificações, suporte, favoritos, Premium, configurações) no mesmo padrão de
+`tests/portal/`; incluir o portal no `ci.yml` (lacuna conhecida: `ci.yml`
+não roda `tests/portal/` — só Worker, Firestore rules e Flutter).
+
+## 5. Riscos e notas de compatibilidade
+
+- **Pré-render**: qualquer marcação nova nas próximas etapas precisa
+  continuar compatível com `portal.js` (o Worker injeta `.row`, `.card`,
+  `.badge`, `.rank-list`, `.article`, `.cover`, `.prose` no HTML). Classes
+  novas de telas interativas (comentários etc.) vivem só no JS do portal.
+- **CSP**: nada de scripts externos novos nem JS inline; novos arquivos JS do
+  portal entram como `type="module"` com `?v=` em `public/index.html`.
+- **Cache**: `browser_cache_ttl` da zona é 300 s; mesmo assim, versionar
+  JS/CSS com `?v=AAAAMMDD` ao alterar (GUIA_DA_IA.md §21).
+- **Favoritos locais**: o app guarda favoritos só no aparelho; o portal deve
+  fazer o mesmo (`localStorage`) — favoritos não aparecem no outro aparelho
+  nem no outro login, por desenho.
+- **Auth assimétrica**: Google sign-in existe no portal, não no app (B9).
+  Nada a mudar nesta etapa; registrar para não "corrigir" por engano.
+- **Horizonte Agora / Eventos**: stubs ("Em breve") no app — não criar
+  equivalente web até o app ter conteúdo.
