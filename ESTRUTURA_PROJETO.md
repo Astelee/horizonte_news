@@ -2,7 +2,9 @@
 
 Flutter / Android — documento revisado a partir do código presente neste pacote.
 
-> **Última varredura:** 23/09/2026
+> **Última varredura:** 09/12/2026 (correção parcial da Etapa 8: §§ 2, 3, 8, 15, 16 e 18
+> re-verificados no código; as demais seções ainda refletem setembro/2026 e podem
+> estar desatualizadas)
 > 
 > Este arquivo descreve o estado real do projeto nesta versão. Não usar versões antigas desta documentação para assumir que um arquivo, tela ou serviço existe.
 
@@ -70,7 +72,9 @@ AuthGate
 ├── .github/
 │   └── workflows/
 │       ├── build_apk.yml
-│       └── deploy_hosting.yml
+│       ├── ci.yml
+│       ├── deploy_hosting.yml
+│       └── deploy_worker.yml
 │
 ├── android/
 │   ├── build.gradle
@@ -100,6 +104,13 @@ AuthGate
 │       ├── ambient.mp3
 │       └── ranking.mp3
 │
+├── cloudflare/
+│   └── horizonte-worker/
+│       ├── src/ (Worker: portal, notify, billing, xp, views, share, scheduled...)
+│       ├── test/ (12 arquivos de teste)
+│       ├── wrangler.toml
+│       └── README.md
+│
 ├── lib/
 │   ├── ads/
 │   ├── config/
@@ -112,16 +123,29 @@ AuthGate
 │   ├── widgets/
 │   └── main.dart
 │
-├── test/
+├── public/ (portal web: index.html, noticia/, portal/js/, portal/css/)
+│
+├── test/ (7 arquivos)
+│   ├── backend_contract_test.dart
 │   ├── badge_config_test.dart
+│   ├── checkin_recovery_rules_test.dart
+│   ├── checkin_reminder_plan_test.dart
+│   ├── checkin_streak_test.dart
 │   ├── widget_test.dart
 │   └── xp_service_test.dart
 │
+├── tests/
+│   ├── firestore_rules/ (testes das regras do Firestore)
+│   └── portal/ (16 arquivos .test.mjs)
+│
+├── AUDITORIA_2026-11.md
+├── ESTRUTURA_PROJETO.md
+├── GUIA_DA_IA.md
+├── SUPORTE_ATENDIMENTO.md
+├── firestore.indexes.json
 ├── firestore.rules
 ├── firebase.json
-├── pubspec.yaml
-├── ESTRUTURA_PROJETO.md
-└── GUIA_DA_IA.md
+└── pubspec.yaml
 ```
 
 ### Importante
@@ -136,12 +160,16 @@ Também não há `README` com conteúdo relevante no pacote atual.
 
 ```text
 app_colors.dart
+app_links_config.dart
 app_navigator.dart
 app_routes.dart
 app_theme.dart
+badge_3d_config.dart
 badge_config.dart
-blogger_config.dart
+checkin_rewards_config.dart
+level_badge_config.dart
 name_style_config.dart
+pet_config.dart
 premium_avatars_config.dart
 premium_config.dart
 ```
@@ -149,11 +177,15 @@ premium_config.dart
 ### Responsabilidades
 
 - `app_colors.dart` — identidade visual e cores globais.
+- `app_links_config.dart` — configuração de App Links Android.
 - `app_navigator.dart` — `navigatorKey` global.
 - `app_routes.dart` — rotas principais do aplicativo.
 - `app_theme.dart` — temas claro/escuro.
+- `badge_3d_config.dart` — emblemas 3D (medalhas) exibidos no perfil.
 - `badge_config.dart` — níveis, títulos/emblemas e configurações relacionadas.
-- `blogger_config.dart` — configuração da integração legada com Blogger.
+- `checkin_rewards_config.dart` — recompensas e bônus de marco do check-in diário.
+- `level_badge_config.dart` — selos visuais de nível.
+- `pet_config.dart` — os 30 pets, um por nível (nome, descrição, cores).
 - `premium_config.dart` — tiers `none`, `pro` e `ultra`, multiplicadores de XP, selo e regras de leitura do Premium.
 - `name_style_config.dart` — modelo `NameStyle` (cor, efeitos combináveis e intensidade), enums `NameEffect`/`NameIntensity`, catálogo de cores `NameColors` e leitura segura do estilo a partir de `users_xp/{uid}` (`NameStyle.fromUserData`).
 - `premium_avatars_config.dart` — catálogo de avatares animados Premium.
@@ -311,21 +343,24 @@ xp_service.dart
 admin_panel_screen.dart
 ```
 
-O painel possui **11 abas**:
+O painel possui **10 abas** (`TabController(length: 10)`):
 
 ```text
-0  Visão geral
+0  Central de Controle (Visão geral)
 1  Comentários
 2  Banidos
 3  Usuários
-4  Visualizações
-5  Poderes
-6  Notícias
-7  Aprovações de avatar
-8  Solicitações de assinatura
-9  Configurações
-10 Barra de anúncios
+4  Níveis & XP (Poderes — só vitrine visual de pets/auras)
+5  Publicações (Notícias)
+6  Fotos Pendentes (aprovação de avatar)
+7  Configurações
+8  Barra de Anúncios
+9  Atendimento
 ```
+
+Não há aba "Visualizações" nem "Solicitações de assinatura": `views_tab.dart`
+existe mas é órfã (não instanciada no painel) e não existe tela de solicitações
+de assinatura (os pedidos vivem na coleção `subscriptionRequests`).
 
 ## Abas
 
@@ -335,14 +370,14 @@ screens/tabs/
 ├── comments_tab.dart
 ├── banned_tab.dart
 ├── users_tab.dart
-├── views_tab.dart
 ├── poderes_tab.dart
 ├── news_tab.dart
 ├── avatar_approvals_tab.dart
-├── subscription_requests_tab.dart
 ├── config_tab.dart
-└── ads_bar_tab.dart
+├── ads_bar_tab.dart
+└── support_tab.dart
 ```
+(`views_tab.dart` existe no mesmo diretório mas é órfão: não é instanciado.)
 
 ## Serviços administrativos
 
@@ -352,7 +387,7 @@ admin_comment_service.dart
 admin_config_service.dart
 admin_dashboard_service.dart
 admin_news_service.dart
-admin_subscription_request_service.dart
+admin_support_service.dart
 admin_user_service.dart
 admin_views_service.dart
 push_notification_service.dart
@@ -616,24 +651,42 @@ name_style_screen.dart      (lib/screens)  seletor de personalização
 
 ```text
 app_avatar.dart
+app_confirm_dialog.dart
 app_drawer.dart
-avatar_frame.dart
+app_messenger.dart
+avatar_crop_screen.dart
 badge_widgets.dart
 breaking_news_banner.dart
 category_bar.dart
+centered_name_row.dart
 checkin_calendar.dart
+checkin_reward_painters.dart
 comments_section.dart
 featured_carousel.dart
+frame_rarity_tag.dart
+hn_fire_logo.dart
+level_aura.dart
+level_badge_painters.dart
 level_up_overlay.dart
+medal_3d_painter.dart
+medal_3d_widgets.dart
 name_effects.dart
 news_card.dart
 notification_bell.dart
+pet_art_kit.dart
+pet_creatures_air_sea.dart
+pet_creatures_land.dart
+pet_creatures_myth.dart
+pet_painters.dart
 post_video_player.dart
 premium_avatars.dart
+premium_profile_section.dart
 profile_edit_sheets.dart
 relative_time_text.dart
 styled_user_name.dart
 subscriber_badge.dart
+support_fab.dart
+xp_event_banner.dart
 ```
 
 Antes de criar um widget novo, verificar se um desses já pode ser reutilizado.
@@ -643,7 +696,6 @@ Antes de criar um widget novo, verificar se um desses já pode ser reutilizado.
 # 16. Utils — `lib/utils/`
 
 ```text
-blogger_cleaner.dart
 cloudinary_url_utils.dart
 initials_helper.dart
 plain_text_html_converter.dart
@@ -667,9 +719,12 @@ assets/ads/parceiros/parceiro_1.png
 # 18. Testes
 
 ```text
-test/badge_config_test.dart
-test/widget_test.dart
-test/xp_service_test.dart
+test/ (7 arquivos: backend_contract_test.dart, badge_config_test.dart,
+checkin_recovery_rules_test.dart, checkin_reminder_plan_test.dart,
+checkin_streak_test.dart, widget_test.dart, xp_service_test.dart)
+tests/firestore_rules/ (testes das regras, via emulador)
+tests/portal/ (16 arquivos .test.mjs)
+cloudflare/horizonte-worker/test/ (12 arquivos, 174 testes)
 ```
 
 Ao alterar XP, badges ou comportamento estrutural, verificar os testes correspondentes.

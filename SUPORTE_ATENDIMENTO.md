@@ -3,35 +3,32 @@
 Chat de texto privado dentro do app, sem criar login, cadastro nem painel novos:
 usa Firebase Auth, Firestore, Provider e OneSignal que o projeto já tem.
 
-## Decisão de arquitetura: push saindo do próprio app (plano gratuito)
+## Decisão de arquitetura: push pelo backend (Cloudflare Worker)
 
-Não há Cloud Functions nem outro backend. Cada envio grava, no MESMO batch, a
-mensagem e o resumo da conversa; só depois da confirmação do servidor o app de
-quem enviou dispara o push pelo OneSignal (como já era feito para comentários).
+O push do atendimento sai do **Cloudflare Worker** (`POST /v1/notify/support`,
+`cloudflare/horizonte-worker/src/notify.js`): cada envio grava, no MESMO batch,
+a mensagem e o resumo da conversa; depois o app chama o Worker, que confere no
+Firestore que a mensagem existe, que quem pede é o remetente e que o
+destinatário é atendente (admin + lista `support_config/agents`), e só então
+envia pelo OneSignal. A chave REST do OneSignal só existe no Worker — **não**
+entra no APK quando o build tem `BACKEND_URL` configurado. Sem `BACKEND_URL`,
+vale o modo antigo (push direto do app de quem envia, com a chave dentro do APK).
 
 O que isso garante: histórico, contadores e "não lidas" vêm do Firestore e
 funcionam mesmo com push desativado; reenviar a mesma mensagem não duplica
-mensagem nem push (ID da mensagem gerado no aparelho + `idempotency_key`).
+mensagem nem push (ID da mensagem gerado no aparelho + `idempotency_key`); o
+Worker aplica limite de taxa às rotas `/v1/notify/*`; a equipe é alcançada
+pelos UIDs de `support_config/agents` (não depende de tag no aparelho).
 
-O que isso NÃO garante (limites reais, sem backend):
+Limites que restam (valem nos dois modos):
 
-- **A chave REST do OneSignal continua dentro do APK** (`ONESIGNAL_REST_API_KEY`
-  via dart-define, como antes). Quem extrair o APK consegue enviar push. Tirar a
-  chave do app exige um backend (Cloud Functions no plano Blaze, ou um serviço
-  gratuito como Cloudflare Workers). Não foi feito.
-- **O push depende do app de quem envia estar vivo** no momento do envio. Se o
-  app fechar entre gravar e disparar, a mensagem existe, mas o push não sai.
-- **Sem limite por minuto/hora no servidor.** As regras do Firestore impõem
-  tamanho máximo (2000), remetente correto, contador +1 e intervalo mínimo de
-  2 s entre envios. Spam em volume só seria barrado por um backend; use
-  "Bloquear envio no atendimento" para abuso.
-- **Privacidade do push:** como não há verificação de identidade do OneSignal,
-  alguém que forje o External ID/tag no próprio aparelho poderia receber o push
-  de outra pessoa. Por isso o padrão é **ocultar o conteúdo** na notificação
+- **Privacidade do push:** o padrão é **ocultar o conteúdo** na notificação
   ("Você tem uma nova mensagem no atendimento"); o texto só aparece dentro do app.
-- O push para a equipe usa a tag `support_agent=1`, aplicada no aparelho do admin
-  quando ele abre o app. Remover alguém de "Push" só vale no aparelho dele depois
-  que abrir o app de novo.
+- **Sem `BACKEND_URL`, o modo antigo continua valendo:** a chave REST fica dentro
+  do APK, o push depende do app de quem envia estar vivo no momento do envio e
+  não há limite por minuto no servidor — use "Bloquear envio no atendimento"
+  para abuso. As regras do Firestore continuam impondo tamanho máximo (2000),
+  remetente correto, contador +1 e intervalo mínimo de 2 s entre envios.
 - Android pode atrasar ou descartar notificações (economia de bateria, permissão
   negada). Entrega não é garantida.
 

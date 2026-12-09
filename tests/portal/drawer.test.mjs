@@ -85,7 +85,7 @@ test('deslogado: sem seções logadas; o menu atual continua no HTML', () => {
   assert.ok(html.includes('data-drawer-item="pet"')); // item Pet no drawer logado
   assert.ok(html.includes('href="/pets"'));
   assert.ok(html.includes('Versão 1.0.1 © Horizonte News'));
-  assert.ok(html.includes('<script type="module" src="/portal/js/drawer.js">'));
+  assert.ok(html.includes('<script type="module" src="/portal/js/drawer.js?v=')); // versionado (?v=) contra o cache de 4h
   assert.ok(html.includes('data-badge="level"') && html.includes('data-badge="streak"'));
 });
 

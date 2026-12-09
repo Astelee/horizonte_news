@@ -1,6 +1,7 @@
 # Horizonte News — Guia para IA
 
-> **Revisado em:** 23/09/2026
+> **Revisado em:** 09/12/2026 (correção parcial da Etapa 8: §§ 2, 8, 19 e 21 e o índice
+> da aba Atendimento re-verificados no código; as demais seções podem refletir setembro/2026)
 >
 > Este guia deve ser usado junto com `ESTRUTURA_PROJETO.md`. Ambos foram revisados com base no código atual do projeto.
 
@@ -47,6 +48,14 @@ O Horizonte News é um aplicativo Flutter focado em notícias de Horizonte e reg
 - moderação de usuários e avatares;
 - solicitações de assinatura;
 - configurações globais e modo manutenção.
+
+O mesmo ecossistema tem um **portal web** (`public/`, SPA sem framework) em
+https://horizontenews.app.br, servido pelo Firebase Hosting com pré-render e feed
+pelo Cloudflare Worker (`cloudflare/horizonte-worker/`): mesmas contas, XP,
+níveis, ranking e notícias do app. O portal concede XP (via `/v1/xp/*`), conta
+visualizações (`POST /v1/views`), mostra o ranking público Top 10 sem login
+(`/ranking`) e lê as categorias da coleção `categories` do Firestore (com fallback
+para a lista de `public/portal/js/config.js`).
 
 ---
 
@@ -282,23 +291,22 @@ Arquivo principal:
 lib/features/admin/screens/admin_panel_screen.dart
 ```
 
-Abas atuais:
+Abas atuais (10):
 
 ```text
 0  Overview
 1  Comments
 2  Banned
 3  Users
-4  Views
-5  Poderes
-6  News
-7  Avatar approvals
-8  Subscription requests
-9  Config
-10 Ads bar
+4  Poderes
+5  News
+6  Avatar approvals
+7  Config
+8  Ads bar
+9  Support
 ```
 
-Não assumir que o painel possui apenas as abas antigas de `overview/users/comments/banned/views/poderes`.
+Não assumir que o painel possui apenas as abas antigas de `overview/users/comments/banned/views/poderes`: não há aba "Views" (`views_tab.dart` é órfã) nem "Subscription requests".
 
 ---
 
@@ -657,6 +665,8 @@ Rotas principais:
 /premium
 /premium-avatars
 /notifications
+/pet
+/support
 ```
 
 Ao criar uma tela nova, verificar primeiro se a navegação existente pode ser reutilizada.
@@ -703,6 +713,10 @@ Ao implementar uma funcionalidade:
 12. Se houver alteração de schema Firestore, atualize `firestore.rules`.
 13. Se houver alteração no fluxo de notícias, verifique `NewsService` e `AdminNewsService`.
 14. Se houver alteração na autenticação, verifique `main.dart`, `AuthService` e OneSignal.
+15. Se mudar JavaScript do portal (`public/portal/js/`), atualize a data em `?v=AAAAMMDD`
+    dos `<script>` em `public/index.html` — sem isso, visitantes veem o JS antigo por
+    até 4h por causa do cache do navegador (o `Cache-Control` do Firebase é
+    sobrescrito pelo `browser_cache_ttl` da zona na Cloudflare).
 
 ---
 
@@ -749,7 +763,7 @@ Detalhes, limites e publicação em `SUPORTE_ATENDIMENTO.md`. Resumo para IA:
 - Tela única do chat: `lib/screens/support_chat_screen.dart` (usuário e atendente).
 - Botão flutuante único: `lib/widgets/support_fab.dart` via `MaterialApp.builder`;
   lista de telas em `SupportFabOverlay.visibleRoutes`.
-- Aba "Atendimento" do painel ADM = índice 10 (`SupportLauncher.adminInboxTab`).
+- Aba "Atendimento" do painel ADM = índice 9 (`SupportLauncher.adminInboxTab`).
 - `firestore.rules` NÃO tem mais leitura pública geral: coleção nova precisa de regra explícita.
 
 ---
@@ -774,7 +788,7 @@ e `getAllAchievements` (não alterados).
 
 ---
 
-# 21. Segurança, backend e auditoria (nov/2026)
+# 24. Segurança, backend e auditoria (nov/2026)
 
 Resumo do que mudou na auditoria (relatório completo em `AUDITORIA_2026-11.md`):
 

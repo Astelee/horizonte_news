@@ -545,3 +545,24 @@ test('createApp: GET na raiz e na categoria responde 200 pelo portal', async () 
   assert.equal((await app(new Request('https://x.test/categoria/pacajus'))).status, 200);
   assert.equal((await app(new Request('https://x.test/categoria/inventada'))).status, 404);
 });
+
+test('home/categoria/matéria pré-renderizada: CSP + HSTS nos cabeçalhos', async () => {
+  const { get } = makeList(FEED_DOCS);
+  for (const p of ['', '/categoria/pacajus']) {
+    const res = await get(p);
+    assert.equal(res.status, 200, p || 'home');
+    const csp = res.headers.get('content-security-policy') || '';
+    const scriptSrc = /script-src ([^;]+)/.exec(csp)?.[1] || '';
+    assert.match(scriptSrc, /'self'/);
+    assert.match(scriptSrc, /https:\/\/www\.gstatic\.com/);
+    assert.equal(scriptSrc.includes('unsafe-inline'), false); // portal não tem script inline
+    assert.match(csp, /style-src 'self' 'unsafe-inline'/); // atributos style="" do portal
+    assert.match(csp, /frame-src https:\/\/www\.youtube\.com/);
+    assert.equal(res.headers.get('strict-transport-security'), 'max-age=31536000');
+  }
+  const { get: getPost } = make();
+  const resPost = await getPost(`/materia/abc123/${SLUG}`);
+  assert.equal(resPost.status, 200);
+  assert.match(resPost.headers.get('content-security-policy') || '', /script-src 'self'/);
+  assert.equal(resPost.headers.get('strict-transport-security'), 'max-age=31536000');
+});

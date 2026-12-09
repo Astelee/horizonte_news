@@ -4,6 +4,14 @@ Documento de acompanhamento da auditoria (segurança, XP, check-in, assinaturas,
 notificações, comentários, estatísticas e estabilidade). O que está aqui foi
 **feito lendo o código do ZIP**; o que **não foi executado** está marcado.
 
+> **Atualização 09/12/2026 (Etapa 8):** os números e o estado descritos aqui são de
+> novembro/2026 e mudaram: o Worker tem hoje **174 testes** (eram 64); o portal tem
+> **107 testes** em `tests/portal/`; o push (inclusive do atendimento) hoje sai pelo
+> Worker (`POST /v1/notify/*`) quando o build tem `BACKEND_URL` configurado — o app
+> publicado já usa o backend (confirmado em 09/12/2026 pelo erro 404 do workers.dev
+> desligado); a troca da chave REST antiga do OneSignal continua pendente. Este
+> documento é histórico: a nota acima corrige os números, o restante não foi reescrito.
+
 ## 1. Como aplicar (ordem segura)
 
 1. **Backend primeiro** (não muda nada no app ainda): configure o Cloudflare Worker
