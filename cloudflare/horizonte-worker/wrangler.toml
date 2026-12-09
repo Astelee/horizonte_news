@@ -27,6 +27,12 @@ workers_dev = true
 # de JSON no feed e que o XP do portal (/v1/xp/*) falhava em produção. A rota
 # /noticia/* já existia no painel da Cloudflare e está codificada aqui para
 # não se perder.
+# Pré-render (Etapa 5): a home usa a rota da raiz exata e as categorias
+# /categoria/* — nada além disso vai para o Worker. A rota exata da raiz não
+# casa com query string (`/?utm_...` cai no Hosting, com o SPA normal), o que
+# é aceitável: o caso de SEO é a raiz sem parâmetros. O Worker só injeta head
+# + lista de notícias no template do Hosting e, se o Firestore falhar,
+# devolve o template cru — a home nunca depende só do Worker.
 routes = [
   { pattern = "horizontenews.app.br/noticia/*", zone_name = "horizontenews.app.br" },
   { pattern = "horizontenews.app.br/portal-feed.json*", zone_name = "horizontenews.app.br" },
@@ -35,6 +41,8 @@ routes = [
   { pattern = "horizontenews.app.br/sitemap-news.xml*", zone_name = "horizontenews.app.br" },
   { pattern = "horizontenews.app.br/materia/*", zone_name = "horizontenews.app.br" },
   { pattern = "horizontenews.app.br/v1/*", zone_name = "horizontenews.app.br" },
+  { pattern = "horizontenews.app.br/", zone_name = "horizontenews.app.br" },
+  { pattern = "horizontenews.app.br/categoria/*", zone_name = "horizontenews.app.br" },
 ]
 
 [vars]

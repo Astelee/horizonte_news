@@ -4,6 +4,8 @@
 //                                dados estruturados NewsArticle e o texto no HTML
 //                                (Google, WhatsApp, Facebook, X e Telegram não precisam
 //                                executar JavaScript para entender a página)
+//   GET /                        home com a lista de notícias no HTML
+//   GET /categoria/{slug}        categoria com a lista de notícias no HTML
 //   GET /sitemap.xml             início, categorias, páginas e as 1000 matérias mais recentes
 //   GET /sitemap-news.xml        matérias das últimas 48 h (formato Google News)
 //   GET /portal-feed.json        dados da home/categorias/vídeos/mais lidas/banner, em cache no
@@ -185,12 +187,94 @@ export function renderPostPage({ template, post, id, host, categories = CATEGORI
   return injectPage(template, { headTags, bodyHtml });
 }
 
-export function renderNotFoundPage({ template, host }) {
+export function renderNotFoundPage({ template, host, title = `Matéria não encontrada | ${SITE_NAME}`, description = 'Esta matéria não está disponível.' }) {
   const headTags = buildHead({
-    title: `Matéria não encontrada | ${SITE_NAME}`, description: 'Esta matéria não está disponível.',
+    title, description,
     url: `https://${host}/`, robots: 'noindex,follow',
   });
   return injectPage(template, { headTags, bodyHtml: null });
+}
+
+const HOME_POSTS = 12; // últimas notícias no pré-render da home
+const CATEGORY_POSTS = 12; // notícias por página no pré-render da categoria
+const logoUrl = (host) => `https://${host}/noticia/icon.png`;
+const dateShort = (isoDate) => String(isoDate || '').slice(0, 10);
+
+/** Item da lista de notícias, com a mesma marcação do portal (render.js `row`). */
+function listRow(p) {
+  const url = `/materia/${p.id}/${postSlug(p)}`;
+  const img = p.capaUrl
+    ? `<div class="row__img"><img src="${escapeHtml(p.capaUrl)}" alt="${escapeHtml(plainText(p.titulo, 120))}" loading="lazy" decoding="async"></div>` : '';
+  return `<article class="row"><a href="${escapeHtml(url)}" data-link>${img}`
+    + `<div class="row__body">${p.categoria ? `<span class="badge">${escapeHtml(p.categoria)}</span>` : ''}`
+    + `<h3>${escapeHtml(plainText(p.titulo, 140))}</h3>`
+    + `<span class="meta">${p.autorNome ? `${escapeHtml(p.autorNome)} · ` : ''}<time datetime="${escapeHtml(p.publicadoEm || '')}">${dateShort(p.publicadoEm)}</time></span>`
+    + `</div></a></article>`;
+}
+
+/** Cartão da grade de categoria, com a mesma marcação do portal (render.js `card`). */
+function listCard(p) {
+  const url = `/materia/${p.id}/${postSlug(p)}`;
+  const img = p.capaUrl
+    ? `<div class="card__img"><img src="${escapeHtml(p.capaUrl)}" alt="${escapeHtml(plainText(p.titulo, 120))}" loading="lazy" decoding="async"></div>` : '';
+  return `<article class="card"><a href="${escapeHtml(url)}" data-link>${img}`
+    + `<div class="card__body">${p.categoria ? `<span class="badge">${escapeHtml(p.categoria)}</span>` : ''}`
+    + `<h3>${escapeHtml(plainText(p.titulo, 140))}</h3>`
+    + (p.resumo ? `<p>${escapeHtml(plainText(p.resumo, 130))}</p>` : '')
+    + `<span class="meta">${p.autorNome ? `${escapeHtml(p.autorNome)} · ` : ''}<time datetime="${escapeHtml(p.publicadoEm || '')}">${dateShort(p.publicadoEm)}</time></span>`
+    + `</div></a></article>`;
+}
+
+const rankRow = (p, n) => `<li><a href="${escapeHtml(`/materia/${p.id}/${postSlug(p)}`)}" data-link><span class="rank">${n}</span><span>${escapeHtml(plainText(p.titulo, 140))}</span></a></li>`;
+
+/** Home: mesmas tags e JSON-LD do cliente (app.js `viewHome`) e a lista de
+ *  notícias no <main>. O JavaScript do portal substitui o conteúdo ao
+ *  carregar, como já faz com a matéria pré-renderizada. */
+export function renderHomePage({ template, posts, mostRead = [], host }) {
+  const base = `https://${host}`;
+  const title = `${SITE_NAME} — Notícias de Horizonte, Pacajus, Itaitinga, Chorozinho e Ceará`;
+  const description = 'Notícias de Horizonte, Pacajus, Itaitinga, Chorozinho e Ceará.';
+  const jsonld = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebSite', name: SITE_NAME, url: `${base}/`, inLanguage: 'pt-BR',
+        potentialAction: { '@type': 'SearchAction', target: `${base}/busca?q={search_term_string}`, 'query-input': 'required name=search_term_string' },
+      },
+      { '@type': 'NewsMediaOrganization', name: SITE_NAME, url: `${base}/`, logo: { '@type': 'ImageObject', url: logoUrl(host) } },
+    ],
+  };
+  const headTags = buildHead({ title, description, url: `${base}/`, image: logoUrl(host), robots: 'index,follow,max-image-preview:large', jsonld });
+  const list = posts.length
+    ? `<div class="list">${posts.map(listRow).join('')}</div>`
+    : `<div class="empty"><h2>Ainda não há notícias publicadas</h2><p>Volte em instantes.</p></div>`;
+  const rank = mostRead.length
+    ? `<section class="block"><header class="sec-head"><h2>Mais acessadas</h2></header><ol class="rank-list">${mostRead.map((p, i) => rankRow(p, i + 1)).join('')}</ol></section>` : '';
+  const bodyHtml = `<div class="wrap"><h1 class="page-title">Últimas notícias</h1>${list}${rank}</div>`;
+  return injectPage(template, { headTags, bodyHtml });
+}
+
+/** Categoria: mesmas tags e JSON-LD do cliente (app.js `viewCategory`) e a
+ *  grade de notícias no <main>. Categoria existente sem notícias devolve 200
+ *  com o estado vazio do portal; slug desconhecido nem chega aqui (404). */
+export function renderCategoryPage({ template, name, slug, posts, host }) {
+  const base = `https://${host}`;
+  const url = `${base}/categoria/${slug}`;
+  const jsonld = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Início', item: `${base}/` },
+      { '@type': 'ListItem', position: 2, name, item: url },
+    ],
+  };
+  const headTags = buildHead({ title: `${name} | ${SITE_NAME}`, description: `Últimas notícias de ${name} no ${SITE_NAME}.`, url, image: logoUrl(host), robots: 'index,follow,max-image-preview:large', jsonld });
+  const grid = posts.length
+    ? `<div class="grid grid--3">${posts.map(listCard).join('')}</div>`
+    : `<div class="empty"><h2>Nenhuma notícia nesta categoria</h2><p>Veja as últimas notícias do portal.</p><a class="btn" href="/" data-link>Ir para o início</a></div>`;
+  const bodyHtml = `<div class="wrap"><nav class="crumbs" aria-label="Você está em"><a href="/" data-link>Início</a><span>${escapeHtml(name)}</span></nav>`
+    + `<h1 class="page-title">${escapeHtml(name)}</h1>${grid}</div>`;
+  return injectPage(template, { headTags, bodyHtml });
 }
 
 // ── Feed JSON do portal (home, categorias, vídeos, mais lidas, banner) ───────
@@ -330,6 +414,10 @@ export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch
   return async function handlePortal(request, path) {
     const head = request.method === 'HEAD';
     const send = (body, status, headers) => new Response(head ? null : body, { status, headers });
+    const htmlHeaders = (ttl) => ({
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': `public, max-age=60, s-maxage=${ttl}`,
+    });
 
     // Feed JSON (cache no Cloudflare)
     if (path === '/portal-feed.json') {
@@ -391,6 +479,52 @@ export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch
       return send(xml, 200, res.headers);
     }
 
+    // Home e categoria: pré-render com a lista de notícias no HTML
+    // (mesmo padrão da matéria: template do Hosting + injeção + cache).
+    // A raiz chega com path '' (index.js tira a barra final de '/').
+    // Qualquer falha — Firestore, render, template — devolve o portal
+    // normal: a home nunca depende só do Worker para abrir.
+    if (path === '' || path === '/categoria' || path.startsWith('/categoria/')) {
+      const cached = await fromCache(request);
+      if (cached) return head ? new Response(null, cached) : cached;
+      const tpl = await loadTemplate(request);
+      if (tpl.error) return tpl.error; // Hosting fora do ar: devolve a resposta dele
+      const notFound = async (title, description) => {
+        const html = renderNotFoundPage({ template: tpl.html, host, title, description });
+        const res = new Response(html, { status: 404, headers: htmlHeaders(CACHE_404) });
+        await toCache(request, res);
+        return send(html, 404, res.headers);
+      };
+      const rawFallback = () => send(tpl.html, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      try {
+        if (path === '') {
+          const [latest, mostRead] = await Promise.all([
+            buildFeed(fs, { tipo: 'feed', limit: HOME_POSTS }),
+            buildFeed(fs, { tipo: 'mais' }),
+          ]);
+          const html = renderHomePage({ template: tpl.html, posts: latest.posts, mostRead: mostRead.posts, host });
+          const res = new Response(html, { status: 200, headers: htmlHeaders(CACHE_OK) });
+          await toCache(request, res);
+          return send(html, 200, res.headers);
+        }
+        // Categoria: slug desconhecido, ausente ou com segmento extra = 404
+        // (o portal também mostra 404 nesses casos — ver app.js `route`).
+        let slug = '';
+        try { slug = decodeURIComponent(/^\/categoria\/([^/]+)$/.exec(path)?.[1] || ''); } catch { slug = ''; }
+        const found = (await loadCategories()).find(([, s]) => s === slug);
+        if (!found) return notFound('Categoria não encontrada | Horizonte News', 'Esta categoria não está disponível.');
+        const [name] = found;
+        const { posts } = await buildFeed(fs, { tipo: 'feed', categoria: name, limit: CATEGORY_POSTS });
+        const html = renderCategoryPage({ template: tpl.html, name, slug, posts, host });
+        const res = new Response(html, { status: 200, headers: htmlHeaders(CACHE_OK) });
+        await toCache(request, res);
+        return send(html, 200, res.headers);
+      } catch (e) {
+        console.error('portal: falha no pré-render de home/categoria', e);
+        return rawFallback();
+      }
+    }
+
     // Matéria
     const m = /^\/materia\/([^/]+)(?:\/([^/]+))?$/.exec(path);
     if (!m) return null;
@@ -403,10 +537,6 @@ export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch
     const tpl = await loadTemplate(request);
     if (tpl.error) return tpl.error; // Hosting fora do ar: devolve a resposta dele
 
-    const htmlHeaders = (ttl) => ({
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': `public, max-age=60, s-maxage=${ttl}`,
-    });
     const notFound = async () => {
       const html = renderNotFoundPage({ template: tpl.html, host });
       const res = new Response(html, { status: 404, headers: htmlHeaders(CACHE_404) });

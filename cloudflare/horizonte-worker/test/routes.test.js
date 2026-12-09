@@ -28,6 +28,10 @@ const EXPECTED = [
   'horizontenews.app.br/sitemap-news.xml*',
   'horizontenews.app.br/materia/*',
   'horizontenews.app.br/v1/*',
+  // Pré-render (Etapa 5): a home é só a raiz exata e as categorias são
+  // /categoria/* — nada além disso vai para o Worker.
+  'horizontenews.app.br/',
+  'horizontenews.app.br/categoria/*',
 ];
 
 test('wrangler.toml declara uma rota para cada caminho que o Worker implementa', () => {
@@ -48,11 +52,15 @@ test('todas as rotas usam a zona horizontenews.app.br', () => {
   assert.equal(zones.length, declaredPatterns().length, 'toda rota precisa do seu zone_name');
 });
 
-test('nenhuma rota captura a raiz nem o resto do site (continua no Hosting)', () => {
+test('nenhuma rota captura o resto do site (só a raiz exata vai ao Worker)', () => {
   const patterns = declaredPatterns();
-  for (const forbidden of ['horizontenews.app.br', 'horizontenews.app.br/', 'horizontenews.app.br/*']) {
+  for (const forbidden of ['horizontenews.app.br', 'horizontenews.app.br/*']) {
     assert.ok(!patterns.includes(forbidden), `rota proibida no wrangler.toml: ${forbidden}`);
   }
+  // A raiz exata é intencional (Etapa 5, pré-render da home): o Worker só
+  // injeta head + lista de notícias no template do Hosting e, se o Firestore
+  // falhar, devolve o template cru — a home nunca depende só do Worker.
+  assert.ok(patterns.includes('horizontenews.app.br/'), 'a home precisa da rota da raiz exata');
 });
 
 test('workers_dev está ligado (o app publicado usa essa URL como BACKEND_URL)', () => {
