@@ -54,6 +54,31 @@ button{font:inherit;color:inherit;cursor:pointer}
 .drawer .searchbox{margin:12px 0 4px}
 .drawer__x{float:right}
 
+/* Drawer logado — mesmo visual do menu do app (preto + laranja) */
+.drawer__head{display:flex;align-items:center;gap:14px;padding:26px 4px 6px}
+.drawer__logo{width:56px;height:56px;border-radius:50%;box-shadow:0 0 24px var(--glow)}
+.drawer__title{font-size:1.15rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--or-l);line-height:1.1}
+.drawer__title span{display:block;font-weight:400;letter-spacing:.5em;color:var(--tx2);font-size:.8rem}
+.drawer__tag{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:3px 10px;border:1px solid rgba(255,107,0,.5);border-radius:6px;color:var(--or-l);font-size:.62rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.drawer__tag span{font-size:.5rem}
+.drawer h2.drawer__sec{display:flex;align-items:center;gap:10px;margin:22px 0 8px;color:var(--or-l);font-size:.72rem;letter-spacing:.18em}
+.drawer h2.drawer__sec::before{content:"";width:18px;height:1px;background:var(--or)}
+.drawer a.drawer__item{display:flex;align-items:center;gap:14px;padding:10px;border:1px solid transparent;border-radius:14px;font-weight:600}
+.drawer a.drawer__item:hover{border-color:rgba(255,107,0,.35)}
+.drawer__ic{flex:0 0 auto;width:44px;height:44px;border-radius:12px;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center}
+.drawer__ic svg{width:22px;height:22px;stroke:var(--tx2);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.drawer__label{flex:1;min-width:0}
+.drawer__dot{flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--or);box-shadow:0 0 10px var(--glow);opacity:0}
+.drawer a.drawer__item.is-active{background:linear-gradient(90deg,rgba(255,107,0,.28),rgba(255,107,0,.08));border-color:rgba(255,107,0,.55);box-shadow:0 0 18px var(--glow-s)}
+.drawer a.drawer__item.is-active .drawer__ic{background:rgba(255,107,0,.25);border-color:rgba(255,107,0,.5)}
+.drawer a.drawer__item.is-active .drawer__ic svg{stroke:var(--or-l)}
+.drawer a.drawer__item.is-active .drawer__dot{opacity:1}
+.drawer__badge{flex:0 0 auto;padding:3px 10px;border-radius:999px;background:var(--glow-s);border:1px solid rgba(255,107,0,.55);color:var(--or-l);font-size:.72rem;font-weight:800;white-space:nowrap}
+.drawer__badge--fire{background:linear-gradient(90deg,var(--or),var(--or-l));border-color:transparent;color:#fff;box-shadow:0 0 12px var(--glow)}
+.drawer__app{display:block;margin-top:20px;padding:12px 4px;border-top:1px solid var(--line2);font-weight:600;color:var(--tx2);text-align:center}
+.drawer__app:hover{color:var(--or-l)}
+.drawer__foot{margin-top:6px;text-align:center;font-size:.78rem;color:var(--mute)}
+
 /* Estrutura */
 .wrap{width:100%;max-width:var(--max);margin:0 auto;padding:16px var(--pad) 40px;flex:1}
 .wrap.narrow{max-width:820px}
@@ -277,8 +302,9 @@ video.cover{aspect-ratio:16/9;background:#000}
 .alert--info{background:var(--glow-s);border-color:rgba(255,107,0,.4);color:#ffd2b0}
 .profile__head{display:flex;gap:16px;align-items:center;margin:8px 0 18px;flex-wrap:wrap}
 .profile__id h1{font-size:1.5rem;line-height:1.15}
-.profile__id .lvl{margin:6px 0}
-.xpcard{margin-bottom:16px}
+.profile__id .lvl{display:inline-flex;margin:8px 0;padding:5px 14px;border-radius:999px;background:linear-gradient(90deg,var(--or),var(--or-l));color:#fff;font-weight:700;font-size:.86rem;box-shadow:0 0 16px var(--glow)}
+.profile__id .lvl strong{font-weight:800}
+.xpcard{margin-bottom:16px;background:linear-gradient(160deg,rgba(255,107,0,.08),var(--card) 55%);border-color:rgba(255,107,0,.35)}
 .xpcard__top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;font-size:1.1rem}
 .xpbar{height:12px;border-radius:99px;background:var(--elev);overflow:hidden;margin-bottom:8px}
 .xpbar span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--or),var(--or-l));box-shadow:0 0 12px var(--glow)}

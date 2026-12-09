@@ -1,0 +1,105 @@
+// Testes do drawer do portal (versão logada igual à do app).
+// Rodar:  node --test tests/portal/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { buildDrawerModel, escapeHtml } from '../../public/portal/js/drawer-model.js';
+
+const USER = { uid: 'U1' };
+const XP30 = { totalXp: 50854, checkinStreak: 3 }; // nível 30, como no print do app
+const labels = (m) => m.sections.flatMap((s) => s.items.map((i) => i.label));
+const item = (m, id) => m.sections.flatMap((s) => s.items).find((i) => i.id === id);
+
+test('logado: selos Nv. e fogo, e "Entrar" some do menu', () => {
+  const m = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
+  assert.equal(m.loggedIn, true);
+  assert.equal(m.level, 30);
+  assert.equal(m.levelBadge, 'Nv. 30');
+  assert.equal(m.streakBadge, '🔥 3');
+  assert.equal(item(m, 'perfil').badgeText, 'Nv. 30');
+  assert.equal(item(m, 'checkin').badgeText, '🔥 3');
+  assert.ok(!labels(m).some((l) => /entrar/i.test(l)));
+  assert.deepEqual(m.sections.map((s) => s.title), ['Menu Principal', 'Suporte']);
+});
+
+test('logado: rotas reais do portal (check-in e Mais Lidas mapeados)', () => {
+  const m = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
+  assert.deepEqual(labels(m), ['Início', 'Meu Perfil', 'Check-in Diário', 'Ranking', 'Pesquisar', 'Mais Lidas', 'Atendimento']);
+  assert.equal(item(m, 'checkin').href, '/perfil'); // check-in fica em /perfil
+  assert.equal(item(m, 'mais-lidas').href, '/');   // home mostra "Mais acessadas"
+  assert.equal(item(m, 'atendimento').href, '/contato');
+  assert.equal(item(m, 'ranking').href, '/ranking');
+  assert.equal(item(m, 'busca').href, '/busca');
+});
+
+test('omitidos: Pet, Notícias Salvas, Configurações, Fale Conosco e Administração', () => {
+  const m = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
+  for (const gone of ['Pet', 'Notícias Salvas', 'Configurações', 'Fale Conosco', 'Administração', 'Admin']) {
+    assert.ok(!labels(m).includes(gone), gone);
+  }
+  assert.equal(m.sections.length, 2); // só Menu Principal e Suporte
+});
+
+test('sem dados de XP não quebra: selos somem, menu continua', () => {
+  for (const xp of [null, undefined, {}]) {
+    const m = buildDrawerModel({ user: USER, xp, path: '/' });
+    assert.equal(m.loggedIn, true);
+    assert.equal(m.levelBadge, null);
+    assert.equal(m.streakBadge, null);
+    assert.equal(item(m, 'perfil').badgeText, null);
+    assert.equal(item(m, 'checkin').badgeText, null);
+  }
+  const zero = buildDrawerModel({ user: USER, xp: { totalXp: 0, checkinStreak: 0 }, path: '/' });
+  assert.equal(zero.levelBadge, 'Nv. 1');
+  assert.equal(zero.streakBadge, null); // sequência 0 esconde o selo de fogo
+});
+
+test('item ativo corresponde ao caminho (empate de rota fica com o primeiro item)', () => {
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/ranking' }).activeId, 'ranking');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/busca' }).activeId, 'busca');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/contato' }).activeId, 'atendimento');
+  const perfil = buildDrawerModel({ user: USER, xp: XP30, path: '/perfil' });
+  assert.equal(perfil.activeId, 'perfil'); // Meu Perfil vence o empate com Check-in
+  assert.equal(item(perfil, 'checkin').active, false);
+  const home = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
+  assert.equal(home.activeId, 'inicio'); // Início vence o empate com Mais Lidas
+  assert.equal(item(home, 'mais-lidas').active, false);
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/categoria/horizonte' }).activeId, null);
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/ranking/' }).activeId, 'ranking'); // barra final
+});
+
+test('deslogado: sem seções logadas; o menu atual continua no HTML', () => {
+  const m = buildDrawerModel({ user: null, xp: null, path: '/' });
+  assert.equal(m.loggedIn, false);
+  assert.deepEqual(m.sections, []);
+  assert.equal(m.activeId, null);
+  const html = fs.readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
+  for (const kept of ['Entrar / Minha conta', 'Vídeos', 'Ranking', 'Sobre', 'Contato', 'Anuncie', 'Baixar o app']) {
+    assert.ok(html.includes(kept), kept);
+  }
+  assert.ok(html.includes('id="drawer-user" hidden')); // versão logada começa oculta
+  assert.ok(html.includes('Versão 1.0.1 © Horizonte News'));
+  assert.ok(html.includes('<script type="module" src="/portal/js/drawer.js">'));
+  assert.ok(html.includes('data-badge="level"') && html.includes('data-badge="streak"'));
+});
+
+test('drawer.js é isolado: não importa app.js nem auth-ui.js', () => {
+  const js = fs.readFileSync(new URL('../../public/portal/js/drawer.js', import.meta.url), 'utf8');
+  assert.equal(/import\s+[^;]*auth-ui/.test(js), false);
+  assert.equal(/from\s+'\.\/app\.js'/.test(js), false);
+  assert.match(js, /watchXpProfile/); // selos atualizam sem recarregar
+  assert.match(js, /hasSessionHint/); // sem sessão, nem carrega o SDK
+});
+
+test('CSS do drawer logado e do perfil existe', () => {
+  const css = fs.readFileSync(new URL('../../public/portal/css/portal.css', import.meta.url), 'utf8');
+  for (const sel of ['.drawer__head', '.drawer__sec', '.drawer__item', '.drawer__ic', '.drawer__badge', '.drawer__badge--fire', '.drawer__foot', '.drawer a.drawer__item.is-active']) {
+    assert.ok(css.includes(sel), sel);
+  }
+  assert.match(css, /\.profile__id \.lvl\{[^}]*linear-gradient\(90deg,var\(--or\),var\(--or-l\)\)/); // pílula laranja do título
+});
+
+test('escape de HTML dos selos/textos', () => {
+  assert.equal(escapeHtml('<Nv. "30"> & \'x\''), '&lt;Nv. &quot;30&quot;&gt; &amp; &#39;x&#39;');
+  assert.equal(escapeHtml(null), '');
+});
