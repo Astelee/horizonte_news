@@ -125,7 +125,7 @@ function buildHead({ title, description, url, image, type = 'website', robots, p
     `<meta name="twitter:title" content="${t}" />`,
     `<meta name="twitter:description" content="${d}" />`,
     img && `<meta name="twitter:image" content="${img}" />`,
-    jsonld && `<script type="application/ld+json">${JSON.stringify(jsonld).replace(/</g, '\\u003c')}</script>`,
+    jsonld && `<script id="jsonld" type="application/ld+json">${JSON.stringify(jsonld).replace(/</g, '\\u003c')}</script>`,
   ].filter(Boolean).join('\n');
 }
 
