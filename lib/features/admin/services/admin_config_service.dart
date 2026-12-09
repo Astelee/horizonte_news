@@ -107,6 +107,42 @@ class AdminConfigService {
     await _log('ads_partner_updated', 'global', extra: {'name': name});
   }
 
+  // ── Anúncios do portal (site) ───────────────────────────────────
+  // Documento app_config/portal_ads, com um mapa por espaço do site:
+  // top | feed | side | article | footer →
+  //   { enabled: bool, name: String, imageUrl: String, linkUrl: String }.
+  // Quem lê é o portal (horizontenews.app.br); o app não usa estes campos.
+  // Espaço ausente = o portal usa o banner de parceria padrão (acima);
+  // espaço salvo como desativado = nada aparece naquele lugar.
+  Stream<DocumentSnapshot<Map<String, dynamic>>> portalAdsStream() {
+    return _db.collection('app_config').doc('portal_ads').snapshots();
+  }
+
+  Future<void> setPortalAdSlot({
+    required String slot,
+    required bool enabled,
+    required String name,
+    required String imageUrl,
+    required String linkUrl,
+  }) async {
+    assert(['top', 'feed', 'side', 'article', 'footer'].contains(slot));
+    await _db.collection('app_config').doc('portal_ads').set(
+      {
+        slot: {
+          'enabled': enabled,
+          'name': name,
+          'imageUrl': imageUrl,
+          'linkUrl': linkUrl,
+        },
+      },
+      SetOptions(merge: true),
+    );
+    await _log('portal_ad_updated', slot, extra: {
+      'enabled': enabled,
+      'name': name,
+    });
+  }
+
   // ── Gerenciamento de admins ─────────────────────────────────────
   Stream<QuerySnapshot<Map<String, dynamic>>> adminsStream() {
     return _admins.snapshots();
