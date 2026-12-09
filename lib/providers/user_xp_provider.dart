@@ -315,15 +315,28 @@ class UserXpProvider with ChangeNotifier, WidgetsBindingObserver {
     await _service.recordShare(postId: postId, postTitle: postTitle);
   }
 
-  Future<void> addXpForComment() async {
+  Future<void> addXpForComment({
+    required String postId,
+    required String commentId,
+    String? replyId,
+  }) async {
     try {
-      await _service.recordComment();
+      await _service.recordComment(
+        postId: postId,
+        commentId: commentId,
+        replyId: replyId,
+      );
     } catch (e) {
       debugPrint('Erro ao adicionar XP por comentário: $e');
     }
   }
 
-  Future<void> onComment() async => addXpForComment();
+  Future<void> onComment({
+    required String postId,
+    required String commentId,
+    String? replyId,
+  }) async =>
+      addXpForComment(postId: postId, commentId: commentId, replyId: replyId);
 
   // ── Curtidas em comentários ───────────────────────────────────────
   // Aqui não mexemos em _data porque o XP é creditado no documento

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../config/checkin_rewards_config.dart';
+import 'backend_client.dart';
 import 'checkin_reminder_service.dart';
 import 'xp_service.dart';
 
@@ -590,6 +591,89 @@ class CheckinService {
   // histórico real não "reinicia" — se o resumo diz 1 mas o dia de
   // ontem existe de verdade na subcoleção, recalculamos a partir
   // dos documentos antes de decidir a sequência.
+  // ── CHECK-IN VIA BACKEND (Worker /v1/xp/checkin) ────────────────
+  // O servidor soma o XP (base + bônus de marco, sem multiplicadores),
+  // atualiza sequência/recorde e dedupa via ledger. O app NUNCA grava
+  // XP aqui — em falha transitória, resposta nula ou erro, retorna
+  // 'unknown' SEM cair no fluxo client-side (evita creditar o
+  // check-in duas vezes se o servidor já tiver commitado).
+  //
+  // xpGained usa o baseXp da resposta (não o xp total): a tela do
+  // check-in exibe xpGained e bonusXp em linhas separadas, então
+  // usar o total contaria o bônus duas vezes na tela.
+  Future<CheckinResult> _checkInTodayViaBackend({
+    required DateTime today,
+    required String todayKey,
+  }) async {
+    // Recorde anterior, para saber se a recompensa é um desbloqueio
+    // novo (mesma comparação do fluxo client-side).
+    var longestStreak = 0;
+    var completedMonth = false;
+    try {
+      final snap = await _userDoc?.get();
+      final data = snap?.data() ?? <String, dynamic>{};
+      longestStreak = (data['longestCheckinStreak'] as num?)?.toInt() ?? 0;
+      completedMonth = CheckinRewardsConfig.hasCompletedMonth(data);
+    } catch (_) {
+      // Sem o recorde, nenhuma recompensa é marcada como nova.
+    }
+
+    final res = await BackendClient.instance.post('/v1/xp/checkin', {
+      'date': todayKey,
+    });
+    if (res == null) {
+      return const CheckinResult(success: false, error: 'unknown');
+    }
+    final reason = res.body['reason'] as String?;
+    if (reason == 'already_done' || reason == 'already_credited') {
+      return const CheckinResult(success: false, error: 'already_done');
+    }
+    if (reason == 'clock_invalid') {
+      return const CheckinResult(success: false, error: 'clock_invalid');
+    }
+    if (!res.ok || res.body['credited'] == false) {
+      return const CheckinResult(success: false, error: 'unknown');
+    }
+
+    final streak = (res.body['streak'] as num?)?.toInt() ?? 0;
+    final bonusXp = (res.body['bonusXp'] as num?)?.toInt() ?? 0;
+    final totalXp = (res.body['xp'] as num?)?.toInt() ?? 0;
+    final baseXpValue = (res.body['baseXp'] as num?)?.toInt() ??
+        (totalXp - bonusXp >= 0 ? totalXp - bonusXp : totalXp);
+
+    // Check-in feito: cancela o aviso de hoje e agenda o de amanhã
+    // (lembrete local de sequência).
+    unawaited(CheckinReminderService.instance.syncFromValues(
+      streak: streak,
+      lastCheckinDate: todayKey,
+    ));
+
+    // A recompensa é "nova" se este marco não estava desbloqueado
+    // pelo recorde anterior. O servidor devolve o id de armazenamento
+    // (ex.: 'checkin_faisca') quando o streak atinge um marco.
+    CheckinRewardDef? unlockedReward;
+    final reward = res.body['reward'];
+    final rewardId = reward is Map ? reward['id'] as String? : null;
+    if (rewardId != null) {
+      final def =
+          CheckinRewardsConfig.defForStorageKey(rewardId, month: today);
+      if (def != null &&
+          !CheckinRewardsConfig.isUnlocked(def, longestStreak,
+              completedMonth: completedMonth)) {
+        unlockedReward = def;
+      }
+    }
+
+    return CheckinResult(
+      success: true,
+      xpGained: baseXpValue,
+      bonusXp: bonusXp,
+      streak: streak,
+      bonusLabel: bonusLabelForStreak(streak),
+      unlockedReward: unlockedReward,
+    );
+  }
+
   Future<CheckinResult> checkInToday() async {
     final doc = _userDoc;
     final col = _checkinsCol;
@@ -599,6 +683,13 @@ class CheckinService {
 
     final today = _todayDate();
     final todayKey = dateKey(today);
+
+    // BACKEND (Worker /v1/xp/checkin): o servidor soma o XP, atualiza
+    // a sequência e dedupa. Sem backend configurado, segue o fluxo
+    // client-side abaixo, intocado.
+    if (BackendClient.isConfigured) {
+      return _checkInTodayViaBackend(today: today, todayKey: todayKey);
+    }
 
     try {
       final snap = await doc.get();
@@ -755,6 +846,64 @@ class CheckinService {
   //
   // Custo: uma query só com os dias do MÊS ATUAL (no máximo 31), a mesma
   // computeStreaks da reconstrução do histórico.
+  // ── RECUPERAÇÃO VIA BACKEND (Worker /v1/xp/checkin/recover) ─────
+  // Mesmo padrão do check-in via backend: o servidor registra o dia,
+  // soma os 10 XP base e recalcula a sequência. Em falha transitória,
+  // resposta nula ou erro, retorna 'unknown' SEM cair no fluxo
+  // client-side (evita duplicar a recuperação).
+  //
+  // A resposta do Worker não traz recompensa desbloqueada, então
+  // (diferente do fluxo client-side) a recuperação via backend não
+  // exibe a animação de marco — ver pendências no relatório.
+  Future<CheckinResult> _recoverDayViaBackend({
+    required String key,
+    required String todayKey,
+  }) async {
+    final res = await BackendClient.instance.post('/v1/xp/checkin/recover', {
+      'date': key,
+      'today': todayKey,
+    });
+    if (res == null) {
+      return const CheckinResult(success: false, error: 'unknown');
+    }
+    final reason = res.body['reason'] as String?;
+    if (reason == 'invalid_day') {
+      return const CheckinResult(success: false, error: 'invalid_day');
+    }
+    if (reason == 'already_done' || reason == 'already_credited') {
+      return const CheckinResult(success: false, error: 'already_done');
+    }
+    if (reason == 'clock_invalid') {
+      return const CheckinResult(success: false, error: 'clock_invalid');
+    }
+    if (!res.ok || res.body['credited'] == false) {
+      return const CheckinResult(success: false, error: 'unknown');
+    }
+
+    final streak = (res.body['streak'] as num?)?.toInt() ?? 0;
+    final xp = (res.body['xp'] as num?)?.toInt() ?? 0;
+
+    // Recuperar um dia muda a sequência: realinha o lembrete local
+    // com o resumo atualizado pelo servidor.
+    String? lastCheckinDate;
+    try {
+      final snap = await _userDoc?.get();
+      lastCheckinDate = snap?.data()?['lastCheckinDate'] as String?;
+    } catch (_) {
+      // Sem o resumo, o lembrete sincroniza só com a sequência.
+    }
+    unawaited(CheckinReminderService.instance.syncFromValues(
+      streak: streak,
+      lastCheckinDate: lastCheckinDate,
+    ));
+
+    return CheckinResult(
+      success: true,
+      xpGained: xp,
+      streak: streak,
+    );
+  }
+
   Future<CheckinResult> recoverDay(DateTime day) async {
     final doc = _userDoc;
     final col = _checkinsCol;
@@ -770,6 +919,14 @@ class CheckinService {
     }
 
     final key = dateKey(targetDate);
+
+    // BACKEND (Worker /v1/xp/checkin/recover): o servidor registra o
+    // dia e soma o XP. Sem backend configurado, segue o fluxo
+    // client-side abaixo, intocado.
+    if (BackendClient.isConfigured) {
+      return _recoverDayViaBackend(key: key, todayKey: dateKey(today));
+    }
+
     final checkinDoc = col.doc(key);
 
     try {
