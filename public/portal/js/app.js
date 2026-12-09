@@ -1,7 +1,7 @@
 // Roteador e telas do portal (SPA leve, sem bibliotecas).
 import { CONFIG, categoryBySlug, getCategories, setCategories } from './config.js';
 import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd, fetchVideos, fetchCategories } from './api.js';
-import { esc, imgUrl, postUrl, postPath, categoryPath, fmtFull, picture, adHtml, heroSlide, card, row, rankItem,
+import { esc, imgUrl, postUrl, postPath, categoryPath, fmtFull, picture, coverFigure, adHtml, heroSlide, card, row, rankItem,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
 import { PAGES } from './pages.js';
 import { awardRead, awardShare } from './xp.js';
@@ -268,7 +268,7 @@ async function viewPost(id, postId) {
 
   const media = p.video
     ? `<video class="cover" controls preload="none" playsinline${p.cover ? ` poster="${esc(imgUrl(p.cover, 1200))}"` : ''} src="${esc(p.video)}"></video>`
-    : p.cover ? `<figure class="cover">${picture(p.cover, p.title, { w: 1200, sizes: '(min-width:1024px) 760px, 100vw', eager: true, ratio: p.coverRatio ? Math.min(Math.max(p.coverRatio, 0.8), 2) : '' })}</figure>` : '';
+    : coverFigure(p);
   const gallery = p.gallery.length ? `<section class="gallery" aria-label="Galeria de imagens">${p.gallery.map((g) => `<a href="${esc(g)}" target="_blank" rel="noopener">${picture(g, 'Imagem da matéria', { w: 600, sizes: '(min-width:640px) 33vw, 50vw' })}</a>`).join('')}</section>` : '';
 
   $app.innerHTML = `<div class="progress" id="progress" aria-hidden="true"></div><div class="wrap">

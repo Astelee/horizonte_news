@@ -7,7 +7,7 @@ const KEY = `key=${encodeURIComponent(apiKey)}`;
 const PUBLISHED = 'publicado';
 
 // Campos usados em listas (sem o texto completo, para pesar menos).
-const LIST_FIELDS = ['titulo', 'resumo', 'categoria', 'capaUrl', 'capaAspectRatio', 'videoUrl',
+const LIST_FIELDS = ['titulo', 'resumo', 'categoria', 'capaUrl', 'capaLegenda', 'capaAspectRatio', 'videoUrl',
   'publicadoEm', 'criadoEm', 'autorNome', 'status', 'patrocinado', 'patrocinador'];
 
 export class ApiError extends Error {}
@@ -50,6 +50,10 @@ export function toPost(raw) {
     content: raw.conteudo || '',
     category: cat,
     cover: raw.capaUrl || videoThumb(raw.videoUrl),
+    // Legenda da foto de capa (campo `capaLegenda` no doc da notícia; ausente
+    // em matérias antigas = sem legenda). Preenchida pelo Firebase Console
+    // até o editor do app ganhar o campo.
+    caption: (raw.capaLegenda || '').trim(),
     coverRatio: typeof raw.capaAspectRatio === 'number' ? raw.capaAspectRatio : null,
     gallery: Array.isArray(raw.galeria) ? raw.galeria.filter(Boolean) : [],
     video: raw.videoUrl || '',

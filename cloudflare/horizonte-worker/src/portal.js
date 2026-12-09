@@ -179,11 +179,18 @@ export function renderPostPage({ template, post, id, host, categories = CATEGORI
     ],
   };
   const headTags = buildHead({ title: `${title} | ${SITE_NAME}`, description, url, image, type: 'article', robots: 'index,follow,max-image-preview:large', published, jsonld });
+  // Legenda da foto de capa (campo `capaLegenda` no doc; ausente em matérias
+  // antigas = sem <figcaption>). A figura da capa também passa a ir no
+  // pré-render (antes só o texto ia) — mesma marcação do portal.
+  const caption = typeof post.capaLegenda === 'string' ? post.capaLegenda.trim() : '';
+  const cover = post.capaUrl
+    ? `<figure class="cover"><img src="${escapeHtml(post.capaUrl)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async">${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}</figure>`
+    : '';
   const bodyHtml = `<div class="wrap narrow"><article class="article">`
     + `<h1 class="article__title">${escapeHtml(title)}</h1>`
     + (post.resumo ? `<p class="article__sub">${escapeHtml(plainText(post.resumo, 300))}</p>` : '')
     + `<p class="byline">${post.autorNome ? `Por ${escapeHtml(post.autorNome)} · ` : ''}<time datetime="${published}">${published.slice(0, 10)}</time></p>`
-    + `<div class="prose">${contentToParagraphs(post.conteudo)}</div></article></div>`;
+    + `${cover}<div class="prose">${contentToParagraphs(post.conteudo)}</div></article></div>`;
   return injectPage(template, { headTags, bodyHtml });
 }
 
@@ -278,10 +285,11 @@ export function renderCategoryPage({ template, name, slug, posts, host }) {
 }
 
 // ── Feed JSON do portal (home, categorias, vídeos, mais lidas, banner) ───────
-const FEED_FIELDS = ['titulo', 'resumo', 'categoria', 'capaUrl', 'capaAspectRatio', 'videoUrl', 'publicadoEm', 'criadoEm', 'autorNome', 'patrocinado', 'patrocinador'];
+const FEED_FIELDS = ['titulo', 'resumo', 'categoria', 'capaUrl', 'capaLegenda', 'capaAspectRatio', 'videoUrl', 'publicadoEm', 'criadoEm', 'autorNome', 'patrocinado', 'patrocinador'];
 const feedItem = (d) => ({
   id: d.id, titulo: d.titulo || '', resumo: d.resumo || '', categoria: typeof d.categoria === 'string' ? d.categoria : '',
-  capaUrl: d.capaUrl || '', capaAspectRatio: typeof d.capaAspectRatio === 'number' ? d.capaAspectRatio : null,
+  capaUrl: d.capaUrl || '', capaLegenda: typeof d.capaLegenda === 'string' ? d.capaLegenda : '',
+  capaAspectRatio: typeof d.capaAspectRatio === 'number' ? d.capaAspectRatio : null,
   videoUrl: d.videoUrl || '', publicadoEm: iso(d.publicadoEm) || iso(d.criadoEm), autorNome: d.autorNome || '',
   patrocinado: d.patrocinado === true, patrocinador: d.patrocinado === true ? String(d.patrocinador || '') : '',
 });

@@ -72,6 +72,21 @@ test('texto da matéria vai no HTML, escapado e sem scripts', async () => {
   assert.equal(contentToParagraphs('<p>A</p><p>B &amp; C</p>'), '<p>A</p><p>B &amp; C</p>');
 });
 
+test('matéria com legenda: figura da capa com <figcaption> escapado no pré-render', async () => {
+  const { get } = make({ 'noticias/abc123': { ...POST, capaLegenda: 'A prefeita visita a obra <script>x</script>.' } });
+  const html = await (await get(`/materia/abc123/${SLUG}`)).text();
+  assert.match(html, /<figure class="cover"><img src="https:\/\/res\.cloudinary\.com\/demo\/image\/upload\/v1\/pasta\/capa\.jpg" alt="Prefeitura anuncia &quot;obra&quot; nova em Pacajus"/);
+  assert.match(html, /<figcaption>A prefeita visita a obra &lt;script&gt;x&lt;\/script&gt;\.<\/figcaption>/);
+  assert.equal(html.includes('<script>x</script>'), false);
+});
+
+test('matéria sem legenda: figura da capa vai ao pré-render, sem <figcaption>', async () => {
+  const { get } = make();
+  const html = await (await get(`/materia/abc123/${SLUG}`)).text();
+  assert.match(html, /<figure class="cover"><img /);
+  assert.equal(html.includes('<figcaption>'), false);
+});
+
 test('slug errado ou ausente: redireciona 301 para o endereço canônico', async () => {
   const { get } = make();
   for (const p of ['/materia/abc123', '/materia/abc123/qualquer-coisa']) {
@@ -197,6 +212,14 @@ test('feed: só publicadas, só campos de lista (sem texto da matéria), com cac
   assert.deepEqual(json.posts.map((p) => p.id), ['a', 'b', 'd']); // rascunho 'c' fora, mais novo primeiro
   assert.equal(JSON.stringify(json).includes('NAO DEVE VAZAR'), false);
   assert.equal(json.posts[0].publicadoEm, '2026-12-05T20:00:00.000Z');
+});
+
+test('feed: legenda da capa (`capaLegenda`) vai no item; sem ela, string vazia', async () => {
+  const docs = { ...FEED_DOCS, 'noticias/a': { ...FEED_DOCS['noticias/a'], capaLegenda: 'Legenda de A' } };
+  const { get } = makeFeed(docs);
+  const json = await (await get('')).json();
+  assert.equal(json.posts.find((p) => p.id === 'a').capaLegenda, 'Legenda de A');
+  assert.equal(json.posts.find((p) => p.id === 'b').capaLegenda, '');
 });
 
 test('feed: categoria, limite e cursor `before` validados; categoria inventada = 400', async () => {
