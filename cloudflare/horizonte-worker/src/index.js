@@ -3,6 +3,7 @@
 //   POST /v1/notify/news | comment | support | subscription-request |
 //                admin | tier-tag | premium-expiry   (push via OneSignal)
 //   POST /v1/xp/like                                   (XP de curtida recebida)
+//   POST /v1/xp/read | share | comment | checkin | checkin/recover (XP por ação)
 //   POST /v1/billing/verify                            (compra do Google Play)
 //   POST /v1/billing/status                            (estado da assinatura do usuário)
 //   POST /v1/billing/rtdn?secret=...                   (avisos do Google Play via Pub/Sub)
@@ -54,6 +55,7 @@ async function readJson(request) {
 export function createApp({ env, verifyIdToken, notify, billing, xp = {}, share = null, portal = null, passthrough = (req) => fetch(req), now = () => Date.now() }) {
   const limitNotify = createRateLimiter({ max: 60, windowMs: 60_000, now });
   const limitBilling = createRateLimiter({ max: 20, windowMs: 60_000, now });
+  const limitXp = createRateLimiter({ max: 60, windowMs: 60_000, now });
 
   async function authenticate(request) {
     const header = request.headers.get('authorization') || '';
@@ -154,8 +156,38 @@ export function createApp({ env, verifyIdToken, notify, billing, xp = {}, share 
 
       if (path === '/v1/xp/like') {
         const caller = await authenticate(request);
-        limitNotify(caller.uid);
+        limitXp(caller.uid);
         return jsonResponse(await xp.like(caller, await readJson(request)));
+      }
+
+      if (path === '/v1/xp/read') {
+        const caller = await authenticate(request);
+        limitXp(caller.uid);
+        return jsonResponse(await xp.read(caller, await readJson(request)));
+      }
+
+      if (path === '/v1/xp/share') {
+        const caller = await authenticate(request);
+        limitXp(caller.uid);
+        return jsonResponse(await xp.share(caller, await readJson(request)));
+      }
+
+      if (path === '/v1/xp/comment') {
+        const caller = await authenticate(request);
+        limitXp(caller.uid);
+        return jsonResponse(await xp.comment(caller, await readJson(request)));
+      }
+
+      if (path === '/v1/xp/checkin') {
+        const caller = await authenticate(request);
+        limitXp(caller.uid);
+        return jsonResponse(await xp.checkin(caller, await readJson(request)));
+      }
+
+      if (path === '/v1/xp/checkin/recover') {
+        const caller = await authenticate(request);
+        limitXp(caller.uid);
+        return jsonResponse(await xp.recover(caller, await readJson(request)));
       }
 
       const notifyMatch = /^\/v1\/notify\/([a-z-]+)$/.exec(path);

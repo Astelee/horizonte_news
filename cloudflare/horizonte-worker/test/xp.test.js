@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMMENT_LIKE_XP, LEVEL_THRESHOLDS, createXpHandlers, levelFromXp } from '../src/xp.js';
+import { COMMENT_LIKE_XP, LEVEL_THRESHOLDS, READ_XP, SHARE_XP, COMMENT_XP, CHECKIN_BASE_XP, createXpHandlers, levelFromXp, computeCheckinStreaks } from '../src/xp.js';
 import { createFirestore } from '../src/firestore.js';
 import { sha256Hex } from '../src/util.js';
 import { fakeFirestore } from './helpers.js';
@@ -162,4 +162,359 @@ test('runTransaction REST: sem escritas não faz commit', async () => {
   const r = await fsClient.runTransaction(['users_xp/a'], () => null);
   assert.equal(r.committed, false);
   assert.equal(calls.some((c) => c.url.endsWith(':commit')), false);
+});
+// ── Novos endpoints de XP (read / share / comment / checkin / recover) ──
+
+function setupXp(extra = {}, nowMs = Date.parse('2026-12-09T12:00:00Z')) {
+  let clock = nowMs;
+  const fs = fakeFirestore({
+    'noticias/p1': { status: 'publicado', titulo: 'Matéria' },
+    'noticias/rascunho': { status: 'rascunho' },
+    'users_xp/u1': { totalXp: 0, level: 1 },
+    'comments/p1/postComments/c1': { userId: 'u1', text: 'oi' },
+    'comments/p1/postComments/c1/replies/r1': { userId: 'u1', text: 'resp' },
+    'comments/p1/postComments/c2': { userId: 'outro', text: 'de outro' },
+    ...extra,
+  });
+  return { fs, h: createXpHandlers({ fs, now: () => clock }), setNow: (ms) => { clock = ms; } };
+}
+
+function checkinSeed(days, extra = {}) {
+  const seed = {};
+  for (const d of days) seed[`users_xp/u1/checkins/${d}`] = { status: 'done', xpAwarded: 10 };
+  return { ...seed, ...extra };
+}
+
+function decDays(from, to) {
+  const out = [];
+  for (let d = from; d <= to; d++) out.push(`2026-12-${String(d).padStart(2, '0')}`);
+  return out;
+}
+
+function febDays(from, to) {
+  const out = [];
+  for (let d = from; d <= to; d++) out.push(`2027-02-${String(d).padStart(2, '0')}`);
+  return out;
+}
+
+test('fake list(): retorna docs diretamente sob a coleção em qualquer profundidade', async () => {
+  const { fs } = setupXp(checkinSeed(['2026-12-07', '2026-12-08']));
+  const list = await fs.list('users_xp/u1/checkins');
+  assert.deepEqual(list.map((d) => d.id).sort(), ['2026-12-07', '2026-12-08']);
+  assert.deepEqual(await fs.list('users_xp'), [{ id: 'u1', totalXp: 0, level: 1 }]);
+});
+
+test('leitura: +5 XP, nível recalculado, contadores e livro-razão', async () => {
+  const { fs, h } = setupXp({ 'users_xp/u1': { totalXp: 33, level: 1 } });
+  const r = await h.read(as('u1'), { postId: 'p1' });
+  assert.deepEqual(r, { ok: true, credited: true, xp: READ_XP });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.totalXp, 38);
+  assert.equal(user.level, 2); // 33 → 38 cruza o nível 2 (35 XP)
+  assert.equal(user.stats.articlesRead, 1);
+  assert.deepEqual(user.stats.articlesReadIds, ['p1']);
+  assert.equal(user.dailyMissions.articlesRead, 1);
+  assert.ok(user.lastActivity instanceof Date);
+  const ledgerId = await sha256Hex('readxp|p1|u1');
+  assert.equal(fs.docs.get(`xp_ledger/${ledgerId}`).kind, 'article_read');
+});
+
+test('leitura: segunda vez no mesmo post não paga de novo', async () => {
+  const { fs, h } = setupXp();
+  await h.read(as('u1'), { postId: 'p1' });
+  const again = await h.read(as('u1'), { postId: 'p1' });
+  assert.deepEqual(again, { ok: true, credited: false, reason: 'already_credited' });
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 5);
+  assert.equal(fs.docs.get('users_xp/u1').stats.articlesRead, 1);
+});
+
+test('leitura: post inexistente, rascunho, id inválido e usuário sem doc', async () => {
+  const { fs, h } = setupXp();
+  await assert.rejects(() => h.read(as('u1'), { postId: 'nao-existe' }), code('not_found'));
+  await assert.rejects(() => h.read(as('u1'), { postId: 'rascunho' }), code('not_found'));
+  await assert.rejects(() => h.read(as('u1'), { postId: 'p1/../x' }), code('invalid_request'));
+  await assert.rejects(() => h.read(as('u1'), {}), code('invalid_request'));
+  fs.docs.delete('users_xp/u1');
+  const r = await h.read(as('u1'), { postId: 'p1' });
+  assert.deepEqual(r, { ok: true, credited: false, reason: 'user_missing' });
+  assert.equal([...fs.docs.keys()].some((k) => k.startsWith('xp_ledger/')), false);
+});
+
+test('leitura: multiplicadores — tier Premium × evento de XP', async () => {
+  const event = {
+    'app_config/global': {
+      xpEventEnabled: true,
+      xpEventMultiplier: 3,
+      xpEventStartsAt: new Date('2026-12-01T00:00:00Z'),
+      xpEventEndsAt: new Date('2026-12-31T00:00:00Z'),
+    },
+  };
+  // pro (2x) × evento (3x) = 30
+  const a = setupXp({ 'users_xp/u1': { totalXp: 0, level: 1, premiumTier: 'pro', premiumExpiresAt: new Date('2027-01-01T00:00:00Z') }, ...event });
+  assert.deepEqual(await a.h.read(as('u1'), { postId: 'p1' }), { ok: true, credited: true, xp: 30 });
+  // ultra (8x) sem evento = 40
+  const b = setupXp({ 'users_xp/u1': { totalXp: 0, level: 1, premiumTier: 'ultra', premiumExpiresAt: new Date('2027-01-01T00:00:00Z') } });
+  assert.deepEqual(await b.h.read(as('u1'), { postId: 'p1' }), { ok: true, credited: true, xp: 40 });
+  // premium expirado volta a 1x, mesmo com evento ativo
+  const c = setupXp({ 'users_xp/u1': { totalXp: 0, level: 1, premiumTier: 'pro', premiumExpiresAt: new Date('2026-12-01T00:00:00Z') }, ...event });
+  assert.deepEqual(await c.h.read(as('u1'), { postId: 'p1' }), { ok: true, credited: true, xp: 15 });
+  // evento ainda não começou: só o tier (pro = 2x)
+  const d = setupXp({
+    'users_xp/u1': { totalXp: 0, level: 1, premiumTier: 'pro', premiumExpiresAt: new Date('2027-01-01T00:00:00Z') },
+    'app_config/global': { xpEventEnabled: true, xpEventMultiplier: 2, xpEventStartsAt: new Date('2026-12-10T00:00:00Z') },
+  });
+  assert.deepEqual(await d.h.read(as('u1'), { postId: 'p1' }), { ok: true, credited: true, xp: 10 });
+  // multiplicador do evento fora de 2..3 é limitado (9 → 3)
+  const e = setupXp({
+    'users_xp/u1': { totalXp: 0, level: 1 },
+    'app_config/global': { xpEventEnabled: true, xpEventMultiplier: 9, xpEventStartsAt: new Date('2026-12-01T00:00:00Z') },
+  });
+  assert.deepEqual(await e.h.read(as('u1'), { postId: 'p1' }), { ok: true, credited: true, xp: 15 });
+});
+
+test('leitura: falha ao ler app_config/global assume evento 1x', async () => {
+  const { fs, h } = setupXp({ 'users_xp/u1': { totalXp: 0, level: 1, premiumTier: 'pro', premiumExpiresAt: new Date('2027-01-01T00:00:00Z') } });
+  const flaky = {
+    ...fs,
+    get: async (p) => {
+      if (p === 'app_config/global') throw new Error('firestore fora do ar');
+      return fs.get(p);
+    },
+  };
+  const h2 = createXpHandlers({ fs: flaky, now: () => Date.parse('2026-12-09T12:00:00Z') });
+  assert.deepEqual(await h2.read(as('u1'), { postId: 'p1' }), { ok: true, credited: true, xp: 10 });
+  void h;
+});
+
+test('compartilhamento: +15 XP, contadores e registro em post_shares', async () => {
+  const { fs, h } = setupXp();
+  const r = await h.share(as('u1'), { postId: 'p1' });
+  assert.deepEqual(r, { ok: true, credited: true, xp: SHARE_XP });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.totalXp, 15);
+  assert.equal(user.stats.articlesShared, 1);
+  assert.deepEqual(user.stats.articlesSharedIds, ['p1']);
+  assert.equal(user.dailyMissions.articlesShared, 1);
+  const shares = fs.docs.get('post_shares/p1');
+  assert.equal(shares.totalShares, 1);
+  assert.equal(shares.postId, 'p1');
+  assert.ok(shares.lastSharedAt instanceof Date);
+  assert.equal(fs.docs.get('post_shares/p1/sharers/u1').userId, 'u1');
+  const ledgerId = await sha256Hex('sharexp|p1|u1');
+  assert.equal(fs.docs.get(`xp_ledger/${ledgerId}`).kind, 'article_share');
+});
+
+test('compartilhamento: dentro de 30 s não conta de novo (cooldown); depois, conta sem pagar XP', async () => {
+  const t0 = Date.parse('2026-12-09T12:00:00Z');
+  const { fs, h, setNow } = setupXp({}, t0);
+  await h.share(as('u1'), { postId: 'p1' });
+  setNow(t0 + 10_000);
+  const fast = await h.share(as('u1'), { postId: 'p1' });
+  assert.deepEqual(fast, { ok: true, credited: false, reason: 'cooldown' });
+  assert.equal(fs.docs.get('post_shares/p1').totalShares, 1);
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 15);
+  setNow(t0 + 31_000);
+  const slow = await h.share(as('u1'), { postId: 'p1' });
+  assert.deepEqual(slow, { ok: true, credited: false, reason: 'already_credited' });
+  assert.equal(fs.docs.get('post_shares/p1').totalShares, 2);
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 15);
+  assert.equal(fs.docs.get('users_xp/u1').stats.articlesShared, 1);
+});
+
+test('compartilhamento: post inexistente/rascunho e usuário sem doc', async () => {
+  const { fs, h } = setupXp();
+  await assert.rejects(() => h.share(as('u1'), { postId: 'nao-existe' }), code('not_found'));
+  await assert.rejects(() => h.share(as('u1'), { postId: 'rascunho' }), code('not_found'));
+  fs.docs.delete('users_xp/u1');
+  assert.deepEqual(await h.share(as('u1'), { postId: 'p1' }), { ok: true, credited: false, reason: 'user_missing' });
+  assert.equal(fs.docs.has('post_shares/p1'), false);
+});
+
+test('comentário: +20 XP, contadores e trava por comentário', async () => {
+  const { fs, h } = setupXp();
+  const r = await h.comment(as('u1'), { postId: 'p1', commentId: 'c1' });
+  assert.deepEqual(r, { ok: true, credited: true, xp: COMMENT_XP });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.totalXp, 20);
+  assert.equal(user.stats.commentsPosted, 1);
+  assert.equal(user.dailyMissions.commentsPosted, 1);
+  const again = await h.comment(as('u1'), { postId: 'p1', commentId: 'c1' });
+  assert.deepEqual(again, { ok: true, credited: false, reason: 'already_credited' });
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 20);
+  // resposta é outro comentário: também paga uma vez
+  assert.deepEqual(await h.comment(as('u1'), { postId: 'p1', commentId: 'c1', replyId: 'r1' }), { ok: true, credited: true, xp: COMMENT_XP });
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 40);
+  assert.equal(fs.docs.get('users_xp/u1').stats.commentsPosted, 2);
+});
+
+test('comentário: inexistente, de outro autor, ids inválidos e usuário sem doc', async () => {
+  const { fs, h } = setupXp();
+  await assert.rejects(() => h.comment(as('u1'), { postId: 'p1', commentId: 'nao-existe' }), code('not_found'));
+  await assert.rejects(() => h.comment(as('u1'), { postId: 'p1', commentId: 'c1', replyId: 'nao-existe' }), code('not_found'));
+  await assert.rejects(
+    () => h.comment(as('u1'), { postId: 'p1', commentId: 'c2' }),
+    (e) => e.status === 403 && e.code === 'not_author',
+  );
+  await assert.rejects(() => h.comment(as('u1'), { postId: 'p1', commentId: 'c1/../x' }), code('invalid_request'));
+  fs.docs.delete('users_xp/u1');
+  assert.deepEqual(await h.comment(as('u1'), { postId: 'p1', commentId: 'c1' }), { ok: true, credited: false, reason: 'user_missing' });
+});
+
+test('comentário: override de nível do admin soma o XP sem mexer no nível', async () => {
+  const { fs, h } = setupXp({ 'users_xp/u1': { totalXp: 4944, level: 11, adminOverrideActive: true } });
+  await h.comment(as('u1'), { postId: 'p1', commentId: 'c1' });
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 4964);
+  assert.equal(fs.docs.get('users_xp/u1').level, 11);
+});
+
+test('computeCheckinStreaks: vazio, quebra na virada de mês e buraco na sequência', () => {
+  assert.deepEqual(computeCheckinStreaks({}, { y: 2026, m: 12, d: 9 }), { current: 0, longest: 0, lastDate: null, firstDate: null, totalDays: 0, recoveredDays: 0 });
+  // dia 1 não emenda com o dia 31 do mês anterior
+  const virada = computeCheckinStreaks({ '2026-11-30': 'done', '2026-12-01': 'done' }, { y: 2026, m: 12, d: 1 });
+  assert.equal(virada.current, 1);
+  assert.equal(virada.longest, 1);
+  // buraco: 01, 02 e 05 — atual é 1, recorde é 2
+  const buraco = computeCheckinStreaks({ '2026-12-01': 'done', '2026-12-02': 'done', '2026-12-05': 'done' }, { y: 2026, m: 12, d: 5 });
+  assert.equal(buraco.current, 1);
+  assert.equal(buraco.longest, 2);
+  // 'recovered' conta igual a 'done'
+  const rec = computeCheckinStreaks({ '2026-12-07': 'recovered', '2026-12-08': 'done', '2026-12-09': 'done' }, { y: 2026, m: 12, d: 9 });
+  assert.equal(rec.current, 3);
+  assert.equal(rec.longest, 3);
+  assert.equal(rec.recoveredDays, 1);
+});
+
+test('check-in: primeiro dia — 10 XP, streak 1, sem recompensa', async () => {
+  const { fs, h } = setupXp();
+  const r = await h.checkin(as('u1'), { date: '2026-12-09' });
+  assert.deepEqual(r, { ok: true, credited: true, xp: 10, baseXp: CHECKIN_BASE_XP, bonusXp: 0, streak: 1, reward: null });
+  const doc = fs.docs.get('users_xp/u1/checkins/2026-12-09');
+  assert.equal(doc.status, 'done');
+  assert.equal(doc.xpAwarded, 10);
+  assert.ok(doc.timestamp instanceof Date);
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.totalXp, 10);
+  assert.equal(user.checkinStreak, 1);
+  assert.equal(user.longestCheckinStreak, 1);
+  assert.equal(user.lastCheckinDate, '2026-12-09');
+  assert.equal(user.checkinFirstDate, '2026-12-09');
+  const ledgerId = await sha256Hex('checkinexp|u1|2026-12-09');
+  assert.equal(fs.docs.get(`xp_ledger/${ledgerId}`).kind, 'checkin');
+});
+
+test('check-in: já feito hoje não paga de novo', async () => {
+  const { fs, h } = setupXp();
+  await h.checkin(as('u1'), { date: '2026-12-09' });
+  assert.deepEqual(await h.checkin(as('u1'), { date: '2026-12-09' }), { ok: true, credited: false, reason: 'already_done' });
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 10);
+  // nem quando o doc já existia antes (histórico)
+  const seeded = setupXp(checkinSeed(['2026-12-09'], { 'users_xp/u1': { totalXp: 10, level: 1, checkinStreak: 1 } }));
+  assert.deepEqual(await seeded.h.checkin(as('u1'), { date: '2026-12-09' }), { ok: true, credited: false, reason: 'already_done' });
+});
+
+test('check-in: tolerância de ±1 dia do relógio do servidor; fora disso é clock_invalid', async () => {
+  const { h } = setupXp();
+  assert.deepEqual(await h.checkin(as('u1'), { date: '2026-12-07' }), { ok: true, credited: false, reason: 'clock_invalid' });
+  assert.deepEqual(await h.checkin(as('u1'), { date: '2026-12-11' }), { ok: true, credited: false, reason: 'clock_invalid' });
+  // ontem e amanhã (fuso do cliente) são aceitos como "hoje"
+  const ontem = setupXp();
+  assert.equal((await ontem.h.checkin(as('u1'), { date: '2026-12-08' })).credited, true);
+  const amanha = setupXp();
+  assert.equal((await amanha.h.checkin(as('u1'), { date: '2026-12-10' })).credited, true);
+});
+
+test('check-in: datas inválidas → 400; usuário sem doc → user_missing', async () => {
+  const { fs, h } = setupXp();
+  for (const bad of ['2026-13-01', '2026-02-30', '09/12/2026', '2026-12-9', '', undefined]) {
+    await assert.rejects(() => h.checkin(as('u1'), { date: bad }), code('invalid_request'));
+  }
+  fs.docs.delete('users_xp/u1');
+  assert.deepEqual(await h.checkin(as('u1'), { date: '2026-12-09' }), { ok: true, credited: false, reason: 'user_missing' });
+  assert.equal(fs.docs.has('users_xp/u1/checkins/2026-12-09'), false);
+});
+
+test('check-in: 3º dia seguido — bônus de marco +15 e recompensa Faísca', async () => {
+  const { fs, h } = setupXp(checkinSeed(['2026-12-07', '2026-12-08'], {
+    'users_xp/u1': { totalXp: 20, level: 1, checkinStreak: 2, longestCheckinStreak: 2, lastCheckinDate: '2026-12-08', checkinFirstDate: '2026-12-07' },
+  }));
+  const r = await h.checkin(as('u1'), { date: '2026-12-09' });
+  assert.deepEqual(r, { ok: true, credited: true, xp: 25, baseXp: 10, bonusXp: 15, streak: 3, reward: { id: 'checkin_faisca', name: 'Faísca' } });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.totalXp, 45);
+  assert.equal(user.checkinStreak, 3);
+  assert.equal(user.longestCheckinStreak, 3);
+  assert.equal(user.checkinFirstDate, '2026-12-07');
+});
+
+test('check-in: dia 1 do mês não emenda com o dia 31 do mês anterior', async () => {
+  const { fs, h } = setupXp(checkinSeed(['2026-11-30'], {
+    'users_xp/u1': { totalXp: 10, level: 1, checkinStreak: 1, longestCheckinStreak: 1, lastCheckinDate: '2026-11-30', checkinFirstDate: '2026-11-30' },
+  }), Date.parse('2026-12-01T12:00:00Z'));
+  const r = await h.checkin(as('u1'), { date: '2026-12-01' });
+  assert.deepEqual(r, { ok: true, credited: true, xp: 10, baseXp: 10, bonusXp: 0, streak: 1, reward: null });
+  assert.equal(fs.docs.get('users_xp/u1').longestCheckinStreak, 1);
+});
+
+test('check-in: mês inteiro em dezembro — Sol do Horizonte (+350) e conquista', async () => {
+  const { fs, h } = setupXp(checkinSeed(decDays(1, 30), {
+    'users_xp/u1': { totalXp: 300, level: 3, checkinStreak: 30, longestCheckinStreak: 30, lastCheckinDate: '2026-12-30', checkinFirstDate: '2026-12-01' },
+  }), Date.parse('2026-12-31T12:00:00Z'));
+  const r = await h.checkin(as('u1'), { date: '2026-12-31' });
+  assert.deepEqual(r, { ok: true, credited: true, xp: 360, baseXp: 10, bonusXp: 350, streak: 31, reward: { id: 'checkin_sol_do_horizonte', name: 'Sol do Horizonte' } });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.checkinStreak, 31);
+  assert.equal(user.longestCheckinStreak, 31);
+  assert.ok(user.achievements.includes('checkin_month_complete'));
+});
+
+test('check-in: último dia de fevereiro (28 dias) também é o marco máximo', async () => {
+  const { fs, h } = setupXp(checkinSeed(febDays(1, 27), {
+    'users_xp/u1': { totalXp: 270, level: 3, checkinStreak: 27, longestCheckinStreak: 27, lastCheckinDate: '2027-02-27', checkinFirstDate: '2027-02-01' },
+  }), Date.parse('2027-02-28T12:00:00Z'));
+  const r = await h.checkin(as('u1'), { date: '2027-02-28' });
+  assert.deepEqual(r, { ok: true, credited: true, xp: 360, baseXp: 10, bonusXp: 350, streak: 28, reward: { id: 'checkin_sol_do_horizonte', name: 'Sol do Horizonte' } });
+  assert.ok(fs.docs.get('users_xp/u1').achievements.includes('checkin_month_complete'));
+});
+
+test('recover: dia perdido válido — 10 XP, sem bônus, sequência recomposta', async () => {
+  const { fs, h } = setupXp(checkinSeed(['2026-12-07', '2026-12-08'], {
+    'users_xp/u1': { totalXp: 20, level: 1, checkinStreak: 2, longestCheckinStreak: 2, lastCheckinDate: '2026-12-08', checkinFirstDate: '2026-12-07' },
+  }));
+  const r = await h.recover(as('u1'), { date: '2026-12-06', today: '2026-12-09' });
+  assert.deepEqual(r, { ok: true, credited: true, xp: 10, streak: 3 });
+  const doc = fs.docs.get('users_xp/u1/checkins/2026-12-06');
+  assert.equal(doc.status, 'recovered');
+  assert.equal(doc.xpAwarded, 10);
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.totalXp, 30);
+  assert.equal(user.checkinStreak, 3);
+  assert.equal(user.longestCheckinStreak, 3);
+  assert.equal(user.lastCheckinDate, '2026-12-08'); // só avança
+  assert.equal(user.checkinFirstDate, '2026-12-06'); // só recua
+  const ledgerId = await sha256Hex('checkinrecxp|u1|2026-12-06');
+  assert.equal(fs.docs.get(`xp_ledger/${ledgerId}`).kind, 'checkin_recover');
+});
+
+test('recover: já recuperado / já feito, hoje, futuro e mês anterior', async () => {
+  const { fs, h } = setupXp(checkinSeed(['2026-12-07', '2026-12-08'], {
+    'users_xp/u1': { totalXp: 20, level: 1, checkinStreak: 2, longestCheckinStreak: 2, lastCheckinDate: '2026-12-08', checkinFirstDate: '2026-12-07' },
+  }));
+  assert.deepEqual(await h.recover(as('u1'), { date: '2026-12-07', today: '2026-12-09' }), { ok: true, credited: false, reason: 'already_done' });
+  assert.deepEqual(await h.recover(as('u1'), { date: '2026-12-09', today: '2026-12-09' }), { ok: true, credited: false, reason: 'invalid_day' });
+  assert.deepEqual(await h.recover(as('u1'), { date: '2026-12-10', today: '2026-12-09' }), { ok: true, credited: false, reason: 'invalid_day' });
+  assert.deepEqual(await h.recover(as('u1'), { date: '2026-11-30', today: '2026-12-09' }), { ok: true, credited: false, reason: 'invalid_day' });
+  assert.deepEqual(await h.recover(as('u1'), { date: '2026-12-06', today: '2026-12-09' }), { ok: true, credited: true, xp: 10, streak: 3 });
+  assert.deepEqual(await h.recover(as('u1'), { date: '2026-12-06', today: '2026-12-09' }), { ok: true, credited: false, reason: 'already_done' });
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 30);
+});
+
+test('recover: today fora da tolerância → clock_invalid; datas inválidas → 400', async () => {
+  const { fs, h } = setupXp();
+  assert.deepEqual(await h.recover(as('u1'), { date: '2026-12-06', today: '2026-12-07' }), { ok: true, credited: false, reason: 'clock_invalid' });
+  assert.deepEqual(await h.recover(as('u1'), { date: '2026-12-06', today: '2026-12-11' }), { ok: true, credited: false, reason: 'clock_invalid' });
+  for (const bad of [{ date: '2026-02-30', today: '2026-12-09' }, { date: '2026-12-06', today: '09/12/2026' }, { today: '2026-12-09' }]) {
+    await assert.rejects(() => h.recover(as('u1'), bad), code('invalid_request'));
+  }
+  fs.docs.delete('users_xp/u1');
+  assert.deepEqual(await h.recover(as('u1'), { date: '2026-12-06', today: '2026-12-09' }), { ok: true, credited: false, reason: 'user_missing' });
 });

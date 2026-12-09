@@ -779,6 +779,23 @@ class XpService {
     try {
       if (await _alreadyAwarded('articlesReadIds', postId)) return;
 
+      // BACKEND (Worker /v1/xp/read): o servidor soma o XP (com
+      // multiplicadores), atualiza stats/dailyMissions e dedupa via
+      // ledger. O app NUNCA soma XP localmente neste caminho.
+      // Resposta nula (sem login) ou falha (ex.: transitória) NÃO
+      // credita no cliente: evita pagar duas vezes se o servidor já
+      // tiver commitado — a próxima leitura tenta de novo.
+      if (BackendClient.isConfigured) {
+        final res = await BackendClient.instance.post('/v1/xp/read', {
+          'postId': postId,
+        });
+        if (res == null || !res.ok) return;
+        final updated = await loadUserXpData();
+        await _checkMissionRewards(updated);
+        await _checkAchievements(updated);
+        return;
+      }
+
       final updated = await _incrementXpAndSave(
         xpGained: 5,
         dedupeField: 'articlesReadIds',
@@ -798,6 +815,25 @@ class XpService {
   Future<void> recordShare({required String postId, String? postTitle}) async {
     if (postId.isEmpty) return;
     try {
+      if (BackendClient.isConfigured) {
+        // BACKEND (Worker /v1/xp/share): o servidor soma o XP e já
+        // registra post_shares/sharers — por isso NÃO se chama
+        // _recordPostShare neste caminho. A chamada é feita mesmo
+        // quando o XP já foi pago antes: o servidor dedupa o XP mas
+        // AINDA conta o compartilhamento no post (como o fluxo
+        // client-side faz). Resposta nula ou falha NÃO credita no
+        // cliente (evita duplicar se o servidor já tiver commitado);
+        // a próxima tentativa é um novo compartilhamento.
+        final res = await BackendClient.instance.post('/v1/xp/share', {
+          'postId': postId,
+        });
+        if (res == null || !res.ok) return;
+        final updated = await loadUserXpData();
+        await _checkMissionRewards(updated);
+        await _checkAchievements(updated);
+        return;
+      }
+
       if (await _alreadyAwarded('articlesSharedIds', postId)) {
         // Continua contando o compartilhamento no post (métrica pública),
         // só não dá XP de novo pro mesmo usuário.
@@ -861,8 +897,31 @@ class XpService {
     }
   }
 
-  Future<void> recordComment() async {
+  /// XP por comentário enviado. Com backend configurado o XP é
+  /// creditado pelo Worker (POST /v1/xp/comment), que confere a
+  /// autoria e dedupa por comentário/resposta — o app só recarrega
+  /// os dados e roda missões/conquistas. Resposta nula ou falha NÃO
+  /// credita no cliente (evita duplicar se o servidor já tiver
+  /// commitado). Sem backend, o fluxo client-side de sempre.
+  Future<void> recordComment({
+    required String postId,
+    required String commentId,
+    String? replyId,
+  }) async {
     try {
+      if (BackendClient.isConfigured) {
+        final res = await BackendClient.instance.post('/v1/xp/comment', {
+          'postId': postId,
+          'commentId': commentId,
+          if (replyId != null) 'replyId': replyId,
+        });
+        if (res == null || !res.ok) return;
+        final updated = await loadUserXpData();
+        await _checkMissionRewards(updated);
+        await _checkAchievements(updated);
+        return;
+      }
+
       final updated = await _incrementXpAndSave(
         xpGained: 20,
         extraFields: {

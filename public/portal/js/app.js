@@ -4,6 +4,8 @@ import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd, fetchVideos 
 import { esc, imgUrl, postUrl, postPath, categoryPath, fmtFull, picture, adHtml, heroSlide, card, row, rankItem,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
 import { PAGES } from './pages.js';
+import { awardRead, awardShare } from './xp.js';
+import { hasSessionHint } from './firebase.js';
 
 const $app = document.getElementById('app');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -277,9 +279,23 @@ async function viewPost(id, postId) {
       <div class="share share--end"><strong>Gostou? Compartilhe</strong>${shareBar(p)}</div>
       <section class="block" id="related"></section></article>${sidebar(mostRead, ad)}</div></div>`;
 
+  // XP de leitura (espelha o app): rolar mais de 300px OU 8s na matéria, o que vier
+  // primeiro, uma única vez por visualização. Só para quem tem sessão; fire-and-forget,
+  // sem atrasar a leitura. O servidor dedupa e devolve null em falha — nada quebra.
+  let readAwarded = false;
+  const awardReadOnce = () => { if (readAwarded || !hasSessionHint()) return; readAwarded = true; awardRead(p.id); };
+  const readTimer = setTimeout(awardReadOnce, 8000);
+  cleanup.push(() => clearTimeout(readTimer));
+
   const prog = document.getElementById('progress');
-  const onScroll = () => { const h = document.documentElement; prog.style.transform = `scaleX(${Math.min(1, h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight))})`; };
+  const onScroll = () => { const h = document.documentElement; prog.style.transform = `scaleX(${Math.min(1, h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight))})`; if (h.scrollTop > 300) awardReadOnce(); };
   addEventListener('scroll', onScroll, { passive: true }); cleanup.push(() => removeEventListener('scroll', onScroll));
+
+  // XP de compartilhamento: qualquer link/botão de compartilhamento da matéria
+  // (os dois shareBar). Fire-and-forget, sem preventDefault: a navegação segue normal.
+  const onShare = (e) => { if (e.target.closest('.share a, .share button') && hasSessionHint()) awardShare(p.id); };
+  $app.addEventListener('click', onShare);
+  cleanup.push(() => $app.removeEventListener('click', onShare));
 
   // Relacionadas: mesma categoria + últimas do portal (carregadas depois, sem travar a leitura).
   Promise.allSettled([cat ? fetchFeed({ category: cat, limit: 6 }) : Promise.resolve([]), fetchFeed({ limit: 8 })]).then(([a, b]) => {

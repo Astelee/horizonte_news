@@ -875,6 +875,7 @@ class CommentsSectionState extends State<CommentsSection>
       final db = FirebaseFirestore.instance;
       final batch = db.batch();
       String? newReplyId;
+      String? newCommentId;
 
       if (replyingToCommentId != null) {
         final replyRef = _repliesRef(replyingToCommentId).doc();
@@ -888,7 +889,11 @@ class CommentsSectionState extends State<CommentsSection>
           'lastReplyId': replyRef.id,
         });
       } else {
-        batch.set(_commentsRef.doc(), {
+        // O id do comentário raiz é gerado ANTES do batch para o XP
+        // de comentário saber qual comentário foi criado.
+        final commentRef = _commentsRef.doc();
+        newCommentId = commentRef.id;
+        batch.set(commentRef, {
           ...payload,
           'repliesCount': 0,
         });
@@ -935,9 +940,19 @@ class CommentsSectionState extends State<CommentsSection>
       }
 
       if (!_xpAwarded && mounted) {
-        await xpProvider.addXpForComment();
-        _xpAwarded = true;
-        if (mounted) _showXpSnack();
+        // Resposta: commentId é o comentário-pai e replyId é a
+        // resposta criada. Comentário raiz: commentId é o id gerado
+        // antes do batch e replyId fica null.
+        final commentId = replyingToCommentId ?? newCommentId;
+        if (commentId != null && commentId.isNotEmpty) {
+          await xpProvider.addXpForComment(
+            postId: widget.postId,
+            commentId: commentId,
+            replyId: newReplyId,
+          );
+          _xpAwarded = true;
+          if (mounted) _showXpSnack();
+        }
       }
     } on FirebaseException catch (e) {
       if (e.code == 'permission-denied') {
