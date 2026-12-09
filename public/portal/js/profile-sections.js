@@ -1,0 +1,170 @@
+// Seções de Missões Diárias e Emblemas do perfil do portal (/perfil).
+// Espelha o perfil do app (lib/screens/profile_screen.dart: _buildDailyMissions
+// e _buildAchievementsSection + XpService.getAllAchievements).
+// Módulo ES puro (sem DOM global na importação): só gera HTML a partir do
+// documento cru de users_xp (o mesmo que watchXpProfile entrega).
+//
+// O resgate da recompensa NÃO está aqui: o portal só mostra o progresso.
+// O app resgata client-side e o portal precisaria de um endpoint no Worker
+// para resgatar com segurança — fora desta etapa.
+
+export function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+const num = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+// ---------------------------------------------------------------------------
+// Ícones (SVG inline simples, traço 24x24; o portal não usa FontAwesome).
+// ---------------------------------------------------------------------------
+const ICONS = {
+  listCheck: '<path d="M9.5 6h11M9.5 12h11M9.5 18h11"/><path d="M3.5 6l1.2 1.2L7 4.9M3.5 12l1.2 1.2L7 10.9M3.5 18l1.2 1.2L7 16.9"/>',
+  medal: '<circle cx="12" cy="14.5" r="5"/><path d="M8.8 10.2L6 3h5l1 4.5M15.2 10.2L18 3h-5l-1 4.5"/>',
+  newspaper: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h7M7 13h10M7 17h6"/><path d="M17.5 9h.01"/>',
+  comment: '<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.6 0-3.1-.4-4.4-1.1L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.7l6.8-4.2M8.6 13.3l6.8 4.2"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  rocket: '<path d="M12 2c2.6 1.9 4.2 4.8 4.2 8.2L13.5 13 12 11.6 10.5 13 7.8 10.2C7.8 6.8 9.4 3.9 12 2z"/><circle cx="12" cy="7" r="1.6"/><path d="M9 14.5L7 20l3-1.2M15 14.5L17 20l-3-1.2"/>',
+  hourglass: '<path d="M6 2.5h12M6 21.5h12"/><path d="M8 2.5v3.8l4 4.2 4-4.2V2.5M8 21.5v-3.8l4-4.2 4 4.2v3.8"/>',
+  graduationCap: '<path d="M2 9.2L12 4l10 5.2L12 14.4 2 9.2z"/><path d="M6.5 11.8v4.4c0 1.6 2.5 2.8 5.5 2.8s5.5-1.2 5.5-2.8v-4.4"/><path d="M22 9.2v5.3"/>',
+  comments: '<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.6 0-3.1-.4-4.4-1.1L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01"/>',
+  star: '<path d="M12 2.8l2.8 5.7 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 2.9 1.1-6.3L2.9 9.4l6.3-.9L12 2.8z"/>',
+  crown: '<path d="M3 8.2l4.2 3.8L12 6l4.8 6 4.2-3.8L19.4 18H4.6L3 8.2z"/><path d="M5.5 21h13"/>',
+  gem: '<path d="M7 3h10l4 6-9 12L3 9l4-6z"/><path d="M3 9h18M9.3 3L12 9l2.7-6M12 9v12"/>',
+  check: '<path d="M4 12.5l5 5L20 6.5"/>',
+};
+
+export function iconSvg(name) {
+  const inner = ICONS[name] || ICONS.medal;
+  return `<svg class="pf-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+}
+
+// ---------------------------------------------------------------------------
+// Missões diárias (app: XpService.mission*Target + UserXpData.daily*).
+// Contadores no doc users_xp: mapa dailyMissions
+// {articlesRead, commentsPosted, articlesShared, minutesOnline,
+//  rewardsCollected}.
+// ---------------------------------------------------------------------------
+export const MISSIONS = [
+  { id: 'articles', key: 'articlesRead', label: 'Ver 2 notícias', xp: 25, target: 2, color: '#FF6B00', icon: 'newspaper' },
+  { id: 'comments', key: 'commentsPosted', label: 'Fazer 1 comentário', xp: 40, target: 1, color: '#BA68C8', icon: 'comment' },
+  { id: 'shares', key: 'articlesShared', label: 'Compartilhar 1 notícia', xp: 15, target: 1, color: '#26C6DA', icon: 'share' },
+  { id: 'minutes', key: 'minutesOnline', label: 'Ficar 1 min lendo', xp: 20, target: 1, color: '#66BB6A', icon: 'clock' },
+];
+
+// Progresso de cada missão, com clamp à meta (como no app: .clamp(0, target)).
+// Sem doc/campo → 0, nunca quebra.
+export function missionProgress(xp) {
+  const dm = xp && typeof xp === 'object' && xp.dailyMissions && typeof xp.dailyMissions === 'object'
+    ? xp.dailyMissions
+    : {};
+  return MISSIONS.map((m) => {
+    const progress = clamp(Math.trunc(num(dm[m.key])), 0, m.target);
+    return { ...m, progress, completed: progress >= m.target };
+  });
+}
+
+// Ms até a meia-noite local (o app usa DateTime(now.year, now.month, now.day + 1)).
+export function msUntilMidnight(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0);
+  return Math.max(0, midnight - d);
+}
+
+function resetLabel(now) {
+  const ms = msUntilMidnight(now);
+  const hh = String(Math.floor(ms / 3600000)).padStart(2, '0');
+  const mm = String(Math.floor(ms / 60000) % 60).padStart(2, '0');
+  return `REINICIA EM ${hh}:${mm}h`;
+}
+
+export function missionsHtml(xp, now) {
+  const missions = missionProgress(xp);
+  const tiles = missions.map((m) => {
+    const pct = Math.round((m.progress / m.target) * 100);
+    return `<div class="pf-mission${m.completed ? ' pf-mission--done' : ''}" data-mission="${escapeHtml(m.id)}" style="--pf-c:${m.color}">
+      <span class="pf-mission__icon">${m.completed ? iconSvg('check') : iconSvg(m.icon)}</span>
+      <span class="pf-mission__body">
+        <span class="pf-mission__label">${escapeHtml(m.label)}</span>
+        <span class="pf-mission__bar"><span class="pf-mission__fill" style="width:${pct}%"></span></span>
+        <span class="pf-mission__count">${m.progress}/${m.target}</span>
+      </span>
+      <span class="pf-mission__xp">+${m.xp} XP</span>
+    </div>`;
+  }).join('');
+  return `<section class="pf-panel pf-missions" aria-label="Missões diárias">
+    <header class="pf-panel__head">
+      <span class="pf-panel__title">${iconSvg('listCheck')}MISSÕES DIÁRIAS</span>
+      <span class="pf-pill pf-pill--green">${escapeHtml(resetLabel(now))}</span>
+    </header>
+    <div class="pf-missions__list">${tiles}</div>
+    <p class="pf-panel__note">Ganhe XP completando as missões — o resgate da recompensa é feito no app.</p>
+  </section>`;
+}
+
+// ---------------------------------------------------------------------------
+// Emblemas / conquistas (app: XpService.getAllAchievements).
+// EXATAMENTE estes 10 — o app desbloqueia ~20 ids mas só exibe estes.
+// Desbloqueado = o id está em users_xp.achievements (array); articles_100
+// também vale quando o array contém o id legado 100_articles.
+// ---------------------------------------------------------------------------
+export const ACHIEVEMENTS = [
+  { id: 'first_login', title: 'Primeiro Acesso', description: 'Entrou no Horizonte News pela primeira vez', icon: 'rocket', color: '#29B6F6' },
+  { id: '1h_online', title: '1 Hora Online', description: 'Ficou 1 hora ativo no aplicativo', icon: 'clock', color: '#66BB6A' },
+  { id: '10h_online', title: '10 Horas Online', description: 'Ficou 10 horas ativo no aplicativo', icon: 'hourglass', color: '#FFCA28' },
+  { id: 'articles_100', title: 'Leitor Dedicado', description: 'Leu 100 notícias no aplicativo', icon: 'graduationCap', color: '#FF7043' },
+  { id: 'first_share', title: 'Compartilhador', description: 'Compartilhou uma notícia pela primeira vez', icon: 'share', color: '#26C6DA' },
+  { id: 'first_comment', title: 'Comentarista', description: 'Realizou seu primeiro comentário', icon: 'comments', color: '#BA68C8' },
+  { id: 'level_5', title: 'Veterano', description: 'Alcançou o nível 5', icon: 'star', color: '#FFEE58' },
+  { id: 'level_10', title: 'Lenda', description: 'Alcançou o nível 10', icon: 'crown', color: '#FFD700' },
+  { id: 'level_20', title: 'Mítico', description: 'Alcançou o nível 20', icon: 'gem', color: '#7C4DFF' },
+  { id: 'level_30', title: 'Horizonte Supremo', description: 'Alcançou o nível máximo: 30', icon: 'crown', color: '#FFF176' },
+];
+
+// Tom mais escuro da cor, para o gradiente do disco desbloqueado.
+function shade(hex, f) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const r = Math.round(((n >> 16) & 255) * f);
+  const g = Math.round(((n >> 8) & 255) * f);
+  const b = Math.round((n & 255) * f);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+export function emblemsHtml(xp) {
+  const unlockedIds = new Set(
+    xp && typeof xp === 'object' && Array.isArray(xp.achievements)
+      ? xp.achievements.filter((a) => typeof a === 'string')
+      : [],
+  );
+  const items = ACHIEVEMENTS.map((a) => ({
+    ...a,
+    unlocked: unlockedIds.has(a.id) || (a.id === 'articles_100' && unlockedIds.has('100_articles')),
+  }));
+  const unlocked = items.filter((a) => a.unlocked);
+  const locked = items.filter((a) => !a.unlocked);
+
+  const medal = (a) => {
+    const disc = a.unlocked
+      ? `background:linear-gradient(135deg, ${a.color}, ${shade(a.color, 0.55)})`
+      : 'background:#1A1A1A';
+    return `<div class="pf-medal${a.unlocked ? '' : ' pf-medal--locked'}" data-emblem-id="${escapeHtml(a.id)}">
+      <span class="pf-medal__disc" style="${disc};--pf-c:${a.color}">${iconSvg(a.icon)}</span>
+      <span class="pf-medal__title">${escapeHtml(a.title)}</span>
+      <span class="pf-medal__desc">${escapeHtml(a.description)}</span>
+    </div>`;
+  };
+  const sectionLabel = (text, color) => `<p class="pf-sec-label" style="color:${color}"><span class="pf-sec-label__dot" style="background:${color}"></span>${escapeHtml(text)}</p>`;
+
+  return `<section class="pf-panel pf-emblems" aria-label="Emblemas">
+    <header class="pf-panel__head">
+      <span class="pf-panel__title">${iconSvg('medal')}EMBLEMAS</span>
+      <span class="pf-pill pf-pill--orange">${unlocked.length} / ${ACHIEVEMENTS.length}</span>
+    </header>
+    ${unlocked.length ? `${sectionLabel('OBTIDOS', '#43B581')}<div class="pf-medal-grid">${unlocked.map(medal).join('')}</div>` : ''}
+    ${locked.length ? `${sectionLabel('BLOQUEADOS', '#333333')}<div class="pf-medal-grid">${locked.map(medal).join('')}</div>` : ''}
+  </section>`;
+}
