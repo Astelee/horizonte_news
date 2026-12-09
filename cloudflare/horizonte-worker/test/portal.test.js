@@ -157,3 +157,124 @@ test('createApp: GET do portal responde; rotas existentes continuam iguais', asy
   const semPortal = createApp({ env: {}, verifyIdToken: async () => ({}), notify: {}, billing: {} });
   assert.equal((await semPortal(new Request('https://x.test/sitemap.xml'))).status, 405);
 });
+
+// ── Feed JSON do portal ─────────────────────────────────────────────────────
+function makeFeed(docs, { cache = null } = {}) {
+  const fs = fakeFirestore(docs);
+  const queries = [];
+  fs.queryRecent = async (col, opts) => {
+    queries.push([col, opts]);
+    let rows = [...fs.docs.keys()].filter((p) => p.startsWith(`${col}/`)).map((p) => ({ id: p.split('/')[1], ...fs.docs.get(p) }));
+    for (const [f, v] of opts.where || []) rows = rows.filter((d) => d[f] === v);
+    if (opts.before) rows = rows.filter((d) => d.publicadoEm < opts.before);
+    const key = opts.orderBy; rows.sort((a, b) => (b[key] > a[key] ? 1 : -1));
+    return rows.slice(0, opts.limit);
+  };
+  const store = new Map();
+  const getCache = cache ? () => ({ match: async (r) => store.get(r.url)?.clone(), put: async (r, res) => { store.set(r.url, res); } }) : () => null;
+  const handler = createPortalHandler({ fs, env: {}, getCache, fetchOrigin: async () => new Response(TEMPLATE, { headers: { 'content-type': 'text/html' } }) });
+  const get = (qs) => handler(new Request(`https://horizontenews.app.br/portal-feed.json${qs}`), '/portal-feed.json');
+  return { fs, queries, get };
+}
+const D = (h) => new Date(`2026-12-05T${String(h).padStart(2, '0')}:00:00Z`);
+const FEED_DOCS = {
+  'noticias/a': { ...POST, titulo: 'A', publicadoEm: D(20), conteudo: 'TEXTO LONGO NAO DEVE VAZAR' },
+  'noticias/b': { ...POST, titulo: 'B', publicadoEm: D(19), categoria: 'Ceará', videoUrl: 'https://res.cloudinary.com/d/video/upload/v1/b.mp4' },
+  'noticias/c': { ...POST, titulo: 'C', publicadoEm: D(18), status: 'rascunho' },
+  'noticias/d': { ...POST, titulo: 'D', publicadoEm: D(17) },
+  'post_views/d': { totalViews: 50 }, 'post_views/a': { totalViews: 90 }, 'post_views/c': { totalViews: 80 }, 'post_views/zz': { totalViews: 70 },
+  'app_config/global': { adsBarMode: 'partner', adsPartnerName: 'Loja X', adsPartnerImageUrl: 'https://img.x/ad.png', adsPartnerLinkUrl: 'https://loja.x' },
+};
+
+test('feed: só publicadas, só campos de lista (sem texto da matéria), com cache e CORS-safe', async () => {
+  const { get } = makeFeed(FEED_DOCS);
+  const res = await get('');
+  const json = await res.json();
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /application\/json/);
+  assert.match(res.headers.get('cache-control'), /s-maxage=120/);
+  assert.deepEqual(json.posts.map((p) => p.id), ['a', 'b', 'd']); // rascunho 'c' fora, mais novo primeiro
+  assert.equal(JSON.stringify(json).includes('NAO DEVE VAZAR'), false);
+  assert.equal(json.posts[0].publicadoEm, '2026-12-05T20:00:00.000Z');
+});
+
+test('feed: categoria, limite e cursor `before` validados; categoria inventada = 400', async () => {
+  const { get, queries } = makeFeed(FEED_DOCS);
+  assert.deepEqual((await (await get('?categoria=Ceará')).json()).posts.map((p) => p.id), ['b']);
+  assert.equal((await get('?categoria=Inventada')).status, 400);
+  const r = await (await get('?limit=1&before=2026-12-05T19:30:00Z')).json();
+  assert.deepEqual(r.posts.map((p) => p.id), ['b']);
+  await get('?limit=9999'); assert.equal(queries.at(-1)[1].limit, 60); // teto
+  await get('?before=lixo'); assert.equal(queries.at(-1)[1].before, null); // cursor inválido é ignorado
+});
+
+test('feed: vídeos, mais lidas e banner', async () => {
+  const { get } = makeFeed(FEED_DOCS);
+  const v = await (await get('?tipo=videos')).json();
+  assert.deepEqual(v.posts.map((p) => p.id), ['b']);
+  assert.match((await get('?tipo=videos')).headers.get('cache-control'), /s-maxage=900/);
+  const m = await (await get('?tipo=mais')).json();
+  assert.deepEqual(m.posts.map((p) => p.id), ['a', 'd']); // 'c' é rascunho, 'zz' não existe
+  const ad = await (await get('?tipo=ad')).json();
+  assert.deepEqual(ad.ad, { name: 'Loja X', image: 'https://img.x/ad.png', link: 'https://loja.x' });
+  const off = makeFeed({ ...FEED_DOCS, 'app_config/global': { adsBarMode: 'admob' } });
+  assert.deepEqual(await (await off.get('?tipo=ad')).json(), { ad: null });
+  const bad = makeFeed({ ...FEED_DOCS, 'app_config/global': { adsBarMode: 'partner', adsPartnerImageUrl: 'http://inseguro/x.png', adsPartnerLinkUrl: 'https://l.x' } });
+  assert.deepEqual(await (await bad.get('?tipo=ad')).json(), { ad: null }); // imagem só https
+});
+
+test('feed: segunda chamada vem do cache (0 leituras) e parâmetros inventados não furam o cache', async () => {
+  const { get, queries } = makeFeed(FEED_DOCS, { cache: true });
+  await get('?limit=5'); await get('?limit=5&lixo=1&x=2'); await get('?tipo=feed&limit=5');
+  assert.equal(queries.length, 1);
+});
+
+test('feed: Firestore fora do ar = 503 sem cache', async () => {
+  const { get, fs } = makeFeed(FEED_DOCS);
+  fs.queryRecent = async () => { throw new Error('x'); };
+  const res = await get('');
+  assert.equal(res.status, 503); assert.equal(res.headers.get('cache-control'), 'no-store');
+});
+
+test('feed: destaque manual (campo `destaque`), mais novo primeiro, no máximo 5, só publicadas', async () => {
+  const docs = { ...FEED_DOCS,
+    'noticias/e': { ...POST, titulo: 'E', publicadoEm: D(10), destaque: true },
+    'noticias/f': { ...POST, titulo: 'F', publicadoEm: D(15), destaque: true },
+    'noticias/g': { ...POST, titulo: 'G', publicadoEm: D(21), destaque: true, status: 'rascunho' },
+    'noticias/h': { ...POST, titulo: 'H', publicadoEm: D(5), destaque: false } };
+  const { get, queries } = makeFeed(docs);
+  const json = await (await get('?tipo=destaque')).json();
+  assert.deepEqual(json.posts.map((p) => p.id), ['f', 'e']); // rascunho 'g' e não-destaque 'h' ficam fora
+  const q = queries.at(-1)[1];
+  assert.deepEqual(q.where, [['status', 'publicado'], ['destaque', true]]);
+  assert.equal(q.orderBy, undefined); // só igualdades: sem índice composto novo
+  assert.match((await get('?tipo=destaque')).headers.get('cache-control'), /s-maxage=120/);
+});
+
+test('feed: matéria patrocinada carrega o selo e o nome do patrocinador', async () => {
+  const { get } = makeFeed({ 'noticias/p': { ...POST, patrocinado: true, patrocinador: 'Loja X' }, 'noticias/q': { ...POST, publicadoEm: D(1), patrocinado: false, patrocinador: 'Esquecido' } });
+  const [p, q] = (await (await get('')).json()).posts;
+  assert.equal(p.patrocinado, true); assert.equal(p.patrocinador, 'Loja X');
+  assert.equal(q.patrocinado, false); assert.equal(q.patrocinador, ''); // sem patrocínio, o nome não vaza
+});
+
+test('feed: anúncios por espaço — ausente, ativo, desligado e inválido', async () => {
+  const cfg = {
+    top: { enabled: true, name: 'Topo SA', imageUrl: 'https://img.x/t.png', linkUrl: 'https://t.x' },
+    feed: { enabled: false, name: 'Desligado', imageUrl: 'https://img.x/f.png', linkUrl: 'https://f.x' },
+    side: { enabled: true, name: 'Sem link', imageUrl: 'https://img.x/s.png', linkUrl: '' },
+    article: { enabled: true, name: 'Img insegura', imageUrl: 'http://img.x/a.png', linkUrl: 'https://a.x' },
+    footer: { enabled: true, name: 'Link ruim', imageUrl: 'https://img.x/r.png', linkUrl: 'javascript:alert(1)' },
+  };
+  const { slots } = await (await makeFeed({ 'app_config/portal_ads': cfg }).get('?tipo=anuncios')).json();
+  assert.deepEqual(slots.top, { name: 'Topo SA', image: 'https://img.x/t.png', link: 'https://t.x' });
+  assert.equal(slots.feed, null);                       // desligado
+  assert.deepEqual(slots.side, { name: 'Sem link', image: 'https://img.x/s.png', link: '' }); // link é opcional
+  assert.equal(slots.article, null);                    // imagem http: recusada
+  assert.equal(slots.footer, null);                     // link javascript: recusado
+  const none = await (await makeFeed({}).get('?tipo=anuncios')).json();
+  assert.deepEqual(none, { slots: {} });                // sem documento: nenhum espaço configurado
+  const partial = await (await makeFeed({ 'app_config/portal_ads': { top: cfg.top } }).get('?tipo=anuncios')).json();
+  assert.deepEqual(Object.keys(partial.slots), ['top']); // espaços não salvos ficam ausentes
+  assert.match((await makeFeed({}).get('?tipo=anuncios')).headers.get('cache-control'), /s-maxage=300/);
+});
