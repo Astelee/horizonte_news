@@ -70,6 +70,22 @@ export async function setEquippedPet(uid, petId) {
   else await fsM.setDoc(ref, { equippedPetId: petId }, { merge: true });
 }
 
+/** Salva a personalização do nome (cor + efeitos + intensidade) em
+ *  users_xp.nameStyle. Espelha o NameStyleService.save do app: set+merge
+ *  com o mapa de styleToMap (name-style.js); a trava de assinatura é
+ *  client-side (o seletor só abre para assinante ativo). */
+export async function setNameStyle(uid, style) {
+  const { db, fsM } = await sdk();
+  await fsM.setDoc(fsM.doc(db, 'users_xp', uid), { nameStyle: style }, { merge: true });
+}
+
+/** Remove a personalização do nome (volta ao visual padrão). Espelha o
+ *  reset do app, com set+merge e deleteField. */
+export async function clearNameStyle(uid) {
+  const { db, fsM } = await sdk();
+  await fsM.setDoc(fsM.doc(db, 'users_xp', uid), { nameStyle: fsM.deleteField() }, { merge: true });
+}
+
 /** Cria (ou completa) o perfil. Reserva do ID + users_xp no MESMO batch: se o ID foi tomado, nada fica pela metade. */
 export async function createProfile(user, { username, displayName, birthDate }) {
   const { db, fsM } = await sdk();
