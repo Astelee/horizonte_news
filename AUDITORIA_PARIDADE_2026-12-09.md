@@ -270,3 +270,48 @@ emblemas → ações de conta). Nada do que já existia foi removido.
   (`var(--grad-brand)`); barra de rolagem do drawer no tema escuro
   (fina, laranja) + borda direita laranja garantida; zoom do hover dos
   cards de 1.05 para 1.1.
+
+## Etapa 3 — pets + ranking (2026-12-09, PR a abrir)
+
+Fecha o §4 (pets + ranking): pódio Top 3, barra "minha posição",
+partículas, PetInline/selo de assinante nas linhas, nome estilizado no
+ranking e animação do pet em destaque. Nada do que já existia foi removido.
+
+- **Pódio** (`public/portal/js/ranking.js` + `auth-ui.js`): Top 3 na ordem
+  visual do app (2º, 1º, 3º), com coroa no 1º (dourada, com brilho), medalhas
+  `#FFD700`/`#B0BEC5`/`#CD7F32`, avatares 76/58/52, colunas 142/110/92,
+  entrada elástica escalonada (150 + posição × 120 ms), nome estilizado,
+  selo de assinante, XP e PetTag (nome do pet em maiúsculas — o
+  `FrameRarityTag` atual do app já é o nome do pet, não a raridade).
+- **Lista (4º em diante)**: mesma linha do app — avatar com aura, nome
+  estilizado (cor/efeitos, via `parseNameStyle` + `paintNameCanvases`),
+  selo de assinante, tag "VOCÊ", PetInline (miniatura do pet + nome na cor
+  do pet) e `@usuário · Nível X · Título` (o app não mostra o @, mas o
+  portal o mantém como identidade). Entrada escalonada (40 ms por linha,
+  teto de 500 ms). Cabeçalho "CLASSIFICAÇÃO GERAL" + "Top N" e botão
+  "Atualizar ranking" (recarrega sem sair da tela; no Top 10 público usa
+  `fetchPublicRanking({ force: true })`, que ignora o cache local de 120 s).
+- **Barra "SUA POSIÇÃO"**: fixa (sticky) no rodapé da página, só quando o
+  usuário logado está no Top 100 a partir do 4º lugar (igual ao app,
+  `myIndex >= 3`); no pódio ou fora da lista, não aparece. A lista ganha
+  84 px de respiro embaixo quando a barra existe.
+- **Partículas**: canvas fixo atrás do conteúdo com 35 brasas subindo
+  (laranja → vermelho) + orbe laranja no topo, espelhando o
+  `_RankingParticlePainter` (mesma semente 77, ciclo de 10 s); sem movimento
+  reduzido, quadro estático; para ao sair da rota.
+- **Pets**: herói e detalhe agora animam (ciclo de 5 s, quadro inicial
+  0.12, como o `PetDisplay` do app — `pets-art.js` já aceitava
+  `opts.time`); os 30 cartões da grade ficam estáticos (custo de bateria).
+  Detalhe com brilho da cor do pet atrás da arte (herói também). O modal já
+  tinha a alça, o canvas de 180 px e o botão EQUIPAR PET do
+  `_PetDetailSheet`; nada mais faltava ali.
+- **Worker**: `/portal-ranking.json` passa a projetar também
+  `equippedPetId` (campo público de exibição — o app mostra o PetInline
+  para todo mundo no ranking). Nome estilizado e selo de assinante NÃO vão
+  para o Top 10 público (decisão da PR #10: nunca dados de Premium no
+  ranking público; o `nameStyle` só é aplicado com assinatura vigente, e o
+  portal não receberia o tier para decidir) — eles aparecem no Top 100
+  logado, que lê os docs completos do Firestore. Até o deploy do Worker,
+  o Top 10 público segue sem o pet (o portal usa o fallback do nível).
+- **Sem áudio**: o app toca `ranking.mp3` em loop; o portal não tem o
+  arquivo nem o toca (não é um recurso de dados — registrado, não é falha).

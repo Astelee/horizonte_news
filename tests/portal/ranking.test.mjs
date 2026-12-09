@@ -37,10 +37,24 @@ test('fetchPublicRanking: HTML (rota ausente), erro HTTP, corpo sem ranking e re
   } finally { globalThis.fetch = realFetch; }
 });
 
+test('fetchPublicRanking: force=true busca de novo e grava no cache (botão Atualizar)', async () => {
+  const realFetch = globalThis.fetch;
+  const api = fs.readFileSync(new URL('../../public/portal/js/api.js', import.meta.url), 'utf8');
+  assert.match(api, /fetchPublicRanking\(\{ force = false \} = \{\}\)/);
+  assert.match(api, /if \(force\) \{/);
+  assert.match(api, /cacheSet\('ranking-public', ranking\)/);
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return jsonRes(RANKING); };
+  try {
+    assert.deepEqual(await fetchPublicRanking({ force: true }), RANKING.ranking);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = realFetch; }
+});
+
 test('auth-ui: /ranking usa o Top 10 público sem login; logado continua no Top 100', () => {
   const ui = fs.readFileSync(new URL('../../public/portal/js/auth-ui.js', import.meta.url), 'utf8');
   assert.match(ui, /import \{ fetchPublicRanking \} from '\.\/api\.js';/);
-  assert.match(ui, /fetchPublicRanking\(\)/);
+  assert.match(ui, /fetchPublicRanking\(\{ force: refresh \}\)/); // com cache, salvo no "Atualizar"
   assert.equal(ui.includes('<h2>Entre para ver o ranking</h2>'), false); // sem bloqueio de login
   assert.match(ui, /Top 10 — o mesmo ranking do aplicativo/);
   assert.match(ui, /Top 100 — o mesmo ranking do aplicativo/);

@@ -9,6 +9,7 @@ import { petCardHtml, paintPetCanvases } from './pets.js';
 import { missionsHtml, emblemsHtml, nextLevelPreviewHtml, premiumSectionHtml, accountActionsHtml, canShowAge } from './profile-sections.js';
 import { deleteOwnAccount } from './account-delete.js';
 import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases, openNameStyleSelector } from './name-style.js';
+import { MEDAL_COLORS, PODIUM_HEIGHTS, PODIUM_AVATAR_SIZES, podiumModel, myPositionModel, petInlineHtml, petTagHtml, subscriberBadgeHtml, activePremiumTier, startRankingParticles } from './ranking.js';
 import { esc, imgUrl } from './render.js';
 import { doCheckin } from './xp.js';
 import { fetchPublicRanking } from './api.js';
@@ -592,46 +593,136 @@ async function viewProfile(host, user, initial) {
 }
 
 // ── Ranking ─────────────────────────────────────────────────────────────────
-// Linhas do ranking (mesma marcação para o Top 10 público e o Top 100 logado).
+// Espelha lib/screens/ranking_screen.dart: pódio Top 3 (coroa no 1º, medalhas
+// ouro/prata/bronze), lista a partir do 4º com PetInline + nome estilizado +
+// selo de assinante, barra fixa "SUA POSIÇÃO" e partículas de fundo.
 // meUid = null no Top 10 público (sem destaque de "você").
-function rankingRows(list, meUid) {
+// Linhas do ranking (mesma marcação para o Top 10 público e o Top 100 logado).
+// startRank = posição da primeira linha da lista (4, quando há pódio acima).
+function rankingRows(list, meUid, startRank = 1) {
   return list.map((u, i) => {
     const level = clampLevel(u.level ?? levelFromXp(num(u.totalXp)));
     const name = displayNameOf(u, null);
-    return `<li class="rankrow${u.uid === meUid ? ' is-me' : ''}${i < 3 ? ` is-top${i + 1}` : ''}">
-      <span class="rankrow__pos">${i + 1}</span>${avatarHtml({ level, size: 40, photoUrl: u.photoUrl, name })}
-      <span class="rankrow__who"><strong>${esc(name)}</strong><small>${u.username ? `@${esc(u.username)} · ` : ''}Nível ${level} · ${esc(levelTitle(level))}</small></span>
+    const isMe = !!meUid && u.uid === meUid;
+    const badge = activePremiumTier(u) !== 'none' ? subscriberBadgeHtml(13) : '';
+    return `<li class="rankrow${isMe ? ' is-me' : ''}" style="animation-delay:${Math.min(i * 40, 500)}ms">
+      <span class="rankrow__pos">${startRank + i}</span>${avatarHtml({ level, size: 40, photoUrl: u.photoUrl, name })}
+      <span class="rankrow__who">
+        <span class="rankrow__name">${styledNameHtml(name, parseNameStyle(u.nameStyle, u))}${badge}${isMe ? '<span class="rankrow__you">VOCÊ</span>' : ''}</span>
+        <span class="rankrow__sub">${petInlineHtml({ level, petId: u.equippedPetId })}<small>${u.username ? `@${esc(u.username)} · ` : ''}Nível ${level} · ${esc(levelTitle(level))}</small></span>
+      </span>
       <span class="rankrow__xp">${nf(num(u.totalXp))}<small>XP</small></span></li>`;
   }).join('');
 }
 
-async function viewRanking(host, user, myXp) {
+const CROWN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 8.5 6.5 11 9 5.5 12 10l3-4.5L17.5 11 21 8.5 19 17H5L3 8.5Z"/></svg>';
+const TROPHY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path fill="currentColor" d="M8 5H4.5a3.5 3.5 0 0 0 3.6 4.4M16 5h3.5a3.5 3.5 0 0 1-3.6 4.4M12 13v3M8.5 20h7M10 16h4"/></svg>';
+const REFRESH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>';
+
+// Cabeçalho do ranking: troféu com brilho pulsante + título em gradiente +
+// botão de atualizar (o app recarrega com pull-to-refresh ou com o botão).
+const rankHeadHtml = `<div class="rank-head"><h1 class="rank-head__title"><span class="rank-head__trophy" aria-hidden="true">${TROPHY_SVG}</span><span class="hn-grad-text">RANKING</span></h1><button type="button" class="rank-head__refresh" data-rank-refresh aria-label="Atualizar ranking" title="Atualizar ranking">${REFRESH_SVG}</button></div>`;
+
+// Um lugar do pódio (ordem visual: 2º, 1º, 3º). A entrada é escalonada
+// (150 + posição × 120 ms), como o _PodiumSpot do app.
+function podiumSpot(user, rank, meUid) {
+  if (!user) return '<div class="podium__spot podium__spot--empty" aria-hidden="true"></div>';
+  const level = clampLevel(user.level ?? levelFromXp(num(user.totalXp)));
+  const name = displayNameOf(user, null);
+  const isMe = !!meUid && user.uid === meUid;
+  const medal = MEDAL_COLORS[rank - 1];
+  const size = PODIUM_AVATAR_SIZES[rank - 1];
+  const height = PODIUM_HEIGHTS[rank - 1];
+  const badge = activePremiumTier(user) !== 'none' ? subscriberBadgeHtml(12) : '';
+  return `<div class="podium__spot${isMe ? ' is-me' : ''}${rank === 1 ? ' is-champion' : ''}" style="--medal:${medal};animation-delay:${150 + rank * 120}ms">
+    ${rank === 1 ? `<span class="podium__crown" aria-hidden="true">${CROWN_SVG}</span>` : ''}
+    <span class="podium__avatar">${avatarHtml({ level, size, photoUrl: user.photoUrl, name })}<span class="podium__rankpill">#${rank}</span></span>
+    <span class="podium__name">${styledNameHtml(name, parseNameStyle(user.nameStyle, user))}${badge}</span>
+    <span class="podium__xp">${nf(num(user.totalXp))} XP</span>
+    ${petTagHtml({ level, petId: user.equippedPetId })}
+    <span class="podium__base" style="height:${height}px" aria-hidden="true">${rank}º</span>
+  </div>`;
+}
+
+function podiumHtml(model, meUid) {
+  const { first, second, third } = model;
+  if (!first) return '';
+  return `<div class="podium">${podiumSpot(second, 2, meUid)}${podiumSpot(first, 1, meUid)}${podiumSpot(third, 3, meUid)}</div>`;
+}
+
+// "CLASSIFICAÇÃO GERAL" + "Top N", como o _buildListHeader do app.
+const listHeadHtml = (total) => `<div class="rank-listhead"><span class="rank-listhead__bar" aria-hidden="true"></span><h2>CLASSIFICAÇÃO GERAL</h2><span class="rank-listhead__total">Top ${total}</span></div>`;
+
+// Barra fixa "SUA POSIÇÃO" do app (só a partir do 4º lugar; ver myPositionModel).
+function myPositionHtml(mine) {
+  if (!mine) return '';
+  const { user, rank } = mine;
+  const level = clampLevel(user.level ?? levelFromXp(num(user.totalXp)));
+  const name = displayNameOf(user, null);
+  const badge = activePremiumTier(user) !== 'none' ? subscriberBadgeHtml(13) : '';
+  return `<div class="mypos" role="status">
+    <span class="mypos__rank">${rank}º</span>
+    ${avatarHtml({ level, size: 36, photoUrl: user.photoUrl, name })}
+    <span class="mypos__who"><small>SUA POSIÇÃO</small><span class="mypos__name">${styledNameHtml(name, parseNameStyle(user.nameStyle, user))}${badge}</span></span>
+    <span class="mypos__xp">${nf(num(user.totalXp))} XP</span>
+  </div>`;
+}
+
+async function viewRanking(host, user, myXp, { refresh = false } = {}) {
   const { $app } = host;
-  $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="skel skel--row"></div><div class="skel skel--row"></div><div class="skel skel--row"></div></div>';
+  // Cada render troca o innerHTML (e o canvas de partículas junto): o helper
+  // para a animação anterior e liga a nova. As paradas acumuladas no cleanup
+  // são idempotentes (o canvas antigo já foi descartado).
+  let stopParticles = () => {};
+  const mount = (html) => {
+    stopParticles();
+    $app.innerHTML = html;
+    stopParticles = startRankingParticles($app.querySelector('.rank-particles'));
+    host.cleanup.push(stopParticles);
+  };
+  mount(`<div class="wrap narrow rank-wrap"><canvas class="rank-particles" aria-hidden="true"></canvas><div class="rank-body">${rankHeadHtml}<div class="skel skel--row"></div><div class="skel skel--row"></div><div class="skel skel--row"></div></div></div>`);
+  // Atualizar (botão do cabeçalho): recarrega a lista sem sair da tela.
+  const onRankClick = (e) => { if (e.target.closest('[data-rank-refresh]')) viewRanking(host, user, myXp, { refresh: true }); };
+  if ($app.__rankClick) $app.removeEventListener('click', $app.__rankClick);
+  $app.addEventListener('click', onRankClick);
+  $app.__rankClick = onRankClick;
+  host.cleanup.push(() => { $app.removeEventListener('click', onRankClick); if ($app.__rankClick === onRankClick) delete $app.__rankClick; });
+  host.cleanup.push(stopNameCanvases); // para o relógio de partículas/raios dos nomes ao sair da tela
   if (!user) {
     // Top 10 público, sem login (via Worker — users_xp exige autenticação).
     let list;
-    try { list = await fetchPublicRanking(); } catch { list = null; }
+    try { list = await fetchPublicRanking({ force: refresh }); } catch { list = null; }
     if (!host.current()) return;
     if (!list) {
-      $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>Não foi possível carregar o ranking</h2><button class="btn" data-retry>Tentar novamente</button><div class="empty__actions"><a class="btn btn--ghost" href="/entrar?next=/ranking" data-link>Entrar</a></div></div></div>`;
+      mount(`<div class="wrap narrow rank-wrap"><canvas class="rank-particles" aria-hidden="true"></canvas><div class="rank-body">${rankHeadHtml}<div class="empty"><h2>Não foi possível carregar o ranking</h2><button class="btn" data-retry>Tentar novamente</button><div class="empty__actions"><a class="btn btn--ghost" href="/entrar?next=/ranking" data-link>Entrar</a></div></div></div></div>`);
       return;
     }
-    if (!list.length) { $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>O ranking ainda está vazio</h2></div></div>'; return; }
-    $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Ranking</h1>
+    if (!list.length) { mount(`<div class="wrap narrow rank-wrap"><canvas class="rank-particles" aria-hidden="true"></canvas><div class="rank-body">${rankHeadHtml}<div class="empty"><h2>O ranking ainda está vazio</h2></div></div></div>`); return; }
+    const model = podiumModel(list);
+    mount(`<div class="wrap narrow rank-wrap"><canvas class="rank-particles" aria-hidden="true"></canvas><div class="rank-body">${rankHeadHtml}
       <p class="muted">Top 10 — o mesmo ranking do aplicativo. Entre para ver o ranking completo e a sua posição.</p>
-      <ol class="rank-table">${rankingRows(list, null)}</ol>
-      <div class="empty__actions"><a class="btn" href="/entrar?next=/ranking" data-link>Entrar</a><a class="btn btn--ghost" href="/cadastro" data-link>Criar conta</a></div></div>`;
+      ${podiumHtml(model, null)}
+      ${listHeadHtml(list.length)}
+      <ol class="rank-table">${rankingRows(model.rest, null, 4)}</ol>
+      <div class="empty__actions"><a class="btn" href="/entrar?next=/ranking" data-link>Entrar</a><a class="btn btn--ghost" href="/cadastro" data-link>Criar conta</a></div></div></div>`);
     activateAuras($app);
+    paintPetCanvases($app);
+    paintNameCanvases($app);
     return;
   }
   let list;
-  try { list = await F.loadRanking(); } catch { if (host.current()) $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>Não foi possível carregar o ranking</h2><button class="btn" data-retry>Tentar novamente</button></div></div>'; return; }
+  try { list = await F.loadRanking(); } catch { if (host.current()) mount(`<div class="wrap narrow rank-wrap"><canvas class="rank-particles" aria-hidden="true"></canvas><div class="rank-body">${rankHeadHtml}<div class="empty"><h2>Não foi possível carregar o ranking</h2><button class="btn" data-retry>Tentar novamente</button></div></div></div>`); return; }
   if (!host.current()) return;
-  if (!list.length) { $app.innerHTML = '<div class="wrap narrow"><h1 class="page-title">Ranking</h1><div class="empty"><h2>O ranking ainda está vazio</h2></div></div>'; return; }
-  const mine = list.findIndex((u) => u.uid === user.uid);
-  $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Ranking</h1>
-    <p class="muted">Top 100 — o mesmo ranking do aplicativo.${mine >= 0 ? ` Você está em <strong>#${mine + 1}</strong>.` : ''}</p>
-    <ol class="rank-table">${rankingRows(list, user.uid)}</ol></div>`;
+  if (!list.length) { mount(`<div class="wrap narrow rank-wrap"><canvas class="rank-particles" aria-hidden="true"></canvas><div class="rank-body">${rankHeadHtml}<div class="empty"><h2>O ranking ainda está vazio</h2></div></div></div>`); return; }
+  const model = podiumModel(list);
+  const mine = myPositionModel(list, user.uid);
+  mount(`<div class="wrap narrow rank-wrap"><canvas class="rank-particles" aria-hidden="true"></canvas><div class="rank-body">${rankHeadHtml}
+    <p class="muted">Top 100 — o mesmo ranking do aplicativo.${mine ? ` Você está em <strong>#${mine.rank}</strong>.` : ''}</p>
+    ${podiumHtml(model, user.uid)}
+    ${listHeadHtml(list.length)}
+    <ol class="rank-table${mine ? ' rank-table--spaced' : ''}">${rankingRows(model.rest, user.uid, 4)}</ol>
+    ${myPositionHtml(mine)}</div></div>`);
   activateAuras($app);
+  paintPetCanvases($app);
+  paintNameCanvases($app);
 }

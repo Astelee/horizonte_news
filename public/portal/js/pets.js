@@ -78,6 +78,43 @@ export function paintPetCanvases(root) {
   });
 }
 
+// ── Animação do pet em destaque ────────────────────────────────────────────
+// Como o PetDisplay do app (ciclo de 5 s, quadro inicial 0.12): só o pet do
+// herói e o do detalhe animam. Os 30 cartões da grade ficam estáticos —
+// redesenhar 30 canvas a cada quadro custaria bateria no celular. Com
+// movimento reduzido, desenha um quadro estático e não liga o loop.
+const PET_ANIM_MS = 5000;
+const reduceMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+let petAnimRaf = 0;
+
+export function stopPetAnim() {
+  if (petAnimRaf) { cancelAnimationFrame(petAnimRaf); petAnimRaf = 0; }
+}
+
+/** Anima os canvas do herói e do detalhe dentro de `root` (chamar após cada
+ *  render; a montagem anterior é parada). Sem canvas, não faz nada. */
+export function startPetAnim(root) {
+  stopPetAnim();
+  if (!root || !root.querySelectorAll) return;
+  const targets = [...root.querySelectorAll('.pets__hero canvas[data-pet-id], .pets__sheet canvas[data-pet-id]')]
+    .map((cv) => ({ cv, pet: petById(cv.dataset.petId), size: Number(cv.dataset.petSize) || 92 }))
+    .filter((x) => x.pet);
+  if (!targets.length) return;
+  const draw = (t) => {
+    for (const { cv, pet, size } of targets) {
+      try { renderPetCanvas(cv, pet, { size, time: t }); } catch { /* mantém o quadro anterior */ }
+    }
+  };
+  draw(0.12); // quadro inicial do app
+  if (reduceMotion.matches) return;
+  const loop = (now) => {
+    petAnimRaf = 0;
+    draw(((now || 0) % PET_ANIM_MS) / PET_ANIM_MS);
+    if (!document.hidden) petAnimRaf = requestAnimationFrame(loop);
+  };
+  petAnimRaf = requestAnimationFrame(loop);
+}
+
 // ── Página /pets ────────────────────────────────────────────────────────────
 const LOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
@@ -105,7 +142,7 @@ function cardHtml(pet, { unlocked, equipped }) {
 
 function detailHtml(pet, { equipped, saving, error }) {
   return `<div class="pets__modal" role="dialog" aria-modal="true" aria-label="${esc(pet.name)}">
-    <div class="pets__sheet">
+    <div class="pets__sheet" style="--pet-c:${esc(pet.primary)}">
       <button type="button" class="pets__close" data-pet-close aria-label="Fechar">✕</button>
       <canvas data-pet-id="${esc(pet.id)}" data-pet-size="180" width="180" height="180" aria-hidden="true"></canvas>
       <h2>${esc(pet.name)}</h2>
@@ -157,6 +194,7 @@ export async function mountPetsPage(host) {
   const render = () => {
     $app.innerHTML = pageHtml(model(), state);
     paintPetCanvases($app);
+    startPetAnim($app);
   };
   render();
 
@@ -172,6 +210,7 @@ export async function mountPetsPage(host) {
   const onKey = (e) => { if (e.key === 'Escape' && state.detail) { state.detail = null; state.error = ''; render(); } };
   addEventListener('keydown', onKey);
   host.cleanup.push(() => removeEventListener('keydown', onKey));
+  host.cleanup.push(stopPetAnim);
 
   const onPetsClick = async (e) => {
     const openBtn = e.target.closest('[data-pet-open]');

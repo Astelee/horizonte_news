@@ -371,7 +371,7 @@ function makeRanking(docs, { cache = null } = {}) {
   return { fs, queries, get };
 }
 const RANK_DOCS = {
-  'users_xp/u1': { displayName: 'Ana', username: 'ana', level: 12, totalXp: 5000, photoUrl: 'https://img.x/a.jpg' },
+  'users_xp/u1': { displayName: 'Ana', username: 'ana', level: 12, totalXp: 5000, photoUrl: 'https://img.x/a.jpg', equippedPetId: 'pet_12' },
   'users_xp/u2': { displayName: 'Bruno', username: 'bruno', level: 10, totalXp: 4000, photoUrl: '' },
   'users_xp/u3': { displayName: '', username: 'carla', level: 9, totalXp: 3000 },
   'users_xp/u4': { displayName: 'Davi', username: 'davi', totalXp: 2000, photoUrl: 'https://img.x/d.jpg' },
@@ -385,11 +385,11 @@ const RANK_DOCS = {
 
 test('rankingItem: projeta só os campos públicos, com fallback de nível e XP', () => {
   assert.deepEqual(rankingItem(RANK_DOCS['users_xp/u1'], 1),
-    { pos: 1, displayName: 'Ana', username: 'ana', level: 12, totalXp: 5000, photoUrl: 'https://img.x/a.jpg' });
+    { pos: 1, displayName: 'Ana', username: 'ana', level: 12, totalXp: 5000, photoUrl: 'https://img.x/a.jpg', equippedPetId: 'pet_12' });
   assert.deepEqual(rankingItem(RANK_DOCS['users_xp/u4'], 4),
-    { pos: 4, displayName: 'Davi', username: 'davi', level: null, totalXp: 2000, photoUrl: 'https://img.x/d.jpg' });
+    { pos: 4, displayName: 'Davi', username: 'davi', level: null, totalXp: 2000, photoUrl: 'https://img.x/d.jpg', equippedPetId: '' });
   assert.deepEqual(rankingItem({ displayName: '  ', username: 'x', totalXp: 'muito' }, 2),
-    { pos: 2, displayName: '', username: 'x', level: null, totalXp: 0, photoUrl: '' });
+    { pos: 2, displayName: '', username: 'x', level: null, totalXp: 0, photoUrl: '', equippedPetId: '' });
 });
 
 test('ranking: Top 10 por XP desc, ocultos fora, sem vazar uid/e-mail/stats/Premium', async () => {
@@ -409,7 +409,7 @@ test('ranking: Top 10 por XP desc, ocultos fora, sem vazar uid/e-mail/stats/Prem
   assert.equal(JSON.stringify(ranking).includes('achievements'), false);
   assert.equal(JSON.stringify(ranking).includes('ultra'), false);
   assert.equal(JSON.stringify(ranking).includes('u1'), false); // uid não vaza
-  assert.deepEqual(Object.keys(ranking[0]).sort(), ['displayName', 'level', 'photoUrl', 'pos', 'totalXp', 'username']);
+  assert.deepEqual(Object.keys(ranking[0]).sort(), ['displayName', 'equippedPetId', 'level', 'photoUrl', 'pos', 'totalXp', 'username']);
   assert.deepEqual(queries.at(-1), ['users_xp', { orderBy: 'totalXp', limit: 120 }]);
 });
 
