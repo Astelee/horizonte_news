@@ -408,5 +408,6 @@ if (CONFIG.searchConsoleToken) {
 history.scrollRestoration = 'manual';
 initAnalytics();
 route();
-// Visitante que já entrou antes: mostra o avatar no cabeçalho (o SDK de contas só carrega nesse caso).
-try { if (localStorage.getItem('hn:auth') === '1') import('./auth-ui.js').then((m) => m.initHeader()); } catch { /* sem localStorage */ }
+// O cabeçalho observa a conta em toda página: entrar ou sair repinta o
+// avatar na hora, sem recarregar — mesmo quando a página abriu deslogada.
+import('./auth-ui.js').then((m) => m.initHeader()).catch(() => { /* sem conta: mantém "Entrar" */ });

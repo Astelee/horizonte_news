@@ -87,7 +87,9 @@ export async function refreshHeader() {
   activateAuras(el);
 }
 export async function initHeader() {
-  if (!F.hasSessionHint()) return;
+  // Sem porta de indício de sessão: a página pode abrir deslogada e o
+  // usuário entrar nela (popup do Google, sem recarregar) — o botão do
+  // cabeçalho precisa virar o avatar na hora, e voltar a "Entrar" ao sair.
   try { await F.onUserChange(() => refreshHeader()); } catch { /* sem SDK: mantém "Entrar" */ }
 }
 
