@@ -228,6 +228,14 @@ video.cover{aspect-ratio:16/9;background:#000}
 }
 @media (min-width:1280px){.block .grid{grid-template-columns:repeat(2,1fr)}}
 
+/* Selos de categoria / patrocinado e anúncio do rodapé */
+.badges{display:flex;flex-wrap:wrap;gap:6px}
+.badge--sponsor{background:rgba(255,176,0,.12);border-color:rgba(255,176,0,.5);color:#ffcf66}
+.sponsor-note{font-size:.86rem;color:#ffcf66;margin:-4px 0 12px}
+.ftr-ad{max-width:var(--max);margin:0 auto;padding:0 var(--pad);width:100%}
+.ftr-ad:empty{display:none}
+.ad--footer{margin:8px 0 18px}
+
 /* ── Contas, perfil e ranking ───────────────────────────────────────────── */
 .ibtn--acc{border-color:var(--or);box-shadow:0 0 14px var(--glow)}
 .ibtn--acc{overflow:visible}
