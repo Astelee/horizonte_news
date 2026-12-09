@@ -94,7 +94,11 @@ test('drawer.js é isolado: não importa app.js nem auth-ui.js', () => {
   assert.equal(/import\s+[^;]*auth-ui/.test(js), false);
   assert.equal(/from\s+'\.\/app\.js'/.test(js), false);
   assert.match(js, /watchXpProfile/); // selos atualizam sem recarregar
-  assert.match(js, /hasSessionHint/); // sem sessão, nem carrega o SDK
+  // A escuta de login NÃO depende de indício de sessão: entrar na mesma
+  // página (popup do Google, sem recarregar) troca o drawer na hora.
+  assert.equal(/hasSessionHint/.test(js), false);
+  assert.equal(/if\s*\(\s*!hint\s*\)\s*return/.test(js), false);
+  assert.match(js, /await F\.onUserChange\(/); // registrado sempre, sem porta
 });
 
 test('CSS do drawer logado e do perfil existe', () => {

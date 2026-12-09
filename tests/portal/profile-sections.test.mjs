@@ -144,7 +144,8 @@ test('ícones: SVG inline, sem emoji; desconhecido usa fallback', () => {
 });
 
 test('CSS das seções existe, com prefixo .pf-', () => {
-  const css = fs.readFileSync(new URL('../../public/portal/css/profile-sections.css', import.meta.url), 'utf8');
+  // O CSS das seções foi juntado ao portal.css (não há arquivo próprio).
+  const css = fs.readFileSync(new URL('../../public/portal/css/portal.css', import.meta.url), 'utf8');
   for (const sel of ['.pf-panel', '.pf-missions', '.pf-emblems', '.pf-mission', '.pf-mission--done', '.pf-medal', '.pf-medal--locked', '.pf-mission__bar', '.pf-mission__xp', '.pf-medal-grid']) {
     assert.ok(css.includes(sel), sel);
   }

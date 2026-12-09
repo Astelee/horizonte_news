@@ -40,9 +40,10 @@ async function boot() {
   if (yearEl) yearEl.textContent = String(new Date().getFullYear());
   let F;
   try { F = await import('./firebase.js'); } catch { return; } // sem Firebase: drawer deslogado
-  let hint = false;
-  try { hint = F.hasSessionHint(); } catch { hint = false; }
-  if (!hint) return; // sem indício de sessão: nem carrega o SDK
+  // A escuta de login NÃO depende de indício de sessão: a página pode abrir
+  // deslogada e o usuário entrar nela (popup do Google, sem recarregar) —
+  // nesse caso o drawer precisa trocar para a versão logada na hora.
+  // Só o perfil XP continua carregado sob demanda, quando há usuário.
   try {
     await F.onUserChange(async (u) => {
       state.user = u || null;
