@@ -27,3 +27,45 @@ test('nenhuma chave privada ou segredo no código do navegador', () => {
     assert.equal(/BEGIN (RSA )?PRIVATE KEY|private_key|client_secret|service[-_]account/i.test(t), false, f);
   }
 });
+
+// Guarda da exclusão de conta (Etapa 2): account-delete.js é o ÚNICO lugar
+// do portal que apaga dados do usuário, e só os dele. Nada aqui grava:
+// nenhum setDoc/addDoc/updateDoc; o único batch.update é o decremento de
+// repliesCount (-1) junto da exclusão da resposta, como o app faz.
+const del = fs.readFileSync(new URL('../../public/portal/js/account-delete.js', import.meta.url), 'utf8');
+
+test('account-delete.js nunca grava XP, nível, conquistas ou plano', () => {
+  assert.equal(/fsM\.(setDoc|addDoc|updateDoc)/.test(del), false);
+  const updates = [...del.matchAll(/batch\.update\(/g)];
+  assert.equal(updates.length, 1, 'só o decremento de repliesCount');
+  assert.match(del, /batch\.update\(root\.ref, \{[^}]*repliesCount: fsM\.increment\(-1\)/);
+  for (const f of ['totalXp', 'premiumTier', 'achievements', 'photoUrl', 'hiddenFromRanking', 'adminOverride', 'nameStyle', 'equippedPetId']) {
+    assert.equal(del.includes(f), false, f);
+  }
+});
+
+test('account-delete.js só apaga documentos do próprio usuário', () => {
+  // Guarda: recusa qualquer uid que não seja o do usuário autenticado.
+  assert.match(del, /user\.uid !== uid/);
+  // Cada deleteDoc direto mira o próprio uid — ou a reserva do PRÓPRIO
+  // @ID, lida do próprio users_xp antes de apagar o perfil.
+  const direct = [...del.matchAll(/fsM\.deleteDoc\(fsM\.doc\(db, '([a-z_]+)', (.+?)\)\);/g)];
+  assert.ok(direct.length >= 5, 'apagamentos diretos presentes');
+  for (const [, col, id] of direct) {
+    assert.ok(id === 'uid' || (col === 'usernames' && id === 'name.toLowerCase()'), `${col}/${id}`);
+  }
+  // Consultas sempre filtradas pelo próprio uid.
+  assert.match(del, /where\('userId', '==', uid\)/);
+  assert.match(del, /where\('targetUid', '==', uid\)/);
+  // O Auth só é apagado no fim, e só o usuário autenticado.
+  assert.match(del, /await authM\.deleteUser\(user\)/);
+});
+
+test('account-delete.js exige login recente ANTES de apagar qualquer coisa', () => {
+  const start = del.indexOf('export async function deleteOwnAccount');
+  const body = del.slice(start, del.indexOf('await Promise.all', start));
+  assert.match(body, /lastSignInTime/);
+  assert.match(body, /requiresRecentLogin\(\)/);
+  assert.match(body, /FRESH_LOGIN_MS/);
+  assert.match(del, /err\.code = 'requires-recent-login'/);
+});

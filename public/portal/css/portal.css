@@ -63,7 +63,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .catnav ul::-webkit-scrollbar{display:none}
 .catnav a{display:block;padding:11px 12px;font-size:.88rem;font-weight:600;color:var(--tx2);white-space:nowrap;border-bottom:2px solid transparent;transition:color .2s,background .2s}
 .catnav a:hover{color:#fff}
-.catnav a[aria-current]{color:#fff;border-color:transparent;border-radius:999px;background:linear-gradient(90deg,rgba(255,107,0,.32),rgba(255,107,0,.12));box-shadow:0 0 14px var(--glow-s)}
+.catnav a[aria-current]{color:#fff;border-color:transparent;border-radius:999px;background:var(--grad-brand);box-shadow:0 0 14px var(--glow-s)}
 @media (max-width:1023px){
   /* Fade nas bordas: indica a rolagem horizontal no celular (como a barra de categorias do app). */
   .catnav ul{-webkit-mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent)}
@@ -72,7 +72,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 /* Menu lateral (mobile) */
 .drawer{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.6);opacity:0;transition:opacity .2s}
 .drawer.open{opacity:1}
-.drawer__panel{position:absolute;left:0;top:0;bottom:0;width:min(84vw,340px);background:radial-gradient(circle at 20% 10%,rgba(255,107,0,.14),transparent 24%),radial-gradient(circle at 85% 32%,rgba(255,255,255,.05),transparent 18%),radial-gradient(circle at 30% 78%,rgba(255,107,0,.08),transparent 22%),linear-gradient(160deg,#100800,#000);border-right:1px solid var(--line);padding:18px;overflow-y:auto;transform:translateX(-100%);transition:transform .22s;animation:edge-glow 3s ease-in-out infinite alternate}
+.drawer__panel{position:absolute;left:0;top:0;bottom:0;width:min(84vw,340px);background:radial-gradient(circle at 20% 10%,rgba(255,107,0,.14),transparent 24%),radial-gradient(circle at 85% 32%,rgba(255,255,255,.05),transparent 18%),radial-gradient(circle at 30% 78%,rgba(255,107,0,.08),transparent 22%),linear-gradient(160deg,#100800,#000);border-right:1px solid rgba(255,107,0,.45);padding:18px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(255,107,0,.45) transparent;transform:translateX(-100%);transition:transform .22s;animation:edge-glow 3s ease-in-out infinite alternate}
+/* Barra de rolagem do drawer no tema escuro: sem ela, o navegador mostra a
+   barra cinza grossa de desktop, que cobre a borda direita luminosa. */
+.drawer__panel::-webkit-scrollbar{width:6px}
+.drawer__panel::-webkit-scrollbar-track{background:transparent}
+.drawer__panel::-webkit-scrollbar-thumb{background:rgba(255,107,0,.45);border-radius:999px}
 .drawer.open .drawer__panel{transform:none}
 /* Entrada escalonada dos itens do menu logado — igual ao _DrawerTile do app (60 ms por item). */
 .drawer.open .drawer__item{animation:drawer-in .3s ease both}
@@ -129,6 +134,8 @@ main{flex:1;display:block}
 .btn:hover{box-shadow:0 6px 22px var(--glow);transform:translateY(-1px)}
 .btn:active{transform:scale(.98)}
 .btn--ghost{background:var(--surface);border:1px solid var(--line);box-shadow:none}
+.btn--danger{background:rgba(255,77,77,.1);border:1px solid rgba(255,77,77,.5);color:#ffb3b3;box-shadow:none}
+.btn--danger:hover{border-color:#ff4d4d;box-shadow:0 0 16px rgba(255,77,77,.2)}
 .btn--ghost:hover{border-color:var(--or);box-shadow:0 0 16px var(--glow-s)}
 .btn:disabled{opacity:.6;cursor:default;transform:none}
 .more{display:flex;margin:18px auto 0}
@@ -147,7 +154,7 @@ main{flex:1;display:block}
 .card__img{position:relative;aspect-ratio:16/9;overflow:hidden;background:var(--elev)}
 .card__img::after{content:"";position:absolute;inset:auto 0 0 0;height:46%;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.5));pointer-events:none}
 .card__img img,.row__img img{transition:transform .35s ease}
-.card:hover .card__img img,.row:hover .row__img img{transform:scale(1.05)}
+.card:hover .card__img img,.row:hover .row__img img{transform:scale(1.1)}
 .card__img img,.row__img img,.slide img{width:100%;height:100%;object-fit:cover}
 .card__body{padding:14px;display:flex;flex-direction:column;gap:8px}
 .card h3{font-size:1.05rem;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -358,7 +365,6 @@ video.cover{aspect-ratio:16/9;background:#000}
 .panel__h{font-size:1rem;margin-bottom:8px;color:var(--tx)}
 .panel p{margin-bottom:10px}
 .notice{border-color:rgba(255,176,0,.5)}
-.profile__actions{display:flex;gap:10px;flex-wrap:wrap}
 .empty__actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .rank-table{display:flex;flex-direction:column;gap:8px;margin-top:14px}
 .rankrow{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:8px 12px}
@@ -674,6 +680,209 @@ video.cover{aspect-ratio:16/9;background:#000}
   color: #555555;
 }
 
+/* --- Prévia do próximo nível (Etapa 2) --- */
+.pf-next__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pf-next__disc {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #FFFFFF;
+  font-weight: 800;
+  font-size: 1rem;
+}
+
+.pf-next__disc .pf-ic {
+  width: 18px;
+  height: 18px;
+}
+
+.pf-next__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pf-next__title {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pf-next__unlock {
+  font-size: 11px;
+  color: #9E9E9E;
+}
+
+.pf-next__pill {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 20px;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* --- Seção Premium (Etapa 2) --- */
+.pf-premium__offer,
+.pf-premium__card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 20px;
+}
+
+.pf-premium__card {
+  border: 1px solid;
+}
+
+.pf-premium__disc {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.18);
+  color: #FFFFFF;
+}
+
+.pf-premium__disc .pf-ic {
+  width: 18px;
+  height: 18px;
+}
+
+.pf-premium__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pf-premium__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: #FFFFFF;
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.pf-premium__sub {
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pf-premium__card .pf-premium__sub {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.pf-premium__chip {
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+}
+
+/* --- Ações de conta (Etapa 2) --- */
+.pf-account__rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.pf-account__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 2px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line2);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  color: var(--tx);
+}
+
+.pf-account__row:hover {
+  color: #FFFFFF;
+}
+
+.pf-account__row--age {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  cursor: default;
+}
+
+.pf-account__row--age:hover {
+  color: var(--tx);
+}
+
+.pf-account__hint {
+  display: block;
+  font-size: .78rem;
+  font-weight: 400;
+}
+
+.pf-account__birth {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line2);
+}
+
+.pf-account__birth .field {
+  margin-bottom: 10px;
+}
+
+.pf-account__form {
+  padding-top: 14px;
+}
+
+.pf-account__form-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pf-account__msg {
+  margin: 12px 0 0;
+  font-size: .88rem;
+  min-height: 1.2em;
+}
+
+.pf-account__msg.is-ok {
+  color: #5ad66f;
+}
+
+.pf-account__msg.is-err {
+  color: #ff7a7a;
+}
+
+.pf-account__danger {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
 @media (max-width: 360px) {
   .pf-medal-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -816,6 +1025,21 @@ video.cover{aspect-ratio:16/9;background:#000}
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.cfm-msg {
+  margin: 0;
+  font-size: .95rem;
+  line-height: 1.6;
+  color: var(--tx2);
+  white-space: pre-line;
+}
+
+.cfm-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 /* ── Prévia ──────────────────────────────────────────────────────── */

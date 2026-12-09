@@ -231,3 +231,42 @@ não roda `tests/portal/` — só Worker, Firestore rules e Flutter).
   Nada a mudar nesta etapa; registrar para não "corrigir" por engano.
 - **Horizonte Agora / Eventos**: stubs ("Em breve") no app — não criar
   equivalente web até o app ter conteúdo.
+
+---
+
+## Etapa 2 — perfil completo (2026-12-09, PR a abrir)
+
+Fecha o §4 (perfil): prévia do próximo nível, seção Premium e ações de conta,
+na ordem do app (Premium → cartão de XP → prévia → estatísticas → missões →
+emblemas → ações de conta). Nada do que já existia foi removido.
+
+- **Prévia do próximo nível**: `levels.js` ganha `LEVEL_COLORS`,
+  `LEVEL_GRADIENTS`, `levelColor`, `levelGradient` e `nextLevelUnlock`
+  (cópia exata de `BadgeConfig`); `profile-sections.js` ganha
+  `nextLevelPreviewHtml(progresso)`. No nível 30, card "Nível máximo
+  alcançado!" em vez de repetir o nível atual. Adaptação: o círculo do app
+  mostra o ícone FontAwesome do nível; o portal mostra o número do próximo
+  nível (não usa FontAwesome).
+- **Premium**: `premiumSectionHtml(doc)` — sem plano, banner "Seja Premium"
+  (gradiente dourado `#F2B705→#E08E00`); com plano, cartão "Minha assinatura"
+  com o selo do tier (PRO azul / ULTRA dourado) e a validade em DD/MM/AAAA.
+  Regra de vigência reutilizada de `name-style.js` (`isPremiumActive`).
+  O Premium é gerenciado no app (Google Play): o portal não vende nem
+  inventa planos; não há tela de assinatura no portal (Etapa 5).
+- **Ações de conta**: `accountActionsHtml()` + fiação em `auth-ui.js` —
+  editar nome (`updateDisplayName`: Auth + `users_xp`), editar ID
+  (`changeUsername`: reserva o novo, libera o antigo e grava, no mesmo
+  batch), "Mostrar minha idade" (`setShowAge` + `getPrivateProfile`;
+  sem data salva, pede a data antes de ativar, mínimo 16 anos), sair com
+  a confirmação do app ("Sair da conta?") e excluir a conta com a
+  confirmação do app. A exclusão vive em `account-delete.js` (novo módulo,
+  o único lugar do portal que apaga dados): mesma ordem do app
+  (comentários → visualizações → compartilhamentos → logs → identidade →
+  check-ins → perfil → Auth), com a checagem de login recente (< 4 min)
+  ANTES de apagar qualquer coisa. `firebase.js` continua sem
+  `deleteDoc/updateDoc` (guarda em `security.test.mjs`).
+- **Ajustes visuais da verificação ao vivo da Etapa 1** (mesma PR):
+  pílula da categoria ativa com o gradiente vivo do botão Buscar
+  (`var(--grad-brand)`); barra de rolagem do drawer no tema escuro
+  (fina, laranja) + borda direita laranja garantida; zoom do hover dos
+  cards de 1.05 para 1.1.
