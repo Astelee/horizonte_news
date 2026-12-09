@@ -46,6 +46,15 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // ── Categorias do portal (gerenciáveis pelo Console do Firebase) ──
+    // Documento = o slug (categories/{slug}), campos {name, slug, order, active}.
+    // Leitura pública (o portal lista sem login); escrita só admin. O
+    // primeiro conjunto de docs é criado manualmente pelo Console (ver PR).
+    match /categories/{slug} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     // ── XP dos usuários ───────────────────────────────────────────
     //
     // Limites de segurança do XP (espelham XpService):

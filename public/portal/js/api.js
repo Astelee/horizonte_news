@@ -216,6 +216,37 @@ export async function fetchMostRead(limit = 6) {
 }
 
 /** Configuração global do app: aqui só o banner de parceiro (adsBarMode = 'partner'). */
+// ── Categorias gerenciáveis (coleção `categories`) ──────────────────────────
+// Doc ID = slug, campos {name, slug, order, active}. Lista vazia ou falha de
+// rede = null e quem chamou usa o fallback de CONFIG.categories.
+const SLUG_RE = /^[a-z0-9-]+$/;
+
+/** Normaliza docs brutos da coleção para [{name, slug}], na ordem de exibição.
+ *  Ignora doc sem nome, com slug inválido ou inativo (active === false);
+ *  sem `order`, vai para o fim. O doc ID vale como slug quando o campo
+ *  `slug` está ausente ou inválido. */
+export function normalizeCategories(docs) {
+  const list = [];
+  for (const d of Array.isArray(docs) ? docs : []) {
+    const name = typeof d?.name === 'string' ? d.name.trim() : '';
+    const slug = typeof d?.slug === 'string' && SLUG_RE.test(d.slug) ? d.slug
+      : typeof d?.id === 'string' && SLUG_RE.test(d.id) ? d.id : '';
+    if (!name || !slug || d?.active === false) continue;
+    list.push({ name, slug, order: typeof d?.order === 'number' ? d.order : 1e9 });
+  }
+  return list.sort((a, b) => a.order - b.order).map(({ name, slug }) => ({ name, slug }));
+}
+
+export async function fetchCategories() {
+  return cached('categories', async () => {
+    try {
+      const res = await http(`${ROOT}/categories?pageSize=100`);
+      const list = normalizeCategories((res?.documents || []).map(fromDoc));
+      return list.length ? list : null;
+    } catch { return null; }
+  });
+}
+
 export async function fetchAd() {
   try {
     const w = await cached('ad', () => viaWorker({ tipo: 'ad' }));
