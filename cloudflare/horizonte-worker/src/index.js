@@ -51,7 +51,7 @@ async function readJson(request) {
   }
 }
 
-export function createApp({ env, verifyIdToken, notify, billing, xp = {}, share = null, portal = null, now = () => Date.now() }) {
+export function createApp({ env, verifyIdToken, notify, billing, xp = {}, share = null, portal = null, passthrough = (req) => fetch(req), now = () => Date.now() }) {
   const limitNotify = createRateLimiter({ max: 60, windowMs: 60_000, now });
   const limitBilling = createRateLimiter({ max: 20, windowMs: 60_000, now });
 
@@ -114,6 +114,11 @@ export function createApp({ env, verifyIdToken, notify, billing, xp = {}, share 
             rtdn: !!env.RTDN_SHARED_SECRET,
           },
         });
+      }
+      // Arquivos estáticos dentro de /noticia/ (ex.: /noticia/icon.png, usado como logo do portal e
+      // imagem de prévia) NÃO são matérias: seguem direto para o Firebase Hosting.
+      if ((request.method === 'GET' || request.method === 'HEAD') && /^\/noticia\/[^/]+\.[A-Za-z0-9]{2,5}$/.test(path)) {
+        return passthrough(request);
       }
       const shareMatch = /^\/noticia\/([^/]+)$/.exec(path);
       if (shareMatch && share && (request.method === 'GET' || request.method === 'HEAD')) {
