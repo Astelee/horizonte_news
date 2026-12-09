@@ -57,6 +57,15 @@ export function picture(url, alt, { w = 800, sizes = '100vw', eager = false, rat
     + ` ${eager ? 'fetchpriority="high" loading="eager"' : 'loading="lazy"'} decoding="async"${style}>`;
 }
 
+/** Figura da capa da matéria, com a legenda em <figcaption> quando houver
+ *  (campo `caption`, do `capaLegenda` do doc). Sem capa, vazio. */
+export function coverFigure(p) {
+  if (!p.cover) return '';
+  const ratio = p.coverRatio ? Math.min(Math.max(p.coverRatio, 0.8), 2) : '';
+  return `<figure class="cover">${picture(p.cover, p.title, { w: 1200, sizes: '(min-width:1024px) 760px, 100vw', eager: true, ratio })}`
+    + `${p.caption ? `<figcaption>${esc(p.caption)}</figcaption>` : ''}</figure>`;
+}
+
 // ── Anúncios (só aparecem se houver parceiro ativo) ─────────────────────────
 export function adHtml(ad, slot) {
   if (!ad) return '';
