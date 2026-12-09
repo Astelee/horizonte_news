@@ -8,6 +8,7 @@ import '../../../../config/app_colors.dart';
 import '../../../../services/cloudinary_upload_service.dart';
 import '../../services/admin_config_service.dart';
 import '../../widgets/admin_shared_widgets.dart';
+import '../../widgets/portal_ads_section.dart';
 import '../../../../widgets/app_messenger.dart';
 
 /// Aba "Barra de anúncios" do painel admin.
@@ -108,6 +109,8 @@ class _AdsBarTabState extends State<AdsBarTab> {
               );
             },
           ),
+          const SizedBox(height: 28),
+          PortalAdsSection(configService: widget.configService),
         ],
       ),
     );
