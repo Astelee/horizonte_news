@@ -6,10 +6,13 @@ import * as F from './firebase.js';
 import { buildProgress, clampLevel, levelTitle, rarityLabel, levelFromXp } from './levels.js';
 import { auraExtent, activateAuras } from './aura.js';
 import { petCardHtml, paintPetCanvases } from './pets.js';
+import { missionsHtml, emblemsHtml } from './profile-sections.js';
+import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases, openNameStyleSelector } from './name-style.js';
 import { esc, imgUrl } from './render.js';
 
 const PROTECTED_NEXT = /^\/(?!\/)[A-Za-z0-9/_\-?=&%.]*$/;
 const ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+const ICON_PALETTE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-2 0-1.2-1-2-1-3 0-1.5 1.5-2.5 3-2.5H17a4 4 0 0 0 4-4c0-3.6-4-6.5-9-6.5z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7.5" cy="10.5" r="1.3" fill="currentColor"/><circle cx="12" cy="7.5" r="1.3" fill="currentColor"/><circle cx="16.5" cy="10.5" r="1.3" fill="currentColor"/></svg>';
 const GOOGLE_G = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.8 3.6-4.9 6.7-4.9z"/></svg>';
 
 // ── Avatar com aura de nível ────────────────────────────────────────────────
@@ -307,10 +310,11 @@ const num = (v) => Math.max(0, Math.trunc(Number(v) || 0));
 
 function liveProfileHtml(d, user, rank) {
   const p = buildProgress(d), stats = d.stats || {};
+  const nameStyle = parseNameStyle(d?.nameStyle, d);
   const next = p.maxed ? 'Nível máximo alcançado!' : `${nf(p.xpInLevel)} / ${nf(p.xpForNext)} XP para ${esc(levelTitle(p.level + 1))}`;
   const stat = (label, value) => `<div class="stat"><strong>${value}</strong><span>${label}</span></div>`;
   return `<header class="profile__head">${avatarHtml({ level: p.level, size: 96, photoUrl: d.photoUrl, name: displayNameOf(d, user) })}
-      <div class="profile__id"><h1>${esc(displayNameOf(d, user))}</h1><p class="muted">@${esc(d.username)}</p>
+      <div class="profile__id"><h1 class="profile__name">${styledNameHtml(displayNameOf(d, user), nameStyle)}<button type="button" class="name-style-btn" id="name-style-btn" aria-label="Personalizar nome" title="Personalizar nome">${ICON_PALETTE}</button></h1><p class="muted">@${esc(d.username)}</p>
         <p class="lvl">Nível ${p.level} · <strong>${esc(levelTitle(p.level))}</strong></p><span class="badge">${esc(rarityLabel(p.level))}</span></div></header>
     <section class="panel xpcard" aria-label="Progresso">
       <div class="xpcard__top"><strong>${nf(p.totalXp)} XP</strong><span class="muted">Nível ${p.level}${p.maxed ? '' : ` → ${p.level + 1}`}</span></div>
@@ -321,7 +325,9 @@ function liveProfileHtml(d, user, rank) {
       ${stat('Posição no ranking', rank ? `#${nf(rank)}` : '—')}${stat('Tempo online', fmtTime(num(d.totalSecondsOnline)))}
       ${stat('Matérias lidas', nf(num(stats.articlesRead)))}${stat('Compartilhadas', nf(num(stats.articlesShared)))}
       ${stat('Comentários', nf(num(stats.commentsPosted)))}${stat('Sequência de check-in', `${num(d.checkinStreak)} dias`)}
-      ${stat('Conquistas', nf(Array.isArray(d.achievements) ? d.achievements.length : 0))}</section>`;
+      ${stat('Conquistas', nf(Array.isArray(d.achievements) ? d.achievements.length : 0))}</section>
+    ${missionsHtml(d)}
+    ${emblemsHtml(d)}`;
 }
 
 async function viewProfile(host, user, initial) {
@@ -341,8 +347,13 @@ async function viewProfile(host, user, initial) {
       <p><a class="btn" href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Baixar o app</a></p></section>
     <div class="profile__actions"><a class="btn btn--ghost" href="/ranking" data-link>Ver ranking</a><button class="btn btn--ghost" id="logout">Sair da conta</button></div></div>`;
   const live = document.getElementById('live');
-  let rank = null, lastXp = -1;
-  const paint = (d) => { if (d) { live.innerHTML = liveProfileHtml(d, user, rank); activateAuras(live); paintPetCanvases(live); } };
+  let rank = null, lastXp = -1, currentD = initial;
+  const paint = (d) => { if (d) { currentD = d; live.innerHTML = liveProfileHtml(d, user, rank); activateAuras(live); paintPetCanvases(live); paintNameCanvases(live); } };
+  // Botão de paleta: delegação (o paint recria o HTML a cada atualização ao vivo).
+  live.addEventListener('click', (e) => {
+    if (!e.target.closest('#name-style-btn')) return;
+    openNameStyleSelector({ displayName: displayNameOf(currentD, user), xp: currentD, uid: user.uid });
+  });
   paint(initial);
   const refreshRank = async (d) => {
     if (!d || num(d.totalXp) === lastXp) return; lastXp = num(d.totalXp);
@@ -353,6 +364,7 @@ async function viewProfile(host, user, initial) {
     const off = await F.watchXpProfile(user.uid, (d) => { if (d && host.current()) { paint(d); refreshRank(d); } });
     host.cleanup.push(off);
   } catch { /* sem tempo real */ }
+  host.cleanup.push(stopNameCanvases); // para o relógio de partículas/raios ao sair da tela
 
   document.getElementById('logout').addEventListener('click', async () => { await F.logout(); await refreshHeader(); host.navigate('/'); });
   document.getElementById('resend')?.addEventListener('click', async (e) => {
