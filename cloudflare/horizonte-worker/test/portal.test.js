@@ -53,7 +53,8 @@ test('matéria publicada: title, canonical, Open Graph e JSON-LD NewsArticle no 
   assert.match(html, /og:site_name/); // mantido do template
   assert.equal((html.match(/og:title/g) || []).length, 1);
   assert.match(html, /name="robots" content="index,follow,max-image-preview:large"/);
-  const ld = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)[1]);
+  assert.match(html, /<script id="jsonld" type="application\/ld\+json">/); // mesmo id do cliente: setMeta() remove este bloco antes de injetar o seu — nunca dois NewsArticle
+  const ld = JSON.parse(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/.exec(html)[1]);
   assert.equal(ld['@graph'][0]['@type'], 'NewsArticle');
   assert.equal(ld['@graph'][0].datePublished, '2026-12-05T20:00:00.000Z');
   assert.equal(ld['@graph'][1].itemListElement.length, 3); // Início > Pacajus > matéria

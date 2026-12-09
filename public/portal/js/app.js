@@ -1,6 +1,6 @@
 // Roteador e telas do portal (SPA leve, sem bibliotecas).
 import { CONFIG, categoryBySlug } from './config.js';
-import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd } from './api.js';
+import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd, fetchVideos } from './api.js';
 import { esc, imgUrl, postUrl, postPath, categoryPath, fmtFull, picture, adHtml, heroSlide, card, row, rankItem,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
 import { PAGES } from './pages.js';
@@ -137,7 +137,7 @@ async function viewHome(id) {
     .filter((g) => g.items.length >= 2).slice(0, 4);
   const sections = groups.map((g) => `<section class="block">${sectionHead(g.c.name, `/categoria/${g.c.slug}`)}<div class="grid">${g.items.map((p) => card(p)).join('')}</div></section>`).join('');
   const videos = feed.filter((p) => p.video).slice(0, 4);
-  const videoHtml = videos.length ? `<section class="block">${sectionHead('Vídeos')}<div class="grid">${videos.map((p) => card(p)).join('')}</div></section>` : '';
+  const videoHtml = videos.length ? `<section class="block">${sectionHead('Vídeos', '/videos')}<div class="grid">${videos.map((p) => card(p)).join('')}</div></section>` : '';
 
   $app.innerHTML = `<div class="wrap">${adHtml(ad, 'top')}${heroHtml}
     <div class="layout"><div class="main">
@@ -179,6 +179,21 @@ async function viewCategory(id, cat) {
       return next;
     }, (p) => card(p));
   }
+}
+
+async function viewVideos(id) {
+  const path = '/videos';
+  setMeta({ title: 'Vídeos', description: `Assista aos vídeos do ${CONFIG.siteName}: reportagens e matérias em vídeo de Horizonte, Pacajus e Ceará.`, path,
+    jsonld: { '@context': 'https://schema.org', ...breadcrumbLd([{ name: 'Início', path: '/' }, { name: 'Vídeos', path }]) } });
+  $app.innerHTML = `<div class="wrap"><h1 class="page-title">Vídeos</h1>${skeletonList(5)}</div>`;
+  const [r, adR] = await Promise.allSettled([fetchVideos(), fetchAd()]);
+  if (id !== navId) return;
+  if (r.status === 'rejected') { $app.innerHTML = `<div class="wrap">${errorState()}</div>`; return; }
+  const items = r.value, ad = adR.value || null;
+  if (!items.length) { $app.innerHTML = `<div class="wrap"><h1 class="page-title">Vídeos</h1>${emptyState('Nenhum vídeo publicado', 'Veja as últimas notícias do portal.', '<a class="btn" href="/" data-link>Ir para o início</a>')}</div>`; return; }
+  $app.innerHTML = `<div class="wrap">${adHtml(ad, 'top')}<nav class="crumbs" aria-label="Você está em"><a href="/" data-link>Início</a><span>Vídeos</span></nav>
+    <h1 class="page-title">Vídeos</h1>
+    <div class="grid grid--3">${items.map((p, i) => card(p, { eager: i < 2 })).join('')}</div></div>`;
 }
 
 async function viewSearch(id) {
@@ -292,6 +307,7 @@ function route() {
   const run = async () => {
     if (path === '/') return viewHome(id);
     if ((m = /^\/categoria\/([a-z0-9-]+)$/.exec(path))) { const c = categoryBySlug(m[1]); return c ? viewCategory(id, c) : view404(); }
+    if (path === '/videos') return viewVideos(id);
     if (path === '/busca') return viewSearch(id);
     if (AUTH_ROUTES.has(path)) { const ui = await import('./auth-ui.js'); return ui.renderAuthRoute(path, hostFor(id)); }
     if ((m = /^\/materia\/([A-Za-z0-9_-]+)(\/.*)?$/.exec(path))) return viewPost(id, m[1]);
