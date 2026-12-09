@@ -83,6 +83,55 @@ export function buildProgress(doc = {}) {
   return { totalXp, level, xpInLevel: inLevel, xpForNext: forNext, progress, maxed: level >= MAX_LEVEL };
 }
 
+// ── Cores e gradientes por nível (app: BadgeConfig._colors/_gradients) ────
+// Uma cor sólida por nível, sem repetição — azuis frios no início, verdes,
+// dourados, róseos, roxos, até fogo e branco-dourado no topo.
+export const LEVEL_COLORS = [
+  '#90A4AE', '#64B5F6', '#42A5F5', '#29B6F6', '#26C6DA',
+  '#00BFA5', '#66BB6A', '#9CCC65', '#D4E157', '#FFD700',
+  '#FFCA28', '#FFA726', '#FF8A65', '#FF7043', '#EC407A',
+  '#F06292', '#BA68C8', '#9575CD', '#7E57C2', '#5C6BC0',
+  '#00E5FF', '#E040FB', '#D500F9', '#7C4DFF', '#FF1744',
+  '#FF3D00', '#FF6D00', '#FFC400', '#FFD54F', '#FFF176',
+];
+
+export const LEVEL_GRADIENTS = [
+  ['#546E7A', '#90A4AE'], ['#1976D2', '#64B5F6'], ['#1565C0', '#42A5F5'],
+  ['#0277BD', '#29B6F6'], ['#00838F', '#26C6DA'], ['#00695C', '#00BFA5'],
+  ['#2E7D32', '#66BB6A'], ['#558B2F', '#9CCC65'], ['#9E9D24', '#D4E157'],
+  ['#B8860B', '#FFD700'], ['#F57F17', '#FFCA28'], ['#E65100', '#FFA726'],
+  ['#D84315', '#FF8A65'], ['#BF360C', '#FF7043'], ['#880E4F', '#EC407A'],
+  ['#AD1457', '#F06292'], ['#6A1B9A', '#BA68C8'], ['#512DA8', '#9575CD'],
+  ['#4527A0', '#7E57C2'], ['#283593', '#5C6BC0'], ['#006064', '#00E5FF'],
+  ['#6A1B9A', '#E040FB'], ['#4A148C', '#D500F9'], ['#311B92', '#7C4DFF'],
+  ['#B71C1C', '#FF1744'], ['#BF360C', '#FF3D00'], ['#E65100', '#FF6D00'],
+  ['#E65100', '#FFC400'], ['#FF6D00', '#FFD54F'], ['#FF3D00', '#FFF176'],
+];
+
+export const levelColor = (level) => LEVEL_COLORS[clampLevel(level) - 1];
+export const levelGradient = (level) => LEVEL_GRADIENTS[clampLevel(level) - 1];
+
+/** O que o PRÓXIMO nível desbloqueia — cópia exata de
+ *  BadgeConfig.nextLevelUnlock(currentLevel). Devolve null no nível máximo. */
+export function nextLevelUnlock(currentLevel) {
+  if (currentLevel >= MAX_LEVEL) return null;
+  const next = currentLevel + 1;
+  if (next <= 2) return 'Cor de nível personalizada';
+  if (next <= 3) return 'Nova tag exclusiva';
+  if (next <= 4) return 'Primeiras partículas no avatar';
+  if (next <= 6) return 'Moldura animada + tag Incomum';
+  if (next <= 7) return 'Anel giratório na moldura';
+  if (next <= 9) return 'Mais partículas orbitais + tag Rara';
+  if (next <= 10) return '🏆 Glow intenso + brilho dourado';
+  if (next <= 12) return 'Tag ESPECIAL + espessura extra no anel';
+  if (next <= 15) return 'Efeitos de partículas avançados + tag ÉPICA';
+  if (next <= 18) return 'Pulso no avatar + tag HEROICA';
+  if (next <= 21) return 'Halo cósmico + estrelas orbitais + tag LENDÁRIA';
+  if (next <= 24) return 'Aura 360° dinâmica + tag MÍTICA';
+  if (next <= 27) return '✨ Marca exclusiva SUPREMA + partículas máximas';
+  return 'Título máximo de Horizonte Elite';
+}
+
 // [extensão (fração do avatar, por lado), [cor1, cor2, cor3], tier dentro da faixa (0..2)]
 export const AURA_SPECS = [
   [0.14, ['#78909C', '#64B5F6', '#CFD8DC'], 0],

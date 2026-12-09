@@ -38,8 +38,10 @@ test('cabeçalho: logo com brilho pulsante e "Horizonte" em gradiente', () => {
   assert.match(css, /\.hn-grad-text\{[^}]*background:var\(--grad-text\)/);
 });
 
-test('navegação: categoria ativa vira pílula com gradiente', () => {
-  assert.match(css, /\.catnav a\[aria-current\]\{[^}]*border-radius:999px[^}]*background:linear-gradient\(90deg,rgba\(255,107,0,\.32\),rgba\(255,107,0,\.12\)\)/);
+test('navegação: categoria ativa vira pílula com o laranja vivo do botão Buscar', () => {
+  // Mesmo gradiente sólido do botão (.btn / --grad-brand), não o translúcido
+  // anterior — sobre o fundo preto ele lia-se como marrom escuro.
+  assert.match(css, /\.catnav a\[aria-current\]\{[^}]*border-radius:999px[^}]*background:var\(--grad-brand\)/);
   // Fade nas bordas só no celular (onde a nav rola na horizontal).
   assert.match(css, /@media \(max-width:1023px\)\{\s*\/\* Fade nas bordas[^}]*\.catnav ul\{[^}]*mask-image:linear-gradient\(90deg,transparent,#000 24px/);
 });
@@ -48,6 +50,12 @@ test('drawer: brasas, borda direita luminosa e entrada escalonada', () => {
   assert.match(css, /\.drawer__panel\{[^}]*radial-gradient\(circle at 20% 10%,rgba\(255,107,0,\.14\)/);
   assert.match(css, /\.drawer__panel\{[^}]*animation:edge-glow 3s ease-in-out infinite alternate/);
   assert.match(css, /@keyframes edge-glow/);
+  // Borda direita laranja (não cinza): a barra de rolagem fina e escura não
+  // pode cobrir o brilho da borda.
+  assert.match(css, /\.drawer__panel\{[^}]*border-right:1px solid rgba\(255,107,0,\.45\)/);
+  assert.match(css, /\.drawer__panel\{[^}]*scrollbar-width:thin;scrollbar-color:rgba\(255,107,0,\.45\) transparent/);
+  assert.match(css, /\.drawer__panel::-webkit-scrollbar\{width:6px\}/);
+  assert.match(css, /\.drawer__panel::-webkit-scrollbar-thumb\{background:rgba\(255,107,0,\.45\);border-radius:999px\}/);
   assert.match(css, /@keyframes drawer-in\{from\{opacity:0;transform:translateX\(-8px\)\}to\{opacity:1;transform:none\}\}/);
   assert.match(css, /\.drawer\.open \.drawer__item\{animation:drawer-in \.3s ease both\}/);
   assert.match(css, /\.drawer\.open nav li:nth-child\(7\) \.drawer__item\{animation-delay:\.39s\}/);
@@ -55,7 +63,7 @@ test('drawer: brasas, borda direita luminosa e entrada escalonada', () => {
 
 test('cartões: zoom da imagem, elevação, overlay e selo em gradiente', () => {
   assert.match(css, /\.card__img img,\.row__img img\{transition:transform \.35s ease\}/);
-  assert.match(css, /\.card:hover \.card__img img,\.row:hover \.row__img img\{transform:scale\(1\.05\)\}/);
+  assert.match(css, /\.card:hover \.card__img img,\.row:hover \.row__img img\{transform:scale\(1\.1\)\}/);
   assert.match(css, /\.card:hover\{[^}]*transform:translateY\(-2px\)/);
   assert.match(css, /\.row:hover\{[^}]*transform:translateY\(-2px\)/);
   // cardOverlay do app: transparente → rgba(0,0,0,.5) na base da imagem.

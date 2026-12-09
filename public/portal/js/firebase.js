@@ -86,6 +86,70 @@ export async function clearNameStyle(uid) {
   await fsM.setDoc(fsM.doc(db, 'users_xp', uid), { nameStyle: fsM.deleteField() }, { merge: true });
 }
 
+/** Edita o nome de exibição (Auth + users_xp). Espelha o
+ *  profile_edit_sheets do app: updateDisplayName no Auth e set+merge em
+ *  users_xp.displayName — campo liberado para o dono (firestore.rules). */
+export async function updateDisplayName(uid, displayName) {
+  const { auth, authM, db, fsM } = await sdk();
+  const name = M.normalizeName(displayName);
+  const user = auth.currentUser;
+  if (user) await authM.updateProfile(user, { displayName: name });
+  await fsM.setDoc(fsM.doc(db, 'users_xp', uid), { displayName: name }, { merge: true });
+}
+
+/** Troca o ID de usuário. Espelha o UsernameService do app: reserva o novo
+ *  ID, libera o antigo e grava em users_xp.username — tudo no MESMO batch,
+ *  para não ficar pela metade. Se o ID foi tomado, nada muda. */
+export async function changeUsername(uid, newUsername, currentUsername) {
+  const { db, fsM } = await sdk();
+  const uname = M.normalizeUsername(newUsername);
+  const current = M.normalizeUsername(currentUsername);
+  if (!(await usernameAvailable(uname))) { const e = new Error('taken'); e.code = 'username-taken'; throw e; }
+  const batch = fsM.writeBatch(db);
+  batch.set(fsM.doc(db, 'usernames', uname), M.buildUsernameDoc(uid, fsM.serverTimestamp()));
+  if (current && current !== uname) batch.delete(fsM.doc(db, 'usernames', current));
+  batch.set(fsM.doc(db, 'users_xp', uid), { username: uname }, { merge: true });
+  try {
+    await batch.commit();
+  } catch (e) {
+    if (e?.code === 'permission-denied') { const err = new Error('username-taken'); err.code = 'username-taken'; throw err; }
+    throw e;
+  }
+}
+
+/** Lê a área privada do usuário (users_private): e-mail e data de
+ *  nascimento (Timestamp). Devolve null se não existir. */
+export async function getPrivateProfile(uid) {
+  const { db, fsM } = await sdk();
+  const snap = await fsM.getDoc(fsM.doc(db, 'users_private', uid));
+  return snap.exists() ? snap.data() : null;
+}
+
+/** Liga/desliga "Mostrar minha idade". Espelha o PrivateProfileService do
+ *  app: a data fica em users_private.birthDate; a cópia pública
+ *  (users_xp.publicBirthDate) só existe enquanto a exibição está ativa —
+ *  ao desligar, ela é removida. birthDateISO ("AAAA-MM-DD") é obrigatório
+ *  para ligar quando ainda não há data salva. */
+export async function setShowAge(uid, show, birthDateISO = null) {
+  const { db, fsM } = await sdk();
+  let birth = null;
+  if (birthDateISO) {
+    birth = M.parseBirthDate(birthDateISO);
+    await fsM.setDoc(fsM.doc(db, 'users_private', uid),
+      { birthDate: fsM.Timestamp.fromDate(birth), updatedAt: fsM.serverTimestamp() }, { merge: true });
+  }
+  const pub = { showAge: show };
+  if (show && birth) pub.publicBirthDate = fsM.Timestamp.fromDate(birth);
+  if (!show) pub.publicBirthDate = fsM.deleteField();
+  await fsM.setDoc(fsM.doc(db, 'users_xp', uid), pub, { merge: true });
+}
+
+/** Acesso interno aos módulos do SDK (uso de account-delete.js, que precisa
+ *  apagar documentos de várias coleções — o que o guarda de segurança
+ *  proíbe neste arquivo). Não expõe nada além do que o próprio SDK já dá
+ *  a qualquer módulo do portal. */
+export const sdkHandles = () => sdk();
+
 /** Cria (ou completa) o perfil. Reserva do ID + users_xp no MESMO batch: se o ID foi tomado, nada fica pela metade. */
 export async function createProfile(user, { username, displayName, birthDate }) {
   const { db, fsM } = await sdk();

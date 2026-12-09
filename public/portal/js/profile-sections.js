@@ -7,6 +7,9 @@
 // O resgate da recompensa NÃO está aqui: o portal só mostra o progresso.
 // O app resgata client-side e o portal precisaria de um endpoint no Worker
 // para resgatar com segurança — fora desta etapa.
+import { levelColor, levelGradient, levelTitle, nextLevelUnlock, MAX_LEVEL } from './levels.js';
+import { isPremiumActive, premiumExpiresAtMs } from './name-style.js';
+import { ageOn, parseBirthDate, MIN_AGE } from './user-model.js';
 
 export function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,6 +38,7 @@ const ICONS = {
   star: '<path d="M12 2.8l2.8 5.7 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 2.9 1.1-6.3L2.9 9.4l6.3-.9L12 2.8z"/>',
   crown: '<path d="M3 8.2l4.2 3.8L12 6l4.8 6 4.2-3.8L19.4 18H4.6L3 8.2z"/><path d="M5.5 21h13"/>',
   gem: '<path d="M7 3h10l4 6-9 12L3 9l4-6z"/><path d="M3 9h18M9.3 3L12 9l2.7-6M12 9v12"/>',
+  bolt: '<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>',
   check: '<path d="M4 12.5l5 5L20 6.5"/>',
 };
 
@@ -167,4 +171,154 @@ export function emblemsHtml(xp) {
     ${unlocked.length ? `${sectionLabel('OBTIDOS', '#43B581')}<div class="pf-medal-grid">${unlocked.map(medal).join('')}</div>` : ''}
     ${locked.length ? `${sectionLabel('BLOQUEADOS', '#333333')}<div class="pf-medal-grid">${locked.map(medal).join('')}</div>` : ''}
   </section>`;
+}
+
+// ---------------------------------------------------------------------------
+// Prévia do próximo nível (app: profile_screen.dart _buildNextLevelPreview).
+// Recebe o progresso já calculado (levels.buildProgress): {level, xpInLevel,
+// xpForNext, maxed}. No nível máximo, card de conquista máxima em vez de
+// repetir o nível atual como se fosse o próximo.
+// Adaptação: o círculo do app mostra o ícone FontAwesome do nível; o portal
+// não usa FontAwesome e mostra o número do próximo nível no círculo.
+// ---------------------------------------------------------------------------
+export function nextLevelPreviewHtml(p) {
+  const level = Math.min(MAX_LEVEL, Math.max(1, Math.trunc(Number(p?.level) || 1)));
+  const color = levelColor(level);
+  if (p?.maxed || level >= MAX_LEVEL) {
+    return `<section class="pf-panel pf-next" aria-label="Nível máximo" style="background:linear-gradient(135deg, ${color}1a, ${color}08);border-color:${color}4d">
+      <div class="pf-next__row">
+        <span class="pf-next__disc" style="background:linear-gradient(135deg, ${levelGradient(level)[0]}, ${levelGradient(level)[1]});box-shadow:0 0 10px ${color}80">${iconSvg('crown')}</span>
+        <span class="pf-next__body">
+          <span class="pf-next__title" style="color:${color}">Nível máximo alcançado!</span>
+          <span class="pf-next__unlock">🏆 Você chegou ao topo do Horizonte News</span>
+        </span>
+      </div>
+    </section>`;
+  }
+  const next = level + 1;
+  const nextColor = levelColor(next);
+  const [g0, g1] = levelGradient(next);
+  const remaining = Math.max(0, Math.trunc(Number(p?.xpForNext) || 0) - Math.trunc(Number(p?.xpInLevel) || 0));
+  return `<section class="pf-panel pf-next" aria-label="Próximo nível" style="background:linear-gradient(135deg, ${nextColor}14, ${nextColor}08);border-color:${nextColor}40">
+    <div class="pf-next__row">
+      <span class="pf-next__disc" style="background:linear-gradient(135deg, ${g0}, ${g1});box-shadow:0 0 10px ${nextColor}80">${next}</span>
+      <span class="pf-next__body">
+        <span class="pf-next__title" style="color:${nextColor}">Próximo nível: ${escapeHtml(levelTitle(next))}</span>
+        <span class="pf-next__unlock">🎁 Desbloqueia: ${escapeHtml(nextLevelUnlock(level))}</span>
+      </span>
+      <span class="pf-next__pill" style="background:linear-gradient(135deg, ${g0}, ${g1})">${remaining} XP</span>
+    </div>
+  </section>`;
+}
+
+// ---------------------------------------------------------------------------
+// Seção Premium (app: lib/widgets/premium_profile_section.dart).
+// Sem plano → banner "Seja Premium" (gradiente dourado #F2B705→#E08E00);
+// com plano → cartão "Minha assinatura" (PRO azul / ULTRA dourado, com o
+// selo do tier e a validade no formato do app, DD/MM/AAAA). O Premium é
+// gerenciado no aplicativo (Google Play): o portal não vende nem inventa
+// planos — só mostra o estado real do documento users_xp.
+// ---------------------------------------------------------------------------
+export const PREMIUM_TIERS = {
+  pro: { label: 'PRO', accent: '#4C8DFF', gradient: ['#4C8DFF', '#2E5FE8'], icon: 'bolt' },
+  ultra: { label: 'ULTRA', accent: '#F2B705', gradient: ['#F2B705', '#E08E00'], icon: 'crown' },
+};
+
+/** DD/MM/AAAA, igual a formatDatePt do app (subscription_state_service.dart). */
+export function formatDatePt(ms) {
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
+}
+
+export function premiumSectionHtml(xp, now = Date.now()) {
+  if (!isPremiumActive(xp, now)) {
+    return `<section class="pf-panel pf-premium" aria-label="Premium">
+      <div class="pf-premium__offer" style="background:linear-gradient(90deg, #F2B705, #E08E00)">
+        <span class="pf-premium__disc">${iconSvg('crown')}</span>
+        <span class="pf-premium__body">
+          <span class="pf-premium__title">Seja Premium</span>
+          <span class="pf-premium__sub">Suba de nível mais rápido e remova anúncios</span>
+        </span>
+      </div>
+      <p class="pf-panel__note">Assinatura gerenciada no aplicativo Horizonte News.</p>
+    </section>`;
+  }
+  const tier = PREMIUM_TIERS[xp.premiumTier] || PREMIUM_TIERS.pro;
+  const until = premiumExpiresAtMs(xp);
+  const subtitle = xp.premiumSource === 'play'
+    ? (until != null ? `Ativo até ${formatDatePt(until)}` : 'Ativo')
+    : (until != null
+      ? `${xp.premiumTrial === true ? 'Cortesia de teste' : 'Cortesia'} até ${formatDatePt(until)}`
+      : 'Plano ativo');
+  return `<section class="pf-panel pf-premium" aria-label="Minha assinatura">
+    <div class="pf-premium__card" style="border-color:${tier.accent}73;box-shadow:0 0 18px ${tier.accent}1a;background:linear-gradient(135deg, ${tier.accent}29, #0A0A0A)">
+      <span class="pf-premium__disc" style="background:linear-gradient(135deg, ${tier.gradient[0]}, ${tier.gradient[1]})">${iconSvg(tier.icon)}</span>
+      <span class="pf-premium__body">
+        <span class="pf-premium__title">Minha assinatura
+          <span class="pf-premium__chip" style="color:${tier.accent};background:${tier.accent}2e;border-color:${tier.accent}99">${tier.label}</span>
+        </span>
+        <span class="pf-premium__sub">${escapeHtml(subtitle)}</span>
+      </span>
+    </div>
+    <p class="pf-panel__note">Assinatura gerenciada no aplicativo Horizonte News.</p>
+  </section>`;
+}
+
+// ---------------------------------------------------------------------------
+// Ações de conta (app: profile_screen.dart _buildAccountActions + settings).
+// Casca estática (não entra no repaint ao vivo): editar nome, editar ID,
+// "Mostrar minha idade", sair e excluir a conta. A fiação (listeners e
+// chamadas ao Firestore) fica em auth-ui.js; aqui só o HTML.
+// O portal não tem tela de Configurações (Etapa 5): o botão do app vira os
+// dois formulários inline de edição + o seletor de idade.
+// ---------------------------------------------------------------------------
+export function accountActionsHtml() {
+  return `<section class="panel pf-account" aria-label="Conta">
+    <h2 class="panel__h">Conta</h2>
+    <div class="pf-account__rows">
+      <button type="button" class="pf-account__row" id="acc-edit-name"><span>Editar nome</span><span class="muted">Nome de exibição</span></button>
+      <button type="button" class="pf-account__row" id="acc-edit-username"><span>Editar ID</span><span class="muted">Seu @ de usuário</span></button>
+      <div class="pf-account__row pf-account__row--age">
+        <label class="check"><input type="checkbox" id="acc-show-age"> Mostrar minha idade</label>
+        <span class="muted pf-account__hint">Sua idade aparece no seu perfil público.</span>
+      </div>
+      <div class="pf-account__birth" id="acc-birth" hidden>
+        <div class="field"><label for="acc-birth-date">Data de nascimento</label>
+          <input id="acc-birth-date" name="acc-birth-date" type="date">
+          <p class="field__err" id="err-acc-birth-date" role="alert" hidden></p></div>
+        <button class="btn" id="acc-birth-save" type="button">Salvar e mostrar idade</button>
+      </div>
+    </div>
+    <form id="acc-name-form" class="pf-account__form" hidden novalidate>
+      <div class="field"><label for="acc-name">Nome de exibição</label>
+        <input id="acc-name" name="acc-name" type="text" autocomplete="name" maxlength="40" required>
+        <p class="field__err" id="err-acc-name" role="alert" hidden></p></div>
+      <div class="pf-account__form-actions"><button class="btn" type="submit">Salvar nome</button>
+      <button class="btn btn--ghost" type="button" data-cancel>Cancelar</button></div>
+    </form>
+    <form id="acc-username-form" class="pf-account__form" hidden novalidate>
+      <div class="field"><label for="acc-username">ID de usuário</label>
+        <input id="acc-username" name="acc-username" type="text" autocomplete="username" maxlength="20" autocapitalize="off" spellcheck="false" required>
+        <p class="field__hint">3 a 20 caracteres: letras minúsculas, números e _.</p>
+        <p class="field__err" id="err-acc-username" role="alert" hidden></p></div>
+      <p class="field__status" id="acc-username-status" aria-live="polite"></p>
+      <div class="pf-account__form-actions"><button class="btn" type="submit">Salvar ID</button>
+      <button class="btn btn--ghost" type="button" data-cancel>Cancelar</button></div>
+    </form>
+    <p class="pf-account__msg muted" id="acc-msg" role="status" aria-live="polite"></p>
+    <div class="pf-account__danger">
+      <a class="btn btn--ghost" href="/ranking" data-link>Ver ranking</a>
+      <button class="btn btn--ghost" id="logout" type="button">Sair da conta</button>
+      <button class="btn btn--danger" id="acc-delete" type="button">Excluir minha conta</button>
+    </div>
+  </section>`;
+}
+
+/** A idade pode ser exibida? Regra do app: no mínimo 16 anos completos. */
+export function canShowAge(birthISO, today = new Date()) {
+  const parsed = parseBirthDate(birthISO);
+  if (!parsed) return false;
+  const local = new Date(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate());
+  return ageOn(local, today) >= MIN_AGE;
 }
