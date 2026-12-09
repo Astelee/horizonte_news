@@ -6,6 +6,8 @@
 //                                executar JavaScript para entender a página)
 //   GET /sitemap.xml             início, categorias, páginas e as 1000 matérias mais recentes
 //   GET /sitemap-news.xml        matérias das últimas 48 h (formato Google News)
+//   GET /portal-feed.json        dados da home/categorias/vídeos/mais lidas/banner, em cache no
+//                                Cloudflare (poupa as leituras gratuitas do Firestore)
 //
 // O HTML-base vem do próprio Firebase Hosting (/index.html); o Worker só injeta as tags
 // e o texto da matéria. Depois de carregar, o JavaScript do portal assume a página.
@@ -24,7 +26,7 @@ export const CATEGORIES = [
   ['Chorozinho', 'chorozinho'], ['Ceará', 'ceara'], ['Brasil', 'brasil'], ['Mundo', 'mundo'],
   ['Esportes', 'esportes'], ['Saúde', 'saude'], ['Entretenimento', 'entretenimento'],
 ];
-const PAGES = ['sobre', 'contato', 'anuncie', 'privacidade', 'termos'];
+const PAGES = ['videos', 'sobre', 'contato', 'anuncie', 'privacidade', 'termos'];
 
 const CACHE_OK = 300; // segundos
 const CACHE_404 = 60;
@@ -171,6 +173,77 @@ export function renderNotFoundPage({ template, host }) {
   return injectPage(template, { headTags, bodyHtml: null });
 }
 
+// ── Feed JSON do portal (home, categorias, vídeos, mais lidas, banner) ───────
+const FEED_FIELDS = ['titulo', 'resumo', 'categoria', 'capaUrl', 'capaAspectRatio', 'videoUrl', 'publicadoEm', 'criadoEm', 'autorNome', 'patrocinado', 'patrocinador'];
+const feedItem = (d) => ({
+  id: d.id, titulo: d.titulo || '', resumo: d.resumo || '', categoria: typeof d.categoria === 'string' ? d.categoria : '',
+  capaUrl: d.capaUrl || '', capaAspectRatio: typeof d.capaAspectRatio === 'number' ? d.capaAspectRatio : null,
+  videoUrl: d.videoUrl || '', publicadoEm: iso(d.publicadoEm) || iso(d.criadoEm), autorNome: d.autorNome || '',
+  patrocinado: d.patrocinado === true, patrocinador: d.patrocinado === true ? String(d.patrocinador || '') : '',
+});
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const TTL = { feed: 120, videos: 900, mais: 600, ad: 300, destaque: 120, anuncios: 300 };
+export const AD_SLOTS = ['top', 'feed', 'side', 'article', 'footer'];
+
+/** Só parâmetros conhecidos entram na chave do cache (ninguém contorna o cache com parâmetros inventados). */
+export function parseFeedParams(url) {
+  const q = url.searchParams;
+  const tipo = ['feed', 'videos', 'mais', 'ad', 'destaque', 'anuncios'].includes(q.get('tipo')) ? q.get('tipo') : 'feed';
+  const out = { tipo };
+  if (tipo === 'feed') {
+    const cat = q.get('categoria') || '';
+    if (cat) { if (!CATEGORIES.some(([n]) => n === cat)) return null; out.categoria = cat; }
+    out.limit = clamp(parseInt(q.get('limit'), 10) || 40, 1, 60);
+    const b = q.get('before') ? new Date(q.get('before')) : null;
+    if (b && !Number.isNaN(b.getTime())) { b.setMilliseconds(0); out.before = b.toISOString(); }
+  }
+  return out;
+}
+const feedKey = (p) => Object.keys(p).sort().map((k) => `${k}=${encodeURIComponent(p[k])}`).join('&');
+
+async function buildFeed(fs, p) {
+  if (p.tipo === 'feed') {
+    const posts = await fs.queryRecent('noticias', {
+      where: [['status', 'publicado'], ...(p.categoria ? [['categoria', p.categoria]] : [])],
+      orderBy: 'publicadoEm', limit: p.limit, select: FEED_FIELDS, before: p.before ? new Date(p.before) : null,
+    });
+    return { posts: posts.map(feedItem) };
+  }
+  if (p.tipo === 'videos') {
+    const posts = await fs.queryRecent('noticias', { where: [['status', 'publicado']], orderBy: 'publicadoEm', limit: 120, select: FEED_FIELDS });
+    return { posts: posts.filter((d) => d.videoUrl).slice(0, 24).map(feedItem) };
+  }
+  if (p.tipo === 'mais') {
+    const views = await fs.queryRecent('post_views', { orderBy: 'totalViews', limit: 10, select: ['totalViews'] });
+    const docs = await Promise.all(views.map((v) => fs.get(`noticias/${v.id}`).catch(() => null)));
+    return { posts: docs.filter((d) => d && d.status === 'publicado').slice(0, 6).map(feedItem) };
+  }
+  if (p.tipo === 'destaque') {
+    // Notícias marcadas como destaque no painel do app (campo `destaque`). Só igualdades: não exige índice novo.
+    const posts = await fs.queryRecent('noticias', { where: [['status', 'publicado'], ['destaque', true]], limit: 20, select: FEED_FIELDS });
+    posts.sort((a, b) => (b.publicadoEm?.getTime?.() || 0) - (a.publicadoEm?.getTime?.() || 0));
+    return { posts: posts.slice(0, 5).map(feedItem) };
+  }
+  if (p.tipo === 'anuncios') {
+    // app_config/portal_ads: um mapa por espaço. Espaço ausente = não configurado (o portal usa o banner padrão);
+    // espaço presente mas desligado/inválido = null (nada aparece).
+    const cfg = (await fs.get('app_config/portal_ads')) || {};
+    const slots = {};
+    for (const id of AD_SLOTS) {
+      const s = cfg[id];
+      if (!s || typeof s !== 'object') continue;
+      const okImg = /^https:\/\//i.test(s.imageUrl || ''), okLink = !s.linkUrl || /^https?:\/\//i.test(s.linkUrl);
+      slots[id] = s.enabled === true && okImg && okLink
+        ? { name: String(s.name || 'Anunciante'), image: s.imageUrl, link: s.linkUrl || '' } : null;
+    }
+    return { slots };
+  }
+  // ad: banner do parceiro (mesma regra do app: adsBarMode = 'partner')
+  const cfg = (await fs.get('app_config/global')) || {};
+  const ok = cfg.adsBarMode === 'partner' && /^https:\/\//i.test(cfg.adsPartnerImageUrl || '') && /^https?:\/\//i.test(cfg.adsPartnerLinkUrl || '');
+  return { ad: ok ? { name: cfg.adsPartnerName || 'Parceiro', image: cfg.adsPartnerImageUrl, link: cfg.adsPartnerLinkUrl } : null };
+}
+
 // ── Handler ─────────────────────────────────────────────────────────────────
 const defaultCache = () => (typeof caches !== 'undefined' ? caches.default : null);
 
@@ -194,6 +267,26 @@ export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch
   return async function handlePortal(request, path) {
     const head = request.method === 'HEAD';
     const send = (body, status, headers) => new Response(head ? null : body, { status, headers });
+
+    // Feed JSON (cache no Cloudflare)
+    if (path === '/portal-feed.json') {
+      const params = parseFeedParams(new URL(request.url));
+      const jsonHeaders = (ttl) => ({ 'content-type': 'application/json; charset=utf-8', 'cache-control': `public, max-age=30, s-maxage=${ttl}` });
+      if (!params) return send('{"error":"categoria_invalida"}', 400, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      const keyReq = new Request(`${new URL(request.url).origin}/portal-feed.json?${feedKey(params)}`, { method: 'GET' });
+      const hit = await fromCache(keyReq);
+      if (hit) return head ? new Response(null, hit) : hit;
+      let data;
+      try { data = await buildFeed(fs, params); }
+      catch (e) {
+        console.error('feed: falha ao ler Firestore', e);
+        return send('{"error":"indisponivel"}', 503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '60' });
+      }
+      const body = JSON.stringify(data);
+      const res = new Response(body, { status: 200, headers: jsonHeaders(TTL[params.tipo]) });
+      await toCache(keyReq, res);
+      return send(body, 200, res.headers);
+    }
 
     // Sitemaps
     if (path === '/sitemap.xml' || path === '/sitemap-news.xml') {
