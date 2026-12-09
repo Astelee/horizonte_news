@@ -5,7 +5,8 @@
 // - Mais Lidas → / (a home mostra "Mais acessadas").
 // - Fale Conosco foi omitido: duplicaria Atendimento, que já aponta para /contato.
 // - Configurações omitida: o portal não tem página de configurações; a conta é gerenciada em /perfil.
-// - Pet e Notícias Salvas omitidos: não existem no portal (o drawer mantém "Baixar o app").
+// - Pet → /pets (existe no portal desde a etapa "Pets no portal").
+// - Notícias Salvas omitida: não existe no portal (o drawer mantém "Baixar o app").
 // - Administração omitida: o portal não tem detecção de admin nem painel admin web.
 import { buildProgress } from './levels.js';
 
@@ -22,6 +23,7 @@ const normPath = (p) => {
 const MAIN = [
   { id: 'inicio', label: 'Início', href: '/', icon: 'home' },
   { id: 'perfil', label: 'Meu Perfil', href: '/perfil', icon: 'user', badge: 'level' },
+  { id: 'pet', label: 'Pet', href: '/pets', icon: 'paw' },
   { id: 'checkin', label: 'Check-in Diário', href: '/perfil', icon: 'calendar', badge: 'streak' },
   { id: 'ranking', label: 'Ranking', href: '/ranking', icon: 'trophy' },
   { id: 'busca', label: 'Pesquisar', href: '/busca', icon: 'search' },

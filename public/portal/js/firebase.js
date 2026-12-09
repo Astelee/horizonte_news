@@ -59,6 +59,17 @@ export async function watchXpProfile(uid, cb) {
   return fsM.onSnapshot(fsM.doc(db, 'users_xp', uid), (s) => cb(s.exists() ? s.data() : null), () => cb(null));
 }
 
+/** Equipa um pet (ou remove, com petId null). Espelha o setEquippedPet do app
+ *  (lib/services/xp_service.dart): mesmo campo users_xp.equippedPetId, com
+ *  set+merge (o app faz igual); a trava de nível é client-side (as rules
+ *  não validam nível aqui). */
+export async function setEquippedPet(uid, petId) {
+  const { db, fsM } = await sdk();
+  const ref = fsM.doc(db, 'users_xp', uid);
+  if (petId == null) await fsM.setDoc(ref, { equippedPetId: fsM.deleteField() }, { merge: true });
+  else await fsM.setDoc(ref, { equippedPetId: petId }, { merge: true });
+}
+
 /** Cria (ou completa) o perfil. Reserva do ID + users_xp no MESMO batch: se o ID foi tomado, nada fica pela metade. */
 export async function createProfile(user, { username, displayName, birthDate }) {
   const { db, fsM } = await sdk();

@@ -5,6 +5,7 @@ import * as M from './user-model.js';
 import * as F from './firebase.js';
 import { buildProgress, clampLevel, levelTitle, rarityLabel, levelFromXp } from './levels.js';
 import { auraExtent, activateAuras } from './aura.js';
+import { petCardHtml, paintPetCanvases } from './pets.js';
 import { esc, imgUrl } from './render.js';
 
 const PROTECTED_NEXT = /^\/(?!\/)[A-Za-z0-9/_\-?=&%.]*$/;
@@ -315,6 +316,7 @@ function liveProfileHtml(d, user, rank) {
       <div class="xpcard__top"><strong>${nf(p.totalXp)} XP</strong><span class="muted">Nível ${p.level}${p.maxed ? '' : ` → ${p.level + 1}`}</span></div>
       <div class="xpbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p.progress * 100)}"><span style="width:${(p.progress * 100).toFixed(1)}%"></span></div>
       <p class="muted">${next}</p></section>
+    ${petCardHtml(d)}
     <section class="stats" aria-label="Estatísticas">
       ${stat('Posição no ranking', rank ? `#${nf(rank)}` : '—')}${stat('Tempo online', fmtTime(num(d.totalSecondsOnline)))}
       ${stat('Matérias lidas', nf(num(stats.articlesRead)))}${stat('Compartilhadas', nf(num(stats.articlesShared)))}
@@ -340,7 +342,7 @@ async function viewProfile(host, user, initial) {
     <div class="profile__actions"><a class="btn btn--ghost" href="/ranking" data-link>Ver ranking</a><button class="btn btn--ghost" id="logout">Sair da conta</button></div></div>`;
   const live = document.getElementById('live');
   let rank = null, lastXp = -1;
-  const paint = (d) => { if (d) { live.innerHTML = liveProfileHtml(d, user, rank); activateAuras(live); } };
+  const paint = (d) => { if (d) { live.innerHTML = liveProfileHtml(d, user, rank); activateAuras(live); paintPetCanvases(live); } };
   paint(initial);
   const refreshRank = async (d) => {
     if (!d || num(d.totalXp) === lastXp) return; lastXp = num(d.totalXp);
