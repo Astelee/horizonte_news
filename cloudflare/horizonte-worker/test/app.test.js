@@ -6,7 +6,7 @@ import { bytesToBase64, utf8 } from '../src/util.js';
 
 async function setup(envOverrides = {}) {
   const { issue, verifier } = await makeTokenIssuer();
-  const calls = { notify: [], billing: [], rtdn: [], xp: [] };
+  const calls = { notify: [], billing: [], rtdn: [], xp: [], xpNew: [] };
   const notify = new Proxy({}, {
     get: (_t, name) => async (caller, body) => {
       calls.notify.push([String(name), caller.uid, body]);
@@ -23,7 +23,14 @@ async function setup(envOverrides = {}) {
       return { handled: true };
     },
   };
-  const xp = { async like(caller, body) { calls.xp.push([caller.uid, body]); return { ok: true, credited: true }; } };
+  const xp = {
+    async like(caller, body) { calls.xp.push([caller.uid, body]); return { ok: true, credited: true }; },
+    async read(caller, body) { calls.xpNew.push(['read', caller.uid, body]); return { ok: true, credited: true }; },
+    async share(caller, body) { calls.xpNew.push(['share', caller.uid, body]); return { ok: true, credited: true }; },
+    async comment(caller, body) { calls.xpNew.push(['comment', caller.uid, body]); return { ok: true, credited: true }; },
+    async checkin(caller, body) { calls.xpNew.push(['checkin', caller.uid, body]); return { ok: true, credited: true }; },
+    async recover(caller, body) { calls.xpNew.push(['recover', caller.uid, body]); return { ok: true, credited: true }; },
+  };
   const env = { ANDROID_PACKAGE_NAME: 'com.astelee.horizonte_news', RTDN_SHARED_SECRET: 's3gredo', ...envOverrides };
   const app = createApp({ env, verifyIdToken: verifier, notify, billing, xp });
   const post = (path, body, headers = {}) =>
@@ -147,4 +154,31 @@ test('rota de XP de curtida exige login e usa o uid do token', async () => {
   const res = await authed('/v1/xp/like', { postId: 'p', commentId: 'c', uid: 'alguem' }, 'curtidor');
   assert.equal(res.status, 200);
   assert.equal(calls.xp[0][0], 'curtidor');
+});
+test('rotas de XP (read/share/comment/checkin/recover) exigem login e usam o uid do token', async () => {
+  const { post, authed, calls } = await setup();
+  for (const route of ['read', 'share', 'comment', 'checkin', 'checkin/recover']) {
+    assert.equal((await post(`/v1/xp/${route}`, {})).status, 401);
+  }
+  const res = await authed('/v1/xp/read', { postId: 'p', uid: 'alguem' }, 'leitor');
+  assert.equal(res.status, 200);
+  assert.deepEqual(calls.xpNew[0], ['read', 'leitor', { postId: 'p', uid: 'alguem' }]);
+  await authed('/v1/xp/share', { postId: 'p' }, 'leitor');
+  await authed('/v1/xp/comment', { postId: 'p', commentId: 'c' }, 'leitor');
+  await authed('/v1/xp/checkin', { date: '2026-12-09' }, 'leitor');
+  await authed('/v1/xp/checkin/recover', { date: '2026-12-08', today: '2026-12-09' }, 'leitor');
+  assert.deepEqual(calls.xpNew.map((c) => c[0]), ['read', 'share', 'comment', 'checkin', 'recover']);
+  assert.ok(calls.xpNew.every((c) => c[1] === 'leitor'));
+});
+
+test('limite de requisições de XP é um só para todas as /v1/xp/* (60/min por uid)', async () => {
+  const { authed } = await setup();
+  let last;
+  for (let i = 0; i < 60; i++) last = await authed('/v1/xp/read', {});
+  assert.equal(last.status, 200);
+  assert.equal((await authed('/v1/xp/read', {})).status, 429);
+  // /v1/xp/like compartilha o mesmo limitador
+  assert.equal((await authed('/v1/xp/like', { postId: 'p', commentId: 'c' })).status, 429);
+  // outro usuário não é afetado
+  assert.equal((await authed('/v1/xp/read', {}, 'outroUsuario')).status, 200);
 });

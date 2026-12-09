@@ -17,7 +17,8 @@ export function fakeFirestore(seed = {}) {
       return docs.has(path) ? withId(path) : null;
     },
     async list(col) {
-      return [...docs.keys()].filter((p) => p.startsWith(`${col}/`) && p.split('/').length === 2).map(withId);
+      const depth = col.split('/').length;
+      return [...docs.keys()].filter((p) => p.startsWith(`${col}/`) && p.split('/').length === depth + 1).map(withId);
     },
     async query(col, where) {
       return [...docs.keys()]
