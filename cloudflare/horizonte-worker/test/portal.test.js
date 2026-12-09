@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/index.js';
-import { createPortalHandler, renderSitemap, renderNewsSitemap, contentToParagraphs, slugify } from '../src/portal.js';
+import { createPortalHandler, renderSitemap, renderNewsSitemap, contentToParagraphs, slugify, normalizeCategories } from '../src/portal.js';
 import { fakeFirestore } from './helpers.js';
 
 const TEMPLATE = `<!DOCTYPE html><html lang="pt-BR"><head>
@@ -278,4 +278,55 @@ test('feed: anúncios por espaço — ausente, ativo, desligado e inválido', as
   const partial = await (await makeFeed({ 'app_config/portal_ads': { top: cfg.top } }).get('?tipo=anuncios')).json();
   assert.deepEqual(Object.keys(partial.slots), ['top']); // espaços não salvos ficam ausentes
   assert.match((await makeFeed({}).get('?tipo=anuncios')).headers.get('cache-control'), /s-maxage=300/);
+});
+
+// ── Categorias dinâmicas (coleção `categories`) ─────────────────────────────
+test('normalizeCategories: ordena por order, ignora inativo e inválido, usa o id como slug', () => {
+  assert.deepEqual(normalizeCategories([
+    { id: 'b', name: 'B', slug: 'b', order: 2, active: true },
+    { id: 'a', name: 'A', order: 1, active: true },           // slug vem do id
+    { id: 'c', name: 'C', slug: 'c', active: false },          // inativo fora
+    { id: 'd', name: '', slug: 'd' },                          // sem nome fora
+    { id: 'Slug Inválido', name: 'E', slug: 'Também Inválido!' }, // slug e id inválidos fora
+    { id: 'f', name: 'F', slug: 'f' },                         // sem order: vai para o fim
+  ]), [['A', 'a'], ['B', 'b'], ['F', 'f']]);
+});
+
+const CAT_DOCS = {
+  'noticias/f1': { ...POST, titulo: 'F1', categoria: 'Fortaleza', publicadoEm: D(20) },
+  'noticias/f2': { ...POST, titulo: 'F2', categoria: 'Política', publicadoEm: D(19) },
+  'noticias/f3': { ...POST, titulo: 'F3', categoria: 'Horizonte', publicadoEm: D(18) },
+  'categories/fortaleza': { name: 'Fortaleza', slug: 'fortaleza', order: 11, active: true },
+  'categories/politica': { name: 'Política', slug: 'politica', order: 12, active: true },
+  'categories/velha': { name: 'Velha', slug: 'velha', order: 1, active: false },
+};
+
+test('feed: lista dinâmica valida as categorias novas e ignora a inativa', async () => {
+  const { get } = makeFeed(CAT_DOCS);
+  assert.deepEqual((await (await get('?categoria=Fortaleza')).json()).posts.map((p) => p.id), ['f1']);
+  assert.deepEqual((await (await get('?categoria=Política')).json()).posts.map((p) => p.id), ['f2']);
+  assert.equal((await get('?categoria=Velha')).status, 400); // inativa: fora da lista
+  // Com a coleção preenchida ela vira a fonte única: 'Horizonte' não está nela.
+  assert.equal((await get('?categoria=Horizonte')).status, 400);
+});
+
+test('feed: sem docs na coleção, a validação usa a lista fixa (Política ainda não existe)', async () => {
+  const { get } = makeFeed(FEED_DOCS);
+  assert.equal((await get('?categoria=Política')).status, 400);
+  assert.deepEqual((await (await get('?categoria=Ceará')).json()).posts.map((p) => p.id), ['b']);
+});
+
+test('feed: lista de categorias cai para a fixa se o Firestore falhar ao listar', async () => {
+  const { get, fs } = makeFeed(FEED_DOCS);
+  fs.list = async () => { throw new Error('x'); };
+  assert.deepEqual((await (await get('?categoria=Ceará')).json()).posts.map((p) => p.id), ['b']);
+});
+
+test('sitemap.xml: usa as categorias dinâmicas e ignora a inativa', async () => {
+  const { get } = make(CAT_DOCS);
+  const xml = await (await get('/sitemap.xml')).text();
+  assert.match(xml, /\/categoria\/fortaleza<\/loc>/);
+  assert.match(xml, /\/categoria\/politica<\/loc>/);
+  assert.equal(xml.includes('/categoria/velha'), false);
+  assert.equal(xml.includes('/categoria/horizonte'), false); // fora da lista dinâmica
 });

@@ -51,5 +51,16 @@ export const CONFIG = {
   cacheSeconds: 120,   // cache local para economizar leituras do Firestore
 };
 
-export const categoryBySlug = (slug) => CONFIG.categories.find((c) => c.slug === slug);
-export const categoryByName = (name) => CONFIG.categories.find((c) => c.name === name);
+// Lista em vigor: começa com o fallback acima e pode ser substituída pela
+// coleção `categories` (ver api.fetchCategories). Tudo que lê categorias
+// — categoryBySlug, categoryByName e, via eles, render.categoryPath —
+// usa esta lista; CONFIG.categories nunca muda e segue como fallback.
+let currentCategories = CONFIG.categories;
+export const getCategories = () => currentCategories;
+export function setCategories(list) {
+  if (Array.isArray(list) && list.length) currentCategories = list;
+  return currentCategories;
+}
+
+export const categoryBySlug = (slug) => currentCategories.find((c) => c.slug === slug);
+export const categoryByName = (name) => currentCategories.find((c) => c.name === name);

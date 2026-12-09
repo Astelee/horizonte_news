@@ -284,6 +284,19 @@ test('notícias continuam públicas para leitura; só ADM escreve', async () => 
   await assertSucceeds(userDb('adminUid').doc('noticias/n1').update({ titulo: 'X' }));
 });
 
+test('categorias: leitura pública, escrita só ADM', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc('categories/fortaleza').set({ name: 'Fortaleza', slug: 'fortaleza', order: 11, active: true });
+  });
+  await assertSucceeds(anonDb().doc('categories/fortaleza').get());
+  await assertSucceeds(anonDb().collection('categories').get());
+  await assertFails(userDb('userA').doc('categories/fortaleza').set({ name: 'X', slug: 'fortaleza', order: 1, active: true }));
+  await assertFails(anonDb().doc('categories/nova').set({ name: 'Nova', slug: 'nova', order: 99, active: true }));
+  await assertSucceeds(userDb('adminUid').doc('categories/fortaleza').update({ order: 12 }));
+  await assertSucceeds(userDb('adminUid').doc('categories/politica').set({ name: 'Política', slug: 'politica', order: 12, active: true }));
+  await assertSucceeds(userDb('adminUid').doc('categories/politica').delete());
+});
+
 test('comentários: leitura pública, inclusive consulta de grupo', async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     // Uma única instância: chamar ctx.firestore() de novo depois de usada

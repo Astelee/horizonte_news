@@ -26,6 +26,24 @@ export const CATEGORIES = [
   ['Chorozinho', 'chorozinho'], ['Ceará', 'ceara'], ['Brasil', 'brasil'], ['Mundo', 'mundo'],
   ['Esportes', 'esportes'], ['Saúde', 'saude'], ['Entretenimento', 'entretenimento'],
 ];
+const SLUG_RE = /^[a-z0-9-]+$/;
+
+/** Normaliza docs da coleção `categories` para pares [nome, slug], na ordem
+ *  de exibição. Ignora doc sem nome, com slug inválido ou inativo
+ *  (active === false); sem `order`, vai para o fim. O doc ID vale como slug
+ *  quando o campo `slug` está ausente ou inválido. */
+export function normalizeCategories(docs) {
+  const list = [];
+  for (const d of Array.isArray(docs) ? docs : []) {
+    const name = typeof d?.name === 'string' ? d.name.trim() : '';
+    const slug = typeof d?.slug === 'string' && SLUG_RE.test(d.slug) ? d.slug
+      : typeof d?.id === 'string' && SLUG_RE.test(d.id) ? d.id : '';
+    if (!name || !slug || d?.active === false) continue;
+    list.push({ name, slug, order: typeof d?.order === 'number' ? d.order : 1e9 });
+  }
+  return list.sort((a, b) => a.order - b.order).map(({ name, slug }) => [name, slug]);
+}
+
 const PAGES = ['videos', 'sobre', 'contato', 'anuncie', 'privacidade', 'termos'];
 
 const CACHE_OK = 300; // segundos
@@ -42,10 +60,10 @@ export const postSlug = (post) => slugify(post?.titulo) || 'noticia';
 const xmlEscape = (v) => String(v ?? '').replace(/[<>&"']/g, (c) =>
   ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
 const iso = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString() : '');
-const categoryOf = (post) => {
+const categoryOf = (post, categories = CATEGORIES) => {
   const name = typeof post?.categoria === 'string' ? post.categoria
     : Array.isArray(post?.categorias) ? String(post.categorias[0] || '') : '';
-  const found = CATEGORIES.find(([n]) => n === name);
+  const found = categories.find(([n]) => n === name);
   return found ? { name: found[0], slug: found[1] } : null;
 };
 
@@ -63,10 +81,10 @@ export function contentToParagraphs(content, maxChars = 60000) {
 }
 
 // ── Sitemaps ────────────────────────────────────────────────────────────────
-export function renderSitemap({ host, posts }) {
+export function renderSitemap({ host, posts, categories = CATEGORIES }) {
   const base = `https://${host}`;
   const urls = [`<url><loc>${base}/</loc><changefreq>hourly</changefreq><priority>1.0</priority></url>`];
-  for (const [, slug] of CATEGORIES) {
+  for (const [, slug] of categories) {
     urls.push(`<url><loc>${base}/categoria/${slug}</loc><changefreq>hourly</changefreq><priority>0.7</priority></url>`);
   }
   for (const p of PAGES) urls.push(`<url><loc>${base}/${p}</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>`);
@@ -129,7 +147,7 @@ function buildHead({ title, description, url, image, type = 'website', robots, p
   ].filter(Boolean).join('\n');
 }
 
-export function renderPostPage({ template, post, id, host }) {
+export function renderPostPage({ template, post, id, host, categories = CATEGORIES }) {
   const base = `https://${host}`;
   const slug = postSlug(post);
   const url = `${base}/materia/${id}/${slug}`;
@@ -138,7 +156,7 @@ export function renderPostPage({ template, post, id, host }) {
   const image = previewImage(post, host);
   const published = iso(post.publicadoEm);
   const modified = iso(post.atualizadoEm) || published;
-  const cat = categoryOf(post);
+  const cat = categoryOf(post, categories);
   const crumbs = [{ name: 'Início', path: '/' }, ...(cat ? [{ name: cat.name, path: `/categoria/${cat.slug}` }] : []), { name: title, path: `/materia/${id}/${slug}` }];
   const jsonld = {
     '@context': 'https://schema.org',
@@ -186,13 +204,13 @@ const TTL = { feed: 120, videos: 900, mais: 600, ad: 300, destaque: 120, anuncio
 export const AD_SLOTS = ['top', 'feed', 'side', 'article', 'footer'];
 
 /** Só parâmetros conhecidos entram na chave do cache (ninguém contorna o cache com parâmetros inventados). */
-export function parseFeedParams(url) {
+export function parseFeedParams(url, categories = CATEGORIES) {
   const q = url.searchParams;
   const tipo = ['feed', 'videos', 'mais', 'ad', 'destaque', 'anuncios'].includes(q.get('tipo')) ? q.get('tipo') : 'feed';
   const out = { tipo };
   if (tipo === 'feed') {
     const cat = q.get('categoria') || '';
-    if (cat) { if (!CATEGORIES.some(([n]) => n === cat)) return null; out.categoria = cat; }
+    if (cat) { if (!categories.some(([n]) => n === cat)) return null; out.categoria = cat; }
     out.limit = clamp(parseInt(q.get('limit'), 10) || 40, 1, 60);
     const b = q.get('before') ? new Date(q.get('before')) : null;
     if (b && !Number.isNaN(b.getTime())) { b.setMilliseconds(0); out.before = b.toISOString(); }
@@ -250,6 +268,23 @@ const defaultCache = () => (typeof caches !== 'undefined' ? caches.default : nul
 export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch(req), getCache = defaultCache, now = () => Date.now() }) {
   const host = env.PUBLIC_HOST || DEFAULT_HOST;
 
+  // Categorias dinâmicas (coleção `categories`), com cache em memória de ~5 min.
+  // Coleção vazia ou Firestore fora do ar = lista fixa (CATEGORIES).
+  const CAT_CACHE_MS = 5 * 60 * 1000;
+  let catCache = null, catCacheAt = 0;
+  async function loadCategories() {
+    if (catCache && now() - catCacheAt < CAT_CACHE_MS) return catCache;
+    try {
+      const list = normalizeCategories(await fs.list('categories', 100));
+      catCache = list.length ? list : CATEGORIES;
+    } catch (e) {
+      console.error('categorias: falha ao listar, usando lista fixa', e);
+      catCache = CATEGORIES;
+    }
+    catCacheAt = now();
+    return catCache;
+  }
+
   async function fromCache(request) {
     try { const c = getCache(); return c ? (await c.match(new Request(request.url, { method: 'GET' }))) || null : null; } catch { return null; }
   }
@@ -270,7 +305,7 @@ export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch
 
     // Feed JSON (cache no Cloudflare)
     if (path === '/portal-feed.json') {
-      const params = parseFeedParams(new URL(request.url));
+      const params = parseFeedParams(new URL(request.url), await loadCategories());
       const jsonHeaders = (ttl) => ({ 'content-type': 'application/json; charset=utf-8', 'cache-control': `public, max-age=30, s-maxage=${ttl}` });
       if (!params) return send('{"error":"categoria_invalida"}', 400, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       const keyReq = new Request(`${new URL(request.url).origin}/portal-feed.json?${feedKey(params)}`, { method: 'GET' });
@@ -303,7 +338,7 @@ export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch
         console.error('sitemap: falha ao ler notícias', e);
         return send('Sitemap indisponível no momento.', 503, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '120' });
       }
-      const xml = isNews ? renderNewsSitemap({ host, posts, nowMs: now() }) : renderSitemap({ host, posts });
+      const xml = isNews ? renderNewsSitemap({ host, posts, nowMs: now() }) : renderSitemap({ host, posts, categories: await loadCategories() });
       const res = new Response(xml, { status: 200, headers: {
         'content-type': 'application/xml; charset=utf-8',
         'cache-control': `public, max-age=300, s-maxage=${isNews ? 300 : 900}`,
@@ -351,7 +386,7 @@ export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch
     if (m[2] !== slug) {
       return new Response(null, { status: 301, headers: { location: `/materia/${id}/${slug}`, 'cache-control': 'public, max-age=300' } });
     }
-    const html = renderPostPage({ template: tpl.html, post, id, host });
+    const html = renderPostPage({ template: tpl.html, post, id, host, categories: await loadCategories() });
     const res = new Response(html, { status: 200, headers: htmlHeaders(CACHE_OK) });
     await toCache(request, res);
     return send(html, 200, res.headers);

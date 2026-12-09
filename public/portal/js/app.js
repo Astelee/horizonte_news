@@ -1,6 +1,6 @@
 // Roteador e telas do portal (SPA leve, sem bibliotecas).
-import { CONFIG, categoryBySlug } from './config.js';
-import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd, fetchVideos } from './api.js';
+import { CONFIG, categoryBySlug, getCategories, setCategories } from './config.js';
+import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd, fetchVideos, fetchCategories } from './api.js';
 import { esc, imgUrl, postUrl, postPath, categoryPath, fmtFull, picture, adHtml, heroSlide, card, row, rankItem,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
 import { PAGES } from './pages.js';
@@ -71,7 +71,7 @@ const stopCarousel = () => { clearInterval(carouselTimer); carouselTimer = null;
 const errorState = (retry = true) => emptyState('Não foi possível carregar as notícias',
   'Verifique sua conexão e tente novamente.', retry ? '<button class="btn" data-retry>Tentar novamente</button>' : '');
 const appCta = () => `<aside class="panel cta"><h3>Baixe o app</h3><p>Notícias e alertas no seu celular.</p><a class="btn" href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Google Play</a></aside>`;
-const catChips = () => `<div class="chips">${CONFIG.categories.map((c) => `<a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a>`).join('')}</div>`;
+const catChips = () => `<div class="chips">${getCategories().map((c) => `<a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a>`).join('')}</div>`;
 
 function sidebar(mostRead, ad) {
   const rank = mostRead.length
@@ -135,7 +135,7 @@ async function viewHome(id) {
     ${side.length ? `<div class="hero__side">${side.map(row).join('')}</div>` : ''}</section>`;
 
   const latest = rest.slice(0, 6).map(row).join('') + adHtml(ad, 'feed') + rest.slice(6).map(row).join('');
-  const groups = CONFIG.categories.map((c) => ({ c, items: feed.filter((p) => p.category === c.name).slice(0, 4) }))
+  const groups = getCategories().map((c) => ({ c, items: feed.filter((p) => p.category === c.name).slice(0, 4) }))
     .filter((g) => g.items.length >= 2).slice(0, 4);
   const sections = groups.map((g) => `<section class="block">${sectionHead(g.c.name, `/categoria/${g.c.slug}`)}<div class="grid">${g.items.map((p) => card(p)).join('')}</div></section>`).join('');
   const videos = feed.filter((p) => p.video).slice(0, 4);
@@ -407,7 +407,43 @@ if (CONFIG.searchConsoleToken) {
 }
 history.scrollRestoration = 'manual';
 initAnalytics();
-route();
+
+// Categorias gerenciáveis: o HTML estático (nav, drawer, rodapé) traz a lista
+// fixa como fallback inicial/SEO; antes da primeira tela, tenta buscar a
+// coleção `categories` e repinta as 3 navs. A corrida com timeout garante
+// que um Firestore lento nunca trave a página (segue com o fallback).
+function repaintStaticNavs() {
+  const cats = getCategories();
+  const catnav = document.querySelector('.catnav ul');
+  if (catnav) {
+    catnav.innerHTML = `<li><a href="/" data-link>Início</a></li>`
+      + cats.map((c) => `<li><a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a></li>`).join('')
+      + `<li><a href="/videos" data-link>Vídeos</a></li><li><a href="/ranking" data-link>Ranking</a></li>`;
+  }
+  const guest = document.getElementById('drawer-guest');
+  if (guest) {
+    guest.innerHTML = `<h2>Categorias</h2>`
+      + cats.map((c) => `<a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a>`).join('')
+      + `<h2>Portal</h2>`
+      + `<a href="/entrar" data-link>Entrar / Minha conta</a><a href="/videos" data-link>Vídeos</a><a href="/ranking" data-link>Ranking</a>`
+      + `<a href="/sobre" data-link>Sobre</a><a href="/contato" data-link>Contato</a><a href="/anuncie" data-link>Anuncie</a>`
+      + `<a href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Baixar o app</a>`;
+  }
+  const ftr = document.querySelector('.ftr__cats');
+  if (ftr) {
+    ftr.innerHTML = cats.map((c) => `<li><a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a></li>`).join('');
+  }
+}
+
+async function boot() {
+  const list = await Promise.race([
+    fetchCategories().catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+  ]);
+  if (list) { setCategories(list); repaintStaticNavs(); }
+  route();
+}
+boot();
 // O cabeçalho observa a conta em toda página: entrar ou sair repinta o
 // avatar na hora, sem recarregar — mesmo quando a página abriu deslogada.
 import('./auth-ui.js').then((m) => m.initHeader()).catch(() => { /* sem conta: mantém "Entrar" */ });
