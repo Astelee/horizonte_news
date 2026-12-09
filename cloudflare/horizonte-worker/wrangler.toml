@@ -12,6 +12,13 @@ main = "src/index.js"
 compatibility_date = "2024-11-01"
 keep_vars = true
 
+# O subdomínio workers.dev é a BACKEND_URL do app publicado: sem esta linha
+# ele pode ser desligado no painel (como aconteceu em 2026-12-09 — o push do
+# app passou a falhar com 404 e o XP do app via backend também) e um deploy
+# futuro não o religaria. Com workers_dev = true o deploy mantém o
+# subdomínio ligado: https://horizonte-news-api.diego-magno321.workers.dev
+workers_dev = true
+
 # Rotas do domínio no Worker (wrangler v3): só estes caminhos chegam ao Worker;
 # o resto do site continua servido pelo Firebase Hosting (SPA).
 # Sem estas rotas, o tráfego de /portal-feed.json, /portal-ranking.json,

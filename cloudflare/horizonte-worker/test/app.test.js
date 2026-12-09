@@ -6,7 +6,7 @@ import { bytesToBase64, utf8 } from '../src/util.js';
 
 async function setup(envOverrides = {}) {
   const { issue, verifier } = await makeTokenIssuer();
-  const calls = { notify: [], billing: [], rtdn: [], xp: [], xpNew: [] };
+  const calls = { notify: [], billing: [], rtdn: [], xp: [], xpNew: [], views: [] };
   const notify = new Proxy({}, {
     get: (_t, name) => async (caller, body) => {
       calls.notify.push([String(name), caller.uid, body]);
@@ -31,8 +31,11 @@ async function setup(envOverrides = {}) {
     async checkin(caller, body) { calls.xpNew.push(['checkin', caller.uid, body]); return { ok: true, credited: true }; },
     async recover(caller, body) { calls.xpNew.push(['recover', caller.uid, body]); return { ok: true, credited: true }; },
   };
+  const views = {
+    async record(body, ua) { calls.views.push([body, ua]); return { ok: true, counted: true, totalViews: 1 }; },
+  };
   const env = { ANDROID_PACKAGE_NAME: 'com.astelee.horizonte_news', RTDN_SHARED_SECRET: 's3gredo', ...envOverrides };
-  const app = createApp({ env, verifyIdToken: verifier, notify, billing, xp });
+  const app = createApp({ env, verifyIdToken: verifier, notify, billing, xp, views });
   const post = (path, body, headers = {}) =>
     app(new Request(`https://api.test${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body ?? {}) }));
   const authed = async (path, body, uid = 'userA') => post(path, body, { authorization: `Bearer ${await issue({ sub: uid })}` });
@@ -56,6 +59,31 @@ test('sem token → 401; token inválido → 401; rota inexistente → 404; mét
   assert.equal((await post('/v1/billing/verify', {})).status, 401);
   assert.equal((await post('/v1/nada', {})).status, 404);
   assert.equal((await app(new Request('https://api.test/v1/notify/news'))).status, 405);
+});
+
+test('POST /v1/views é público (sem token), recebe o User-Agent e devolve o JSON do handler', async () => {
+  const { post, calls } = await setup();
+  const res = await post('/v1/views', { postId: 'p1', visitorId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' },
+    { 'user-agent': 'Mozilla/5.0 (Linux; Android 13)' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true, counted: true, totalViews: 1 });
+  assert.equal(calls.views.length, 1);
+  assert.deepEqual(calls.views[0][0], { postId: 'p1', visitorId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' });
+  assert.equal(calls.views[0][1], 'Mozilla/5.0 (Linux; Android 13)');
+});
+
+test('POST /v1/views: JSON inválido → 400; GET → 405', async () => {
+  const { post, app } = await setup();
+  assert.equal((await post('/v1/views', '{não-json')).status, 400);
+  assert.equal((await app(new Request('https://api.test/v1/views'))).status, 405);
+});
+
+test('POST /v1/views: limite de 60/min por IP — a 61ª volta 429', async () => {
+  const { post } = await setup();
+  for (let i = 0; i < 60; i++) {
+    assert.equal((await post('/v1/views', { postId: 'p1', visitorId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' })).status, 200);
+  }
+  assert.equal((await post('/v1/views', { postId: 'p1', visitorId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' })).status, 429);
 });
 
 test('o uid vem do TOKEN — um uid enviado no corpo é ignorado', async () => {

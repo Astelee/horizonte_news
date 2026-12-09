@@ -5,6 +5,7 @@ import { esc, imgUrl, postUrl, postPath, categoryPath, fmtFull, picture, adHtml,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
 import { PAGES } from './pages.js';
 import { awardRead, awardShare } from './xp.js';
+import { recordViewOnce } from './views.js';
 import { hasSessionHint } from './firebase.js';
 
 const $app = document.getElementById('app');
@@ -243,6 +244,10 @@ async function viewPost(id, postId) {
   if (r.status === 'rejected') { $app.innerHTML = `<div class="wrap">${errorState()}</div>`; return; }
   const p = r.value;
   if (!p) { return view404(true); }
+  // Contagem de visualização no portal (espelha o app, mas anônima e sem login):
+  // uma vez por matéria por aba. Fire-and-forget, sem travar a leitura — o
+  // servidor dedupa (24 h) e ignora robôs; falha nunca quebra a página.
+  recordViewOnce(p.id);
   const ad = adR.value || null, mostRead = readR.value || [];
   const path = postPath(p), cat = p.category, catHref = categoryPath(cat);
   // Redireciona para o endereço canônico (com título no link) sem recarregar.

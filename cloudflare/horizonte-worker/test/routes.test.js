@@ -54,3 +54,11 @@ test('nenhuma rota captura a raiz nem o resto do site (continua no Hosting)', ()
     assert.ok(!patterns.includes(forbidden), `rota proibida no wrangler.toml: ${forbidden}`);
   }
 });
+
+test('workers_dev está ligado (o app publicado usa essa URL como BACKEND_URL)', () => {
+  // Regressão 2026-12-09: o subdomínio estava desligado no painel e o push do app
+  // passou a falhar com 404 (erro 1042 da Cloudflare); o XP do app via backend
+  // também quebrou em silêncio. Sem esta linha no wrangler.toml, um deploy
+  // futuro deixaria o subdomínio desligado de novo.
+  assert.match(TOML, /workers_dev\s*=\s*true/, 'workers_dev = true é obrigatório no wrangler.toml');
+});
