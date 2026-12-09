@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-// Regressão: o Worker implementa /portal-feed.json, /sitemap.xml,
-// /sitemap-news.xml, /materia/* e /v1/* (ver src/index.js e src/portal.js),
+// Regressão: o Worker implementa /portal-feed.json, /portal-ranking.json,
+// /sitemap.xml, /sitemap-news.xml, /materia/* e /v1/* (ver src/index.js e src/portal.js),
 // mas o wrangler.toml não declarava nenhuma rota — e só /noticia/* chegava
 // ao Worker em produção, porque era a única rota configurada no painel da
 // Cloudflare. O resto caía no rewrite `**` -> /index.html do Firebase
@@ -23,6 +23,7 @@ const EXPECTED = [
   // tem query string — /portal-feed.json?tipo=videos caía no Firebase e
   // voltava HTML, enquanto /portal-feed.json sem query chegava ao Worker.
   'horizontenews.app.br/portal-feed.json*',
+  'horizontenews.app.br/portal-ranking.json*',
   'horizontenews.app.br/sitemap.xml*',
   'horizontenews.app.br/sitemap-news.xml*',
   'horizontenews.app.br/materia/*',

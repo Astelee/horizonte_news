@@ -14,14 +14,16 @@ keep_vars = true
 
 # Rotas do domínio no Worker (wrangler v3): só estes caminhos chegam ao Worker;
 # o resto do site continua servido pelo Firebase Hosting (SPA).
-# Sem estas rotas, o tráfego de /portal-feed.json, /sitemap*.xml, /materia/* e
-# /v1/* caía no rewrite `**` -> /index.html do Hosting e voltava como HTML —
-# era por isso que o portal recebia HTML em vez de JSON no feed e que o XP do
-# portal (/v1/xp/*) falhava em produção. A rota /noticia/* já existia no
-# painel da Cloudflare e está codificada aqui para não se perder.
+# Sem estas rotas, o tráfego de /portal-feed.json, /portal-ranking.json,
+# /sitemap*.xml, /materia/* e /v1/* caía no rewrite `**` -> /index.html do
+# Hosting e voltava como HTML — era por isso que o portal recebia HTML em vez
+# de JSON no feed e que o XP do portal (/v1/xp/*) falhava em produção. A rota
+# /noticia/* já existia no painel da Cloudflare e está codificada aqui para
+# não se perder.
 routes = [
   { pattern = "horizontenews.app.br/noticia/*", zone_name = "horizontenews.app.br" },
   { pattern = "horizontenews.app.br/portal-feed.json*", zone_name = "horizontenews.app.br" },
+  { pattern = "horizontenews.app.br/portal-ranking.json*", zone_name = "horizontenews.app.br" },
   { pattern = "horizontenews.app.br/sitemap.xml*", zone_name = "horizontenews.app.br" },
   { pattern = "horizontenews.app.br/sitemap-news.xml*", zone_name = "horizontenews.app.br" },
   { pattern = "horizontenews.app.br/materia/*", zone_name = "horizontenews.app.br" },
