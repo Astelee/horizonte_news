@@ -8,7 +8,7 @@ const PUBLISHED = 'publicado';
 
 // Campos usados em listas (sem o texto completo, para pesar menos).
 const LIST_FIELDS = ['titulo', 'resumo', 'categoria', 'capaUrl', 'capaAspectRatio', 'videoUrl',
-  'publicadoEm', 'criadoEm', 'autorNome', 'status'];
+  'publicadoEm', 'criadoEm', 'autorNome', 'status', 'patrocinado', 'patrocinador'];
 
 export class ApiError extends Error {}
 
@@ -58,6 +58,8 @@ export function toPost(raw) {
     updatedAt: raw.atualizadoEm || null,
     words: Array.isArray(raw.palavrasBusca) ? raw.palavrasBusca : [],
     status: raw.status || '',
+    sponsored: raw.patrocinado === true,
+    sponsor: raw.patrocinado === true ? String(raw.patrocinador || '') : '',
   };
 }
 
@@ -106,12 +108,29 @@ async function runQuery({ filters, orderBy, limit, select, collection = 'noticia
   return (rows || []).filter((r) => r.document).map((r) => fromDoc(r.document));
 }
 
+// ── Feed em cache (Worker do Cloudflare) ────────────────────────────────────
+// /portal-feed.json devolve os mesmos dados já prontos e guardados na borda: o Firestore não é lido a
+// cada visita (poupa a cota gratuita). Se a rota ainda não existir ou falhar, volta ao Firestore direto.
+let workerOk = null; // null = ainda não sei · false = rota inexistente nesta sessão
+async function viaWorker(params) {
+  if (workerOk === false) return null;
+  try {
+    const res = await fetch('/portal-feed.json?' + new URLSearchParams(params));
+    const type = res.headers.get('content-type') || '';
+    if (res.ok && type.includes('application/json')) { workerOk = true; return await res.json(); }
+    if (res.status < 500) workerOk = false; // devolveu HTML do site (rota não configurada) ou 4xx
+    return null;
+  } catch { return null; }
+}
+
 // ── API pública ─────────────────────────────────────────────────────────────
 
 /** Notícias publicadas mais recentes. `before` (ISO) = cursor de paginação. */
 export async function fetchFeed({ category = '', before = '', limit = CONFIG.pageSize } = {}) {
   const key = `feed:${category}:${before}:${limit}`;
   return cached(key, async () => {
+    const w = await viaWorker({ tipo: 'feed', limit, ...(category ? { categoria: category } : {}), ...(before ? { before } : {}) });
+    if (Array.isArray(w?.posts)) return w.posts.map(toPost);
     const filters = [field('status', 'EQUAL', str(PUBLISHED))];
     if (category) filters.push(field('categoria', 'EQUAL', str(category)));
     if (before) filters.push(field('publicadoEm', 'LESS_THAN', { timestampValue: before }));
@@ -159,9 +178,34 @@ export async function searchPosts(q) {
   });
 }
 
+/** Destaques escolhidos no painel do app (campo `destaque`): até 5, os mais recentes primeiro. */
+export async function fetchFeatured() {
+  return cached('featured', async () => {
+    const w = await viaWorker({ tipo: 'destaque' });
+    const byDate = (a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt));
+    if (Array.isArray(w?.posts)) return w.posts.map(toPost).sort(byDate).slice(0, 5);
+    const docs = await runQuery({
+      filters: [field('status', 'EQUAL', str(PUBLISHED)), field('destaque', 'EQUAL', { booleanValue: true })],
+      limit: 20, select: LIST_FIELDS,
+    });
+    return docs.map(toPost).sort(byDate).slice(0, 5);
+  });
+}
+
+/** Notícias com vídeo (até 24). Sem o Worker, filtra as 60 mais recentes. */
+export async function fetchVideos() {
+  return cached('videos', async () => {
+    const w = await viaWorker({ tipo: 'videos' });
+    if (Array.isArray(w?.posts)) return w.posts.map(toPost);
+    return (await fetchFeed({ limit: 60 })).filter((p) => p.video).slice(0, 24);
+  });
+}
+
 /** Mais acessadas: usa os contadores `post_views` que o app já grava. */
 export async function fetchMostRead(limit = 6) {
   return cached(`mostread:${limit}`, async () => {
+    const w = await viaWorker({ tipo: 'mais' });
+    if (Array.isArray(w?.posts)) return w.posts.slice(0, limit).map(toPost);
     const views = await runQuery({ collection: 'post_views', filters: [], orderBy: 'totalViews', limit: limit + 4 });
     if (!views.length) return [];
     const names = views.map((v) => `projects/${projectId}/databases/(default)/documents/noticias/${v.id}`);
@@ -174,6 +218,8 @@ export async function fetchMostRead(limit = 6) {
 /** Configuração global do app: aqui só o banner de parceiro (adsBarMode = 'partner'). */
 export async function fetchAd() {
   try {
+    const w = await cached('ad', () => viaWorker({ tipo: 'ad' }));
+    if (w && 'ad' in w) return w.ad;
     const cfg = await cached('config', async () => {
       const d = await http(`${ROOT}/app_config/global?${KEY}`);
       return d ? fromFields(d.fields || {}) : {};
@@ -183,4 +229,34 @@ export async function fetchAd() {
     if (!/^https:\/\//i.test(image || '') || !/^https?:\/\//i.test(link || '')) return null;
     return { name: cfg.adsPartnerName || 'Parceiro', image, link };
   } catch { return null; }
+}
+
+// ── Anúncios por espaço (painel do app → app_config/portal_ads) ─────────────
+const AD_SLOTS = ['top', 'feed', 'side', 'article', 'footer'];
+
+function slotFromDoc(s) {
+  const okImg = /^https:\/\//i.test(s.imageUrl || ''), okLink = !s.linkUrl || /^https?:\/\//i.test(s.linkUrl);
+  return s.enabled === true && okImg && okLink ? { name: s.name || 'Anunciante', image: s.imageUrl, link: s.linkUrl || '' } : null;
+}
+async function configuredSlots() {
+  const w = await viaWorker({ tipo: 'anuncios' });
+  if (w && w.slots && typeof w.slots === 'object') return w.slots;
+  try {
+    const d = await http(`${ROOT}/app_config/portal_ads?${KEY}`);
+    const cfg = d ? fromFields(d.fields || {}) : {};
+    const slots = {};
+    for (const id of AD_SLOTS) if (cfg[id] && typeof cfg[id] === 'object') slots[id] = slotFromDoc(cfg[id]);
+    return slots;
+  } catch { return {}; }
+}
+
+/** { top, feed, side, article, footer } — cada um é um anúncio ou null (nada aparece).
+ *  Espaço nunca salvo no painel = banner de parceria padrão (menos o rodapé). */
+export async function fetchAdSlots() {
+  return cached('adslots', async () => {
+    const [legacy, configured] = await Promise.all([fetchAd(), configuredSlots()]);
+    const out = {};
+    for (const id of AD_SLOTS) out[id] = id in configured ? configured[id] : (id === 'footer' ? null : legacy);
+    return out;
+  });
 }
