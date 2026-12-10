@@ -54,10 +54,10 @@ export function avatarHtml({ level, size, photoUrl, name, aura = true, premiumAv
 const displayNameOf = (d, user) => (d?.displayName || '').trim() || (d?.username || '').trim() || user?.displayName || 'Usuário';
 
 // ── Utilidades de formulário ────────────────────────────────────────────────
-function field({ id, label, type = 'text', autocomplete = '', value = '', extra = '', hint = '' }) {
+function field({ id, label, type = 'text', autocomplete = '', value = '', extra = '', hint = '', prefix = '' }) {
   const pw = type === 'password';
   return `<div class="field"><label for="${id}">${label}</label>
-    <div class="field__row"><input id="${id}" name="${id}" type="${type}" value="${esc(value)}" autocomplete="${autocomplete}" ${extra} aria-describedby="err-${id}${hint ? ` hint-${id}` : ''}">
+    <div class="field__row${prefix ? ' field__row--prefixed' : ''}">${prefix ? `<span class="field__prefix" aria-hidden="true">${prefix}</span>` : ''}<input id="${id}" name="${id}" type="${type}" value="${esc(value)}" autocomplete="${autocomplete}" ${extra} aria-describedby="err-${id}${hint ? ` hint-${id}` : ''}">
     ${pw ? `<button type="button" class="pw-toggle" data-toggle="${id}" aria-label="Mostrar senha">Mostrar</button>` : ''}</div>
     ${hint ? `<p class="field__hint" id="hint-${id}">${hint}</p>` : ''}<p class="field__err" id="err-${id}" role="alert" hidden></p></div>`;
 }
@@ -145,7 +145,7 @@ export async function renderAuthRoute(path, host) {
   }
 }
 function titleFor(path) {
-  return ({ '/entrar': 'Entrar', '/cadastro': 'Criar conta', '/recuperar-senha': 'Recuperar senha', '/completar-perfil': 'Completar cadastro', '/perfil': 'Meu perfil', '/ranking': 'Ranking' })[path] || 'Conta';
+  return ({ '/entrar': 'Entrar', '/cadastro': 'Criar conta', '/recuperar-senha': 'Esqueceu sua senha?', '/completar-perfil': 'Completar cadastro', '/perfil': 'Meu perfil', '/ranking': 'Ranking' })[path] || 'Conta';
 }
 
 async function afterAuth(host, user) {
@@ -167,30 +167,36 @@ async function googleFlow(host, form) {
 }
 
 // ── Entrar ──────────────────────────────────────────────────────────────────
+// Espelha login_screen.dart: "LOGIN" / "Entre com seus dados", E-MAIL,
+// SENHA, "Lembrar login" (desmarcado por padrão, como no app), "Esqueceu
+// a senha?", botão ENTRAR, "Não tem uma conta? Cadastre-se". A única
+// diferença é o botão "Entrar com Google", que só o portal tem.
 function viewLogin(host) {
   const pending = F.hasPendingGoogleLink();
-  host.$app.innerHTML = shell('Entrar', 'Use a mesma conta do aplicativo Horizonte News.', `
+  const remembered = F.getRememberedEmail();
+  const emailValue = F.pendingLinkEmail() || remembered;
+  host.$app.innerHTML = shell('LOGIN', 'Entre com seus dados', `
     ${pending ? '<div class="alert alert--info">Já existe uma conta com este e-mail. Entre com sua senha para vincular o Google à mesma conta.</div>' : ''}
     ${alertBox()}
     <form id="form" novalidate>
-      ${field({ id: 'email', label: 'E-mail', type: 'email', autocomplete: 'email', value: F.pendingLinkEmail(), extra: 'inputmode="email" autocapitalize="off" required' })}
-      ${field({ id: 'password', label: 'Senha', type: 'password', autocomplete: 'current-password', extra: 'required' })}
-      <div class="auth__row"><label class="check"><input type="checkbox" id="remember" checked> Manter conectado</label>
-        <a href="/recuperar-senha" data-link>Esqueci a senha</a></div>
-      <button class="btn auth__submit" type="submit">Entrar</button>
+      ${field({ id: 'email', label: 'E-MAIL', type: 'email', autocomplete: 'email', value: emailValue, extra: 'inputmode="email" autocapitalize="off" placeholder="seu@email.com" required' })}
+      ${field({ id: 'password', label: 'SENHA', type: 'password', autocomplete: 'current-password', extra: 'placeholder="••••••••" required' })}
+      <div class="auth__row"><label class="check"><input type="checkbox" id="remember"${remembered ? ' checked' : ''}> Lembrar login</label>
+        <a href="/recuperar-senha" data-link>Esqueceu a senha?</a></div>
+      <button class="btn auth__submit" type="submit">ENTRAR</button>
     </form>
     ${pending ? '' : `<p class="auth__or"><span>ou</span></p>${googleButton('Entrar com Google')}`}
-    <p class="auth__alt">Ainda não tem conta? <a href="/cadastro" data-link>Criar conta</a></p>`);
+    <p class="auth__alt">Não tem uma conta? <a href="/cadastro" data-link>Cadastre-se</a></p>`);
   const form = document.getElementById('form');
   bindPasswordToggles(host.$app);
   document.getElementById('google')?.addEventListener('click', () => googleFlow(host, form));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = form.email.value, password = form.password.value;
-    const e1 = M.validateEmail(email), e2 = password ? '' : 'Informe sua senha.';
+    const e1 = M.validateEmail(email), e2 = M.validatePassword(password);
     setErr('email', e1); setErr('password', e2);
     if (e1 || e2) { (e1 ? form.email : form.password).focus(); return; }
-    busy(form, true, 'Entrando…'); showMsg('info', '');
+    busy(form, true, 'ENTRANDO…'); showMsg('info', '');
     try {
       const user = await F.loginWithEmail({ email, password, remember: form.remember.checked });
       await afterAuth(host, user);
@@ -199,15 +205,29 @@ function viewLogin(host) {
 }
 
 // ── Cadastro ────────────────────────────────────────────────────────────────
+// Ordem e rótulos do app (register_screen.dart): ID → e-mail → nascimento →
+// senha → confirmar senha → termos. O app NÃO pede nome de exibição no
+// cadastro (o nome é escolhido depois, nas configurações) — o /cadastro do
+// portal também não pede mais. A tela /completar-perfil (só do portal,
+// para o primeiro acesso com Google) mantém o nome, pelo profileFields.
+function usernameField(prefill = {}) {
+  return `
+    ${field({ id: 'username', label: 'SEU ID DE USUÁRIO', autocomplete: 'username', value: prefill.username || '', extra: 'maxlength="20" autocapitalize="off" spellcheck="false" placeholder="ex: joaozinho123" required', prefix: '@', hint: 'Será usado para te identificar nos comentários e no ranking.' })}
+    <p class="field__status" id="username-status" aria-live="polite"></p>`;
+}
+function birthDateField() {
+  return `${field({ id: 'birthDate', label: 'DATA DE NASCIMENTO', type: 'date', autocomplete: 'bday', extra: `max="${maxBirth()}" required`, hint: `Idade mínima: ${M.MIN_AGE} anos. Guardada só na sua área privada.` })}`;
+}
 function profileFields(prefill = {}) {
   return `
     ${field({ id: 'displayName', label: 'Nome de exibição', autocomplete: 'name', value: prefill.displayName || '', extra: 'maxlength="40" required', hint: 'Como seu nome aparece no ranking.' })}
-    ${field({ id: 'username', label: 'ID de usuário', autocomplete: 'username', value: prefill.username || '', extra: 'maxlength="20" autocapitalize="off" spellcheck="false" required', hint: '3 a 20 caracteres: letras minúsculas, números e _.' })}
-    <p class="field__status" id="username-status" aria-live="polite"></p>
-    ${field({ id: 'birthDate', label: 'Data de nascimento', type: 'date', autocomplete: 'bday', extra: `max="${maxBirth()}" required`, hint: `Idade mínima: ${M.MIN_AGE} anos. Guardada só na sua área privada.` })}`;
+    ${usernameField(prefill)}
+    ${birthDateField()}`;
 }
 function termsField() {
-  return `<div class="field"><label class="check"><input type="checkbox" id="terms"> <span>Li e aceito os ${termsLabel}.</span></label><p class="field__err" id="err-terms" role="alert" hidden></p></div>`;
+  // Texto do app ("Concordo com os Termos de Serviço..."), com o nome do
+  // documento do portal ("Termos de Uso", pages.js).
+  return `<div class="field"><label class="check"><input type="checkbox" id="terms"> <span>Concordo com os ${termsLabel}.</span></label><p class="field__err" id="err-terms" role="alert" hidden></p></div>`;
 }
 function bindUsernameCheck(form) {
   let timer = 0, seq = 0;
@@ -223,51 +243,79 @@ function bindUsernameCheck(form) {
       try {
         const free = await F.usernameAvailable(v);
         if (my !== seq) return;
-        status.textContent = free ? '✓ ID disponível' : '✗ Este ID já está em uso';
+        status.textContent = free ? '✓ ID disponível!' : '✗ Este ID já está em uso.';
         status.classList.add(free ? 'is-ok' : 'is-bad');
       } catch { if (my === seq) status.textContent = ''; }
     }, 450);
   });
 }
 function readProfile(form) {
-  return { displayName: form.displayName.value, username: form.username.value, birthDate: form.birthDate.value, terms: form.terms.checked };
+  // O /cadastro não tem campo de nome (como no app): displayName fica ''.
+  return { displayName: form.displayName ? form.displayName.value : '', username: form.username.value, birthDate: form.birthDate.value, terms: form.terms.checked };
 }
-function validateProfile(v) {
-  const errs = { displayName: M.validateDisplayName(v.displayName), username: M.validateUsername(v.username), birthDate: M.validateBirthDate(v.birthDate), terms: M.validateTerms(v.terms) };
+function validateProfile(v, { withName = true } = {}) {
+  const errs = { username: M.validateUsername(v.username), birthDate: M.validateBirthDate(v.birthDate), terms: M.validateTerms(v.terms) };
+  if (withName) errs.displayName = M.validateDisplayName(v.displayName);
   for (const [k, msg] of Object.entries(errs)) setErr(k, msg);
   return errs;
 }
+// O app só deixa enviar o cadastro com um ID confirmado disponível
+// (register_screen.dart: _usernameAvailable). Confere antes de enviar,
+// para devolver a mensagem do app em vez do erro do servidor.
+async function ensureUsernameAvailable(form, username) {
+  let free = false;
+  try { free = await F.usernameAvailable(username); } catch { free = false; }
+  if (!free) {
+    setErr('username', 'Escolha um ID de usuário disponível.');
+    const status = document.getElementById('username-status');
+    if (status) { status.textContent = '✗ Este ID já está em uso.'; status.classList.add('is-bad'); }
+    form.username.focus();
+  }
+  return free;
+}
 
 function viewRegister(host) {
-  host.$app.innerHTML = shell('Criar conta', 'Uma conta só para o portal e o aplicativo: mesmo perfil, nível e ranking.', `
+  host.$app.innerHTML = shell('CRIAR CONTA', 'Cadastre-se para interagir e salvar notícias', `
     ${alertBox()}
     <form id="form" novalidate>
       <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-      ${profileFields()}
-      ${field({ id: 'email', label: 'E-mail', type: 'email', autocomplete: 'email', extra: 'inputmode="email" autocapitalize="off" required' })}
-      ${field({ id: 'password', label: 'Senha', type: 'password', autocomplete: 'new-password', extra: 'required', hint: `Mínimo de ${M.MIN_PASSWORD} caracteres.` })}
-      ${field({ id: 'confirm', label: 'Confirmar senha', type: 'password', autocomplete: 'new-password', extra: 'required' })}
+      ${usernameField()}
+      ${field({ id: 'email', label: 'E-MAIL', type: 'email', autocomplete: 'email', extra: 'inputmode="email" autocapitalize="off" placeholder="seu@email.com" required' })}
+      ${birthDateField()}
+      ${field({ id: 'password', label: 'SENHA', type: 'password', autocomplete: 'new-password', extra: 'placeholder="••••••••" required' })}
+      ${field({ id: 'confirm', label: 'CONFIRMAR SENHA', type: 'password', autocomplete: 'new-password', extra: 'placeholder="••••••••" required' })}
+      <p class="field__status" id="confirm-status" aria-live="polite"></p>
       ${termsField()}
-      <button class="btn auth__submit" type="submit">Criar conta</button>
+      <button class="btn auth__submit" type="submit">CRIAR CONTA</button>
     </form>
     <p class="auth__or"><span>ou</span></p>${googleButton('Continuar com Google')}
-    <p class="auth__alt">Já tem conta? <a href="/entrar" data-link>Entrar</a></p>`);
+    <p class="auth__alt">Já tem uma conta? <a href="/entrar" data-link>Entrar</a></p>`);
   const form = document.getElementById('form');
   bindPasswordToggles(host.$app); bindUsernameCheck(form);
   document.getElementById('google').addEventListener('click', () => googleFlow(host, form));
+  // "As senhas coincidem" ao vivo, como no app (register_screen.dart).
+  const confirmStatus = document.getElementById('confirm-status');
+  const checkMatch = () => {
+    const ok = form.confirm.value && form.password.value === form.confirm.value;
+    confirmStatus.textContent = ok ? '✓ As senhas coincidem' : '';
+    confirmStatus.classList.toggle('is-ok', !!ok);
+  };
+  form.password.addEventListener('input', checkMatch);
+  form.confirm.addEventListener('input', checkMatch);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (form.website.value) return; // anti-spam (campo invisível)
     const v = readProfile(form);
-    const errs = validateProfile(v);
+    const errs = validateProfile(v, { withName: false });
     errs.email = M.validateEmail(form.email.value); setErr('email', errs.email);
     errs.password = M.validatePassword(form.password.value); setErr('password', errs.password);
     errs.confirm = M.validateConfirm(form.password.value, form.confirm.value); setErr('confirm', errs.confirm);
     const first = Object.keys(errs).find((k) => errs[k]);
     if (first) { document.getElementById(first)?.focus(); return; }
+    if (!(await ensureUsernameAvailable(form, v.username))) return;
     busy(form, true, 'Criando conta…'); showMsg('info', '');
     try {
-      await F.registerWithEmail({ email: form.email.value, password: form.password.value, username: v.username, displayName: v.displayName, birthDate: v.birthDate });
+      await F.registerWithEmail({ email: form.email.value, password: form.password.value, username: v.username, birthDate: v.birthDate });
       await refreshHeader();
       host.navigate('/perfil?novo=1');
     } catch (err) {
@@ -279,9 +327,15 @@ function viewRegister(host) {
 }
 
 // ── Completar cadastro (primeiro acesso com Google, ou conta sem ID) ────────
+// Mostra QUAL conta está conectada: concluir o cadastro com a conta errada
+// criaria uma conta separada, sem o nível e o XP do aplicativo (2026-12-10).
+// Quem já tem conta no app entra direto no perfil (profileIsComplete) e
+// nunca cai aqui; esta tela é só para conta realmente nova.
 function viewComplete(host, user) {
   host.$app.innerHTML = shell('Complete seu cadastro', `Falta pouco, ${esc((user.displayName || '').split(' ')[0] || 'leitor')}! Escolha seu ID e confirme seus dados para usar o ranking.`, `
     ${alertBox()}
+    <div class="auth__account" role="status"><span class="muted">Conta conectada:</span> <strong>${esc(user.email || 'sem e-mail')}</strong>
+      <p class="muted">Se este não for o e-mail da sua conta do aplicativo, saia e entre com a conta certa: concluir o cadastro aqui criaria uma conta separada, sem o seu nível e XP.</p></div>
     <form id="form" novalidate>
       ${profileFields({ displayName: user.displayName || '', username: M.suggestUsername(user.email, user.displayName) })}
       ${termsField()}
@@ -296,6 +350,7 @@ function viewComplete(host, user) {
     const v = readProfile(form), errs = validateProfile(v);
     const first = Object.keys(errs).find((k) => errs[k]);
     if (first) { document.getElementById(first)?.focus(); return; }
+    if (!(await ensureUsernameAvailable(form, v.username))) return;
     busy(form, true, 'Salvando…'); showMsg('info', '');
     try {
       await F.createProfile(user, { username: v.username, displayName: v.displayName, birthDate: v.birthDate });
@@ -311,14 +366,19 @@ function viewComplete(host, user) {
 }
 
 // ── Recuperar senha ─────────────────────────────────────────────────────────
+// Espelha forgot_password_screen.dart: "Esqueceu sua senha?", "SEU E-MAIL",
+// botão "Receber link de recuperação" e o estado "Link enviado!".
+// Divergência DELIBERADA do app, por segurança: o portal não revela se o
+// e-mail existe — o sucesso é o mesmo para qualquer e-mail (o app mostra
+// "Nenhuma conta encontrada com este e-mail.").
 function viewReset(host) {
-  host.$app.innerHTML = shell('Recuperar senha', 'Informe o e-mail da conta. Enviaremos um link para criar uma nova senha.', `
+  host.$app.innerHTML = shell('Esqueceu sua senha?', 'Informe seu e-mail e enviaremos um link para redefinição.', `
     ${alertBox()}
     <form id="form" novalidate>
-      ${field({ id: 'email', label: 'E-mail', type: 'email', autocomplete: 'email', extra: 'inputmode="email" autocapitalize="off" required' })}
-      <button class="btn auth__submit" type="submit">Enviar link</button>
+      ${field({ id: 'email', label: 'SEU E-MAIL', type: 'email', autocomplete: 'email', extra: 'inputmode="email" autocapitalize="off" placeholder="voce@email.com" required' })}
+      <button class="btn auth__submit" type="submit">Receber link de recuperação</button>
     </form>
-    <p class="auth__alt"><a href="/entrar" data-link>Voltar para entrar</a></p>`);
+    <p class="auth__alt"><a href="/entrar" data-link>Voltar ao login</a></p>`);
   const form = document.getElementById('form');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -327,9 +387,10 @@ function viewReset(host) {
     busy(form, true, 'Enviando…'); showMsg('info', '');
     try {
       await F.sendReset(form.email.value);
-      showMsg('ok', 'Se existir uma conta com este e-mail, você receberá o link em instantes. Confira também a caixa de spam.');
-    } catch (e2) { showMsg('err', M.errorMessage(e2)); }
-    busy(form, false);
+      host.$app.innerHTML = shell('Link enviado!', 'Se existir uma conta com este e-mail, você receberá o link em instantes.', `
+        <p class="auth__sub">Verifique também sua caixa de spam.</p>
+        <p class="auth__alt"><a class="btn btn--ghost" href="/entrar" data-link>Voltar ao login</a></p>`);
+    } catch (e2) { showMsg('err', M.errorMessage(e2)); busy(form, false); }
   });
 }
 
@@ -378,7 +439,7 @@ function liveProfileHtml(d, user, rank, approvalStatus = null) {
   // foto" (profile_edit_sheets.dart:640-717). O selo aparece enquanto a
   // foto enviada aguarda aprovação da equipe (avatarApprovals/{uid}).
   return `<header class="profile__head"><button type="button" class="profile__avatar-btn" data-avatar-edit aria-label="Trocar foto de perfil">${avatarHtml({ level: p.level, size: 96, photoUrl: d.photoUrl, name: displayNameOf(d, user), premiumAvatarId: pavKey(d) })}<span class="profile__avatar-cam" aria-hidden="true">${ICON_CAMERA}</span></button>
-      <div class="profile__id"><h1 class="profile__name">${styledNameHtml(displayNameOf(d, user), nameStyle)}<button type="button" class="name-style-btn" id="name-style-btn" aria-label="Personalizar nome" title="Personalizar nome">${ICON_PALETTE}</button></h1><p class="muted">@${esc(d.username)}</p>
+      <div class="profile__id"><h1 class="profile__name">${styledNameHtml(displayNameOf(d, user), nameStyle)}<button type="button" class="name-style-btn" id="name-style-btn" aria-label="Personalizar nome" title="Personalizar nome">${ICON_PALETTE}</button></h1>${d.username ? `<p class="muted">@${esc(d.username)}</p>` : `<p class="muted"><button type="button" class="profile__set-username" data-set-username>Definir ID de usuário</button></p>`}
         <p class="lvl">Nível ${p.level} · <strong>${esc(levelTitle(p.level))}</strong></p>${approvalStatus === 'pending' ? ' <span class="badge badge--warn">Foto aguardando aprovação</span>' : ''}<span class="badge">${esc(rarityLabel(p.level))}</span></div></header>
     ${premiumSectionHtml(d)}
     <section class="panel xpcard" aria-label="Progresso">
@@ -461,6 +522,12 @@ async function viewProfile(host, user, initial) {
   live.addEventListener('click', (e) => {
     const claimBtn = e.target.closest('.pf-mission__claim');
     if (claimBtn) { handleMissionClaim(claimBtn); return; }
+    // Conta existente sem ID (como no app): abre a edição do ID.
+    if (e.target.closest('[data-set-username]')) {
+      document.getElementById('acc-edit-username')?.click();
+      document.getElementById('acc-username-form')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
     if (e.target.closest('[data-avatar-edit]')) {
       import('./avatar.js').then((m) => m.openAvatarSheet({
         uid: user.uid, user, getXp: () => currentD,
@@ -552,7 +619,7 @@ async function viewProfile(host, user, initial) {
       try {
         const free = await F.usernameAvailable(v);
         if (my !== unameSeq) return;
-        unameStatus.textContent = free ? '✓ ID disponível' : '✗ Este ID já está em uso';
+        unameStatus.textContent = free ? '✓ ID disponível!' : '✗ Este ID já está em uso.';
         unameStatus.classList.add(free ? 'is-ok' : 'is-bad');
       } catch { if (my === unameSeq) unameStatus.textContent = ''; }
     }, 450);
