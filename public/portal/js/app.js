@@ -1,6 +1,7 @@
 // Roteador e telas do portal (SPA leve, sem bibliotecas).
 import { CONFIG, categoryBySlug, getCategories, setCategories } from './config.js';
-import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd, fetchVideos, fetchCategories } from './api.js';
+import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd, fetchVideos, fetchCategories, fetchAppConfig, xpEventNextChange } from './api.js';
+import { findUrgentPost, urgentBannerHtml, xpEventBannerHtml } from './banners.js';
 import { esc, imgUrl, postUrl, postPath, categoryPath, fmtFull, picture, coverFigure, adHtml, heroSlide, card, row, rankItem,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
 import { PAGES } from './pages.js';
@@ -118,13 +119,31 @@ async function viewHome(id) {
   // Um item a mais que a página inicial: sem ele, não dá para saber se há
   // mais notícias — e o botão "Carregar mais" apareceria para um clique vazio
   // quando o total fosse exatamente o tamanho da página (bug B1).
-  const [feedR, readR, adR] = await Promise.allSettled([fetchFeed({ limit: CONFIG.feedSize + 1 }), fetchMostRead(6), fetchAd()]);
+  const [feedR, readR, adR, cfgR] = await Promise.allSettled([fetchFeed({ limit: CONFIG.feedSize + 1 }), fetchMostRead(6), fetchAd(), fetchAppConfig()]);
   if (id !== navId) return;
   if (feedR.status === 'rejected') { $app.innerHTML = `<div class="wrap">${errorState()}</div>`; return; }
   const feedAll = feedR.value, mostRead = readR.value || [], ad = adR.value || null;
+  const appCfg = cfgR.status === 'fulfilled' ? cfgR.value : {};
   if (!feedAll.length) { $app.innerHTML = `<div class="wrap">${emptyState('Ainda não há notícias publicadas', 'Volte em instantes.')}</div>`; return; }
   const hasMore = feedAll.length > CONFIG.feedSize;
   const feed = feedAll.slice(0, CONFIG.feedSize);
+
+  // Banners da home (paridade com o app): o de plantão usa a PRIMEIRA
+  // notícia urgente/plantão entre as 12 mais recentes do feed (não por
+  // consulta de categoria — não há índice composto); o de evento de XP
+  // lê app_config/global, que o fetchAppConfig já traz. Os dois somem
+  // quando não há dado — sem eles, a home fica igual a antes.
+  const urgent = findUrgentPost(feedAll);
+  const bannersHtml = urgentBannerHtml(urgent) + xpEventBannerHtml(appCfg);
+  // Reavalia o banner de XP exatamente na próxima fronteira (início/fim
+  // do evento) +300 ms, como o timer do app — sem depender de nova
+  // navegação. O cleanup do roteador cancela o timer ao trocar de tela.
+  const nextChange = xpEventNextChange(appCfg);
+  if (nextChange != null) {
+    const delay = Math.max(0, nextChange - Date.now()) + 300;
+    const t = setTimeout(() => { if (id === navId) route(); }, delay);
+    cleanup.push(() => clearTimeout(t));
+  }
 
   const hero = feed.slice(0, 5), side = feed.slice(5, 8), rest = feed.slice(8);
   const heroHtml = `<section class="hero" aria-label="Destaques">
@@ -142,7 +161,7 @@ async function viewHome(id) {
   const videos = feed.filter((p) => p.video).slice(0, 4);
   const videoHtml = videos.length ? `<section class="block">${sectionHead('Vídeos', '/videos')}<div class="grid">${videos.map((p) => card(p)).join('')}</div></section>` : '';
 
-  $app.innerHTML = `<div class="wrap">${adHtml(ad, 'top')}${heroHtml}
+  $app.innerHTML = `<div class="wrap">${adHtml(ad, 'top')}${bannersHtml}${heroHtml}
     <div class="layout"><div class="main">
       ${rest.length ? `<section class="block">${sectionHead('Últimas notícias')}<div class="list" id="latest">${latest}</div>
         ${hasMore ? '<button class="btn btn--ghost more" id="more">Carregar mais</button>' : ''}</section>` : ''}
@@ -256,6 +275,12 @@ async function viewPremium(id) {
   const { mountPremiumPage } = await import('./premium.js');
   if (id !== navId) return;
   await mountPremiumPage(hostFor(id));
+}
+
+async function viewPremiumAvatars(id) {
+  const { mountPremiumAvatarsPage } = await import('./premium-avatars.js');
+  if (id !== navId) return;
+  cleanup.push(await mountPremiumAvatarsPage(hostFor(id)));
 }
 
 async function viewSubscription(id) {
@@ -438,6 +463,7 @@ function route() {
     if (path === '/check-in') return viewCheckin(id);
     if (path === '/atendimento') return viewSupport(id);
     if (path === '/premium') return viewPremium(id);
+    if (path === '/avatares-premium') return viewPremiumAvatars(id);
     if (path === '/minha-assinatura') return viewSubscription(id);
     if (path === '/configuracoes') return viewSettings(id);
     if (path === '/mais-lidas') return viewMostRead(id);
@@ -556,3 +582,17 @@ boot();
 import('./auth-ui.js').then((m) => m.initHeader()).catch(() => { /* sem conta: mantém "Entrar" */ });
 // Sino de notificações no cabeçalho (badge de não-lidas, como no app).
 import('./notifications.js').then((m) => { const b = document.getElementById('nbell'); if (b) m.initNotificationBell(b); }).catch(() => { /* sem sino */ });
+// Botão flutuante "Fale Conosco" (só nas rotas com FAB, só logado).
+import('./support-fab.js').then((m) => m.initSupportFab()).catch(() => { /* sem FAB */ });
+// Push no navegador (OneSignal Web): inicializa o SDK e associa a
+// assinatura web à conta (external_id = uid) a cada mudança de login —
+// como o app faz. Ao sair, desassocia (OneSignal.logout()).
+import('./onesignal-web.js').then(async (m) => {
+  const os = await m.initOneSignalWeb();
+  if (!os) return;
+  const F = await import('./firebase.js');
+  await F.onUserChange((u) => {
+    if (u) m.oneSignalLogin(u.uid, os);
+    else m.oneSignalLogout(os);
+  });
+}).catch(() => { /* sem push web */ });

@@ -14,6 +14,8 @@ import { esc, imgUrl } from './render.js';
 import { doCheckin, claimMissionReward } from './xp.js';
 import { showToast } from './toast.js';
 import { fetchPublicRanking } from './api.js';
+import { createLevelUpTracker } from './level-up.js';
+import { premiumAvatarByKey, premiumAvatarCanvasHtml, paintPremiumAvatarCanvases, activePremiumAvatarFor } from './premium-avatars.js';
 
 const PROTECTED_NEXT = /^\/(?!\/)[A-Za-z0-9/_\-?=&%.]*$/;
 const ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
@@ -23,12 +25,21 @@ const GOOGLE_G = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="t
 // ── Avatar com aura de nível ────────────────────────────────────────────────
 const initials = (name) => (String(name || '').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('') || '?').toUpperCase();
 
-export function avatarHtml({ level, size, photoUrl, name, aura = true }) {
+// Chave do avatar Premium vigente de um doc users_xp (ou de uma linha do
+// ranking): equipado + assinatura ativa + tier suficiente (app_avatar.dart
+// + xp_service.dart:168). null quando não há avatar Premium para exibir.
+const pavKey = (d) => activePremiumAvatarFor({ equippedKey: d?.equippedPremiumAvatarId, xp: d })?.key || null;
+
+export function avatarHtml({ level, size, photoUrl, name, aura = true, premiumAvatarId = null }) {
   const lv = clampLevel(level);
   const total = Math.round(size * (1 + 2 * auraExtent(lv, size)));
-  const img = photoUrl && /^https:\/\//i.test(photoUrl)
-    ? `<img src="${esc(imgUrl(photoUrl, size * 2))}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`
-    : `<span class="av__ini" style="font-size:${Math.round(size * 0.38)}px">${esc(initials(name))}</span>`;
+  const pav = premiumAvatarId ? premiumAvatarByKey(premiumAvatarId) : null;
+  // O avatar Premium equipado tem prioridade sobre foto/iniciais
+  // (app_avatar.dart UserAvatarDisplay); sem ele, foto ou iniciais.
+  const img = pav ? premiumAvatarCanvasHtml(pav, size)
+    : photoUrl && /^https:\/\//i.test(photoUrl)
+      ? `<img src="${esc(imgUrl(photoUrl, size * 2))}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`
+      : `<span class="av__ini" style="font-size:${Math.round(size * 0.38)}px">${esc(initials(name))}</span>`;
   return `<span class="av" style="width:${total}px;height:${total}px">`
     + (aura ? `<canvas data-aura data-level="${lv}" data-avatar="${size}" aria-hidden="true"></canvas>` : '')
     + `<span class="av__img" style="width:${size}px;height:${size}px">${img}</span></span>`;
@@ -87,8 +98,9 @@ export async function refreshHeader() {
   if (!user) { el.href = '/entrar'; el.innerHTML = ICON_USER; el.setAttribute('aria-label', 'Entrar'); el.classList.remove('ibtn--acc'); return; }
   const xp = await F.getXpProfile(user.uid).catch(() => null);
   el.href = '/perfil'; el.setAttribute('aria-label', 'Minha conta'); el.classList.add('ibtn--acc');
-  el.innerHTML = avatarHtml({ level: buildProgress(xp || {}).level, size: 30, photoUrl: xp?.photoUrl, name: displayNameOf(xp, user) });
+  el.innerHTML = avatarHtml({ level: buildProgress(xp || {}).level, size: 30, photoUrl: xp?.photoUrl, name: displayNameOf(xp, user), premiumAvatarId: pavKey(xp) });
   activateAuras(el);
+  paintPremiumAvatarCanvases(el);
 }
 export async function initHeader() {
   // Sem porta de indício de sessão: a página pode abrir deslogada e o
@@ -346,14 +358,19 @@ const fmtTime = (s) => { const h = Math.floor(s / 3600), m = Math.floor((s % 360
 const nf = (n) => new Intl.NumberFormat('pt-BR').format(n || 0);
 const num = (v) => Math.max(0, Math.trunc(Number(v) || 0));
 
-function liveProfileHtml(d, user, rank) {
+const ICON_CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7-10h-2.6l-1.7-2.6A1 1 0 0 0 13.9 2H10a1 1 0 0 0-.8.4L7.6 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z"/></svg>';
+
+function liveProfileHtml(d, user, rank, approvalStatus = null) {
   const p = buildProgress(d), stats = d.stats || {};
   const nameStyle = parseNameStyle(d?.nameStyle, d);
   const next = p.maxed ? 'Nível máximo alcançado!' : `${nf(p.xpInLevel)} / ${nf(p.xpForNext)} XP para ${esc(levelTitle(p.level + 1))}`;
   const stat = (label, value) => `<div class="stat"><strong>${value}</strong><span>${label}</span></div>`;
-  return `<header class="profile__head">${avatarHtml({ level: p.level, size: 96, photoUrl: d.photoUrl, name: displayNameOf(d, user) })}
+  // O avatar é um botão (ícone de câmera): abre o sheet "Trocar / Remover
+  // foto" (profile_edit_sheets.dart:640-717). O selo aparece enquanto a
+  // foto enviada aguarda aprovação da equipe (avatarApprovals/{uid}).
+  return `<header class="profile__head"><button type="button" class="profile__avatar-btn" data-avatar-edit aria-label="Trocar foto de perfil">${avatarHtml({ level: p.level, size: 96, photoUrl: d.photoUrl, name: displayNameOf(d, user), premiumAvatarId: pavKey(d) })}<span class="profile__avatar-cam" aria-hidden="true">${ICON_CAMERA}</span></button>
       <div class="profile__id"><h1 class="profile__name">${styledNameHtml(displayNameOf(d, user), nameStyle)}<button type="button" class="name-style-btn" id="name-style-btn" aria-label="Personalizar nome" title="Personalizar nome">${ICON_PALETTE}</button></h1><p class="muted">@${esc(d.username)}</p>
-        <p class="lvl">Nível ${p.level} · <strong>${esc(levelTitle(p.level))}</strong></p><span class="badge">${esc(rarityLabel(p.level))}</span></div></header>
+        <p class="lvl">Nível ${p.level} · <strong>${esc(levelTitle(p.level))}</strong></p>${approvalStatus === 'pending' ? ' <span class="badge badge--warn">Foto aguardando aprovação</span>' : ''}<span class="badge">${esc(rarityLabel(p.level))}</span></div></header>
     ${premiumSectionHtml(d)}
     <section class="panel xpcard" aria-label="Progresso">
       <div class="xpcard__top"><strong>${nf(p.totalXp)} XP</strong><span class="muted">Nível ${p.level}${p.maxed ? '' : ` → ${p.level + 1}`}</span></div>
@@ -417,12 +434,31 @@ async function viewProfile(host, user, initial) {
       <p><a class="btn" href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Baixar o app</a></p></section>
     ${accountActionsHtml()}</div>`;
   const live = document.getElementById('live');
-  let rank = null, lastXp = -1, currentD = initial;
-  const paint = (d) => { if (d) { currentD = d; live.innerHTML = liveProfileHtml(d, user, rank); activateAuras(live); paintPetCanvases(live); paintNameCanvases(live); } };
-  // Botão de paleta: delegação (o paint recria o HTML a cada atualização ao vivo).
+  let rank = null, lastXp = -1, currentD = initial, approvalStatus = null;
+  const paint = (d) => { if (d) { currentD = d; live.innerHTML = liveProfileHtml(d, user, rank, approvalStatus); activateAuras(live); paintPetCanvases(live); paintNameCanvases(live); paintPremiumAvatarCanvases(live); } };
+  // Selo "aguardando aprovação": lido uma vez por montagem (e de novo após
+  // enviar/remover a foto). Leitura permitida ao dono (avatarApprovals).
+  const refreshApproval = async () => {
+    try {
+      const a = await F.getAvatarApproval(user.uid);
+      approvalStatus = a?.status === 'pending' ? 'pending' : null;
+    } catch { /* mantém o selo como está */ }
+    paint(currentD);
+  };
+  refreshApproval();
+  // Botão de paleta + avatar clicável: delegação (o paint recria o HTML a
+  // cada atualização ao vivo).
   live.addEventListener('click', (e) => {
     const claimBtn = e.target.closest('.pf-mission__claim');
     if (claimBtn) { handleMissionClaim(claimBtn); return; }
+    if (e.target.closest('[data-avatar-edit]')) {
+      import('./avatar.js').then((m) => m.openAvatarSheet({
+        uid: user.uid, user, getXp: () => currentD,
+        onSubmitted: () => { refreshApproval(); refreshHeader(); },
+        onRemoved: () => { refreshApproval(); refreshHeader(); },
+      })).catch(() => showToast('Não foi possível abrir as opções de foto.'));
+      return;
+    }
     if (!e.target.closest('#name-style-btn')) return;
     openNameStyleSelector({ displayName: displayNameOf(currentD, user), xp: currentD, uid: user.uid });
   });
@@ -432,11 +468,28 @@ async function viewProfile(host, user, initial) {
     try { rank = await F.myRankPosition(lastXp); paint(d); } catch { /* sem posição */ }
   };
   refreshRank(initial);
+  // Animação de level-up (igual ao app, profile_screen.dart:130-133): o
+  // tracker ignora o primeiro snapshot e dispara só quando o nível sobe.
+  // O callback só existe nesta tela e morre no cleanup do roteador — uma
+  // subida fora do perfil é PERDIDA, sem fila (documentado em level-up.js).
+  const levelUp = createLevelUpTracker();
+  if (initial) levelUp.check(buildProgress(initial).level);
   try {
-    const off = await F.watchXpProfile(user.uid, (d) => { if (d && host.current()) { paint(d); refreshRank(d); } });
+    const off = await F.watchXpProfile(user.uid, (d) => {
+      if (d && host.current()) {
+        const lv = buildProgress(d).level;
+        if (levelUp.check(lv)) {
+          import('./level-up.js').then((m) => { if (host.current()) m.showLevelUpOverlay(lv); }).catch(() => { /* sem animação */ });
+        }
+        paint(d); refreshRank(d);
+      }
+    });
     host.cleanup.push(off);
   } catch { /* sem tempo real */ }
   host.cleanup.push(stopNameCanvases); // para o relógio de partículas/raios ao sair da tela
+  // Música ambiente (igual ao app, profile_screen.dart): toca enquanto o
+  // perfil está aberto; para ao sair (cleanup) e com a aba oculta.
+  import('./sound.js').then((m) => { if (host.current()) host.cleanup.push(m.playSoundTrack('ambient')); }).catch(() => { /* sem som */ });
 
   // ── Ações de conta (app: _buildAccountActions + settings) ──────────────
   const accMsg = document.getElementById('acc-msg');
@@ -639,7 +692,7 @@ function rankingRows(list, meUid, startRank = 1) {
     const isMe = !!meUid && u.uid === meUid;
     const badge = activePremiumTier(u) !== 'none' ? subscriberBadgeHtml(13) : '';
     return `<li class="rankrow${isMe ? ' is-me' : ''}" style="animation-delay:${Math.min(i * 40, 500)}ms">
-      <span class="rankrow__pos">${startRank + i}</span>${avatarHtml({ level, size: 40, photoUrl: u.photoUrl, name })}
+      <span class="rankrow__pos">${startRank + i}</span>${avatarHtml({ level, size: 40, photoUrl: u.photoUrl, name, premiumAvatarId: pavKey(u) })}
       <span class="rankrow__who">
         <span class="rankrow__name">${styledNameHtml(name, parseNameStyle(u.nameStyle, u))}${badge}${isMe ? '<span class="rankrow__you">VOCÊ</span>' : ''}</span>
         <span class="rankrow__sub">${petInlineHtml({ level, petId: u.equippedPetId })}<small>${u.username ? `@${esc(u.username)} · ` : ''}Nível ${level} · ${esc(levelTitle(level))}</small></span>
@@ -669,7 +722,7 @@ function podiumSpot(user, rank, meUid) {
   const badge = activePremiumTier(user) !== 'none' ? subscriberBadgeHtml(12) : '';
   return `<div class="podium__spot${isMe ? ' is-me' : ''}${rank === 1 ? ' is-champion' : ''}" style="--medal:${medal};animation-delay:${150 + rank * 120}ms">
     ${rank === 1 ? `<span class="podium__crown" aria-hidden="true">${CROWN_SVG}</span>` : ''}
-    <span class="podium__avatar">${avatarHtml({ level, size, photoUrl: user.photoUrl, name })}<span class="podium__rankpill">#${rank}</span></span>
+    <span class="podium__avatar">${avatarHtml({ level, size, photoUrl: user.photoUrl, name, premiumAvatarId: pavKey(user) })}<span class="podium__rankpill">#${rank}</span></span>
     <span class="podium__name">${styledNameHtml(name, parseNameStyle(user.nameStyle, user))}${badge}</span>
     <span class="podium__xp">${nf(num(user.totalXp))} XP</span>
     ${petTagHtml({ level, petId: user.equippedPetId })}
@@ -695,7 +748,7 @@ function myPositionHtml(mine) {
   const badge = activePremiumTier(user) !== 'none' ? subscriberBadgeHtml(13) : '';
   return `<div class="mypos" role="status">
     <span class="mypos__rank">${rank}º</span>
-    ${avatarHtml({ level, size: 36, photoUrl: user.photoUrl, name })}
+    ${avatarHtml({ level, size: 36, photoUrl: user.photoUrl, name, premiumAvatarId: pavKey(user) })}
     <span class="mypos__who"><small>SUA POSIÇÃO</small><span class="mypos__name">${styledNameHtml(name, parseNameStyle(user.nameStyle, user))}${badge}</span></span>
     <span class="mypos__xp">${nf(num(user.totalXp))} XP</span>
   </div>`;
@@ -721,6 +774,11 @@ async function viewRanking(host, user, myXp, { refresh = false } = {}) {
   $app.__rankClick = onRankClick;
   host.cleanup.push(() => { $app.removeEventListener('click', onRankClick); if ($app.__rankClick === onRankClick) delete $app.__rankClick; });
   host.cleanup.push(stopNameCanvases); // para o relógio de partículas/raios dos nomes ao sair da tela
+  // Música do ranking (igual ao app, ranking_screen.dart): toca enquanto o
+  // ranking está aberto; para ao sair (cleanup) e com a aba oculta. O
+  // refresh re-monta a tela sem passar pelo cleanup — o playSoundTrack
+  // compartilhado para a faixa anterior antes de tocar a nova.
+  import('./sound.js').then((m) => { if (host.current()) host.cleanup.push(m.playSoundTrack('ranking')); }).catch(() => { /* sem som */ });
   if (!user) {
     // Top 10 público, sem login (via Worker — users_xp exige autenticação).
     let list;
@@ -741,6 +799,7 @@ async function viewRanking(host, user, myXp, { refresh = false } = {}) {
     activateAuras($app);
     paintPetCanvases($app);
     paintNameCanvases($app);
+    paintPremiumAvatarCanvases($app);
     return;
   }
   let list;
@@ -758,4 +817,5 @@ async function viewRanking(host, user, myXp, { refresh = false } = {}) {
   activateAuras($app);
   paintPetCanvases($app);
   paintNameCanvases($app);
+  paintPremiumAvatarCanvases($app);
 }
