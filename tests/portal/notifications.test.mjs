@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import {
   NOTIFICATIONS_LIMIT,
   timeAgo, notificationFromDoc, notificationHref,
-  notificationTileHtml, supportRowHtml, NOTIFICATIONS_CSS,
+  notificationTileHtml, supportRowHtml, NOTIFICATIONS_CSS, formatUnreadBadge,
 } from '../../public/portal/js/notifications.js';
 
 const src = fs.readFileSync(new URL('../../public/portal/js/notifications.js', import.meta.url), 'utf8');
@@ -206,4 +206,14 @@ test('notifications.js: monta a tela, o sino e o estado vazio do app', () => {
   assert.match(src, /support_conversations/);
   assert.match(src, /unreadUser/);
   assert.match(src, /9\+/); // badge "9+" igual ao app
+});
+
+test('formatUnreadBadge: selo do atendimento/FAB — some em 0, teto 99+', () => {
+  assert.equal(formatUnreadBadge(0), '');
+  assert.equal(formatUnreadBadge(5), '5');
+  assert.equal(formatUnreadBadge(99), '99');
+  assert.equal(formatUnreadBadge(100), '99+');
+  assert.equal(formatUnreadBadge(1000), '99+');
+  assert.equal(formatUnreadBadge(-1), '');
+  assert.equal(formatUnreadBadge(null), '');
 });
