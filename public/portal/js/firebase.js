@@ -70,6 +70,25 @@ export async function setEquippedPet(uid, petId) {
   else await fsM.setDoc(ref, { equippedPetId: petId }, { merge: true });
 }
 
+/** Lê a solicitação de aprovação da foto de perfil em avatarApprovals/{uid}
+ *  (leitura permitida ao dono — firestore.rules). Devolve o doc ou null. */
+export async function getAvatarApproval(uid) {
+  const { db, fsM } = await sdk();
+  const snap = await fsM.getDoc(fsM.doc(db, 'avatarApprovals', uid));
+  return snap.exists() ? snap.data() : null;
+}
+
+/** Equipa um avatar Premium (ou remove, com key null). Espelha o
+ *  setEquippedPremiumAvatar do app (xp_service.dart): mesmo campo
+ *  users_xp.equippedPremiumAvatarId, set+merge / deleteField; a trava de
+ *  tier é client-side (as rules não validam tier aqui). */
+export async function setEquippedPremiumAvatar(uid, key) {
+  const { db, fsM } = await sdk();
+  const ref = fsM.doc(db, 'users_xp', uid);
+  if (key == null) await fsM.setDoc(ref, { equippedPremiumAvatarId: fsM.deleteField() }, { merge: true });
+  else await fsM.setDoc(ref, { equippedPremiumAvatarId: key }, { merge: true });
+}
+
 /** Salva a personalização do nome (cor + efeitos + intensidade) em
  *  users_xp.nameStyle. Espelha o NameStyleService.save do app: set+merge
  *  com o mapa de styleToMap (name-style.js); a trava de assinatura é
