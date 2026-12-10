@@ -668,6 +668,46 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ── Denúncias de comentários ──────────────────────────────────────
+    // O app não tem fluxo de denúncia (só moderação no painel ADM); o
+    // portal cria o relatório aqui para o admin analisar. Id
+    // determinístico (report_{post}_{item}_{denunciante}) = 1 denúncia
+    // por usuário/item: a segunda tentativa cai em update, que o
+    // denunciante não tem — e o alvo precisa existir de verdade.
+    function validReportCreate(reportId) {
+      let d = request.resource.data;
+      let rootId = 'report_' + d.postId + '_' + d.commentId + '_' + request.auth.uid;
+      let replyId = ('replyId' in d) && d.replyId is string
+        ? 'report_' + d.postId + '_' + d.parentCommentId + '_' + d.replyId + '_' + request.auth.uid
+        : '';
+      let targetExists = (replyId == '')
+        ? exists(/databases/$(database)/documents/comments/$(d.postId)/postComments/$(d.commentId))
+        : exists(/databases/$(database)/documents/comments/$(d.postId)/postComments/$(d.parentCommentId)/replies/$(d.replyId));
+      return request.auth != null
+          && !exists(/databases/$(database)/documents/comment_reports/$(reportId))
+          && d.keys().hasOnly(['postId', 'commentId', 'parentCommentId', 'replyId',
+                               'reporterUid', 'reason', 'status', 'createdAt'])
+          && d.reporterUid == request.auth.uid
+          && d.postId is string && d.commentId is string
+          && d.reason in ['spam', 'odio', 'assedio', 'improprio', 'outro']
+          && d.status == 'open'
+          && d.createdAt == request.time
+          && (reportId == rootId || reportId == replyId)
+          && targetExists;
+    }
+
+    match /comment_reports/{reportId} {
+      // Só admin lê/analisa denúncias (o denunciante não relê o próprio
+      // relatório — ele só sabe que enviou).
+      allow read: if isAdmin();
+      allow create: if validReportCreate(reportId);
+      // Só admin muda o andamento (open → reviewing/resolved/dismissed).
+      allow update: if isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['open', 'reviewing', 'resolved', 'dismissed'];
+      allow delete: if isAdmin();
+    }
+
     // ── Presença (online/offline) ────────────────────────────────
     match /presence/{userId} {
       allow read: if request.auth != null;

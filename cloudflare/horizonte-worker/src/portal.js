@@ -187,11 +187,15 @@ export function renderPostPage({ template, post, id, host, categories = CATEGORI
   const cover = post.capaUrl
     ? `<figure class="cover"><img src="${escapeHtml(post.capaUrl)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async">${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}</figure>`
     : '';
+  // A seção de comentários é preenchida pelo cliente (comments.js): o texto
+  // dos comentários não vai no pré-render (são interativos e mudam sempre),
+  // mas o ponto de montagem existe aqui para o DOM pré-renderizado bater
+  // com o do cliente.
   const bodyHtml = `<div class="wrap narrow"><article class="article">`
     + `<h1 class="article__title">${escapeHtml(title)}</h1>`
     + (post.resumo ? `<p class="article__sub">${escapeHtml(plainText(post.resumo, 300))}</p>` : '')
     + `<p class="byline">${post.autorNome ? `Por ${escapeHtml(post.autorNome)} · ` : ''}<time datetime="${published}">${published.slice(0, 10)}</time></p>`
-    + `${cover}<div class="prose">${contentToParagraphs(post.conteudo)}</div></article></div>`;
+    + `${cover}<div class="prose">${contentToParagraphs(post.conteudo)}</div><section class="block" id="comments"></section></article></div>`;
   return injectPage(template, { headTags, bodyHtml });
 }
 

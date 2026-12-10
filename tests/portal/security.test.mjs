@@ -61,6 +61,37 @@ test('account-delete.js só apaga documentos do próprio usuário', () => {
   assert.match(del, /await authM\.deleteUser\(user\)/);
 });
 
+// Guarda dos comentários (Etapa 4): comments.js é o ÚNICO lugar do portal
+// que escreve em comments/notifications/comment_reports, e só com as formas
+// que as regras aceitam (batch atômico, transação de curtida, edição do
+// próprio texto, moderação de admin). Nada aqui apaga perfil ou reserva.
+const cm = fs.readFileSync(new URL('../../public/portal/js/comments.js', import.meta.url), 'utf8');
+
+test('comments.js nunca escreve campos protegidos', () => {
+  for (const f of ['totalXp', 'level:', 'achievements:', 'premiumTier', 'adminOverride', 'photoUrl:', 'hiddenFromRanking:']) {
+    const lines = cm.split('\n').filter((l) => l.includes(f) && /(set|update)Doc|batch\./.test(l));
+    assert.deepEqual(lines, [], f);
+  }
+});
+
+test('comments.js só apaga comentários/respostas (nunca perfil, reserva ou XP)', () => {
+  assert.equal(/deleteDoc\(fsM\.doc\(db, '(users_xp|usernames|users_private)'/.test(cm), false);
+  assert.equal(/deleteUser/.test(cm), false);
+  // O único setDoc em users_xp é a marca anti-spam; não há updateDoc lá.
+  assert.equal(/updateDoc\(fsM\.doc\(db, 'users_xp'/.test(cm), false);
+  const direct = [...cm.matchAll(/fsM\.deleteDoc\(([^;]+)\);/g)].map((m) => m[1]);
+  assert.equal(direct.length, 1, 'só a exclusão do comentário-raiz');
+  assert.match(direct[0], /rootRef\(fsM, db, postId, commentId\)/);
+});
+
+test('comments.js: curtida e resposta nunca mexem no contador sozinhas', () => {
+  // likesCount só muda junto do doc de curtida (transação) e repliesCount
+  // só junto da resposta (batch com lastReplyId) — igual ao app.
+  assert.match(cm, /tx\.set\(like, \{ likerUid: user\.uid, createdAt: fsM\.serverTimestamp\(\) \}\)/);
+  assert.match(cm, /tx\.update\(ref, \{ likesCount: fsM\.increment\(1\) \}\)/);
+  assert.match(cm, /batch\.update\(rootRef\(fsM, db, postId, replyTo\.commentId\), \{\s+repliesCount: fsM\.increment\(1\),\s+lastReplyId: ref\.id,/);
+});
+
 test('account-delete.js exige login recente ANTES de apagar qualquer coisa', () => {
   const start = del.indexOf('export async function deleteOwnAccount');
   const body = del.slice(start, del.indexOf('await Promise.all', start));

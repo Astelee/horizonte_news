@@ -283,15 +283,23 @@ export async function fetchAd() {
   try {
     const w = await cached('ad', () => viaWorker({ tipo: 'ad' }));
     if (w && 'ad' in w) return w.ad;
-    const cfg = await cached('config', async () => {
-      const d = await http(`${ROOT}/app_config/global?${KEY}`);
-      return d ? fromFields(d.fields || {}) : {};
-    });
+    const cfg = await fetchAppConfig();
     if (cfg.adsBarMode !== 'partner') return null;
     const image = cfg.adsPartnerImageUrl, link = cfg.adsPartnerLinkUrl;
     if (!/^https:\/\//i.test(image || '') || !/^https?:\/\//i.test(link || '')) return null;
     return { name: cfg.adsPartnerName || 'Parceiro', image, link };
   } catch { return null; }
+}
+
+/** Configuração global do app (app_config/global, leitura pública via REST).
+ *  Mesma chave de cache ('config') que fetchAd já usava: o documento é o
+ *  mesmo. Ausente ou falha de rede = {} (o chamador usa os padrões do app,
+ *  ex.: commentsEnabled = true). */
+export async function fetchAppConfig() {
+  return cached('config', async () => {
+    const d = await http(`${ROOT}/app_config/global?${KEY}`);
+    return d ? fromFields(d.fields || {}) : {};
+  });
 }
 
 // ── Anúncios por espaço (painel do app → app_config/portal_ads) ─────────────
