@@ -7,6 +7,12 @@ import { HttpError, deterministicUuid, requireDocId, requireString, truncate } f
 const TIERS = ['none', 'pro', 'ultra'];
 const TIER_LABEL = { pro: 'PRO', ultra: 'ULTRA' };
 const EXPIRY_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+// URL base do portal (web push): o `web_url` só vale para a assinatura web
+// do OneSignal — o Android ignora e segue por `data` (nunca usar o campo
+// genérico `url`). Os deep-links espelham notificationHref (notifications.js).
+const SITE_URL = 'https://horizontenews.app.br';
+const commentWebUrl = (postId, commentId, replyId) =>
+  `${SITE_URL}/materia/${postId}?c=${commentId}${replyId ? `&r=${replyId}` : ''}`;
 
 function publicResult(r) {
   return { ok: r.ok, id: r.id ?? null, recipients: r.recipients ?? null, message: r.message ?? null };
@@ -68,6 +74,7 @@ export function createNotifyHandlers({ fs, onesignal, now = () => Date.now() }) 
       contents: { en: truncate(post.titulo || 'Nova notícia', 200) },
       big_picture: image || undefined,
       data: { postId: post.id },
+      web_url: `${SITE_URL}/materia/${post.id}`,
       idempotency_key: await deterministicUuid(`news|${post.id}|${publishedMs}`),
     });
     return publicResult(result);
@@ -131,6 +138,7 @@ export function createNotifyHandlers({ fs, onesignal, now = () => Date.now() }) 
           headings: { en: actor },
           contents: { en: `respondeu ao seu comentário: ${truncate(reply.text, 120)}` },
           data,
+          web_url: commentWebUrl(postId, commentId, replyId),
           idempotency_key: await deterministicUuid(`reply|${postId}|${replyId}`),
         });
         return publicResult(result);
@@ -152,6 +160,7 @@ export function createNotifyHandlers({ fs, onesignal, now = () => Date.now() }) 
         headings: { en: await displayNameOf(caller.uid) },
         contents: { en: 'curtiu seu comentário' },
         data,
+        web_url: commentWebUrl(postId, commentId, replyId),
         idempotency_key: await deterministicUuid(`like|${postId}|${commentId}|${replyId ?? '-'}|${caller.uid}`),
       });
       return publicResult(result);
@@ -180,6 +189,7 @@ export function createNotifyHandlers({ fs, onesignal, now = () => Date.now() }) 
           headings: { en: 'Atendimento Horizonte News' },
           contents: { en: hide ? 'Você recebeu uma resposta do atendimento' : preview },
           data: { kind: 'support', conversationId, messageId },
+          web_url: `${SITE_URL}/atendimento`,
           idempotency_key: await deterministicUuid(`support|${messageId}|${conversationId}`),
           collapse_id: `support_${conversationId}`,
         });
@@ -209,6 +219,7 @@ export function createNotifyHandlers({ fs, onesignal, now = () => Date.now() }) 
         headings: { en: hide ? 'Atendimento Horizonte News' : `${who} · Atendimento` },
         contents: { en: hide ? 'Você tem uma nova mensagem no atendimento' : preview },
         data: { kind: 'support', conversationId, messageId },
+        web_url: `${SITE_URL}/atendimento`,
         idempotency_key: await deterministicUuid(`support|${messageId}|team`),
         collapse_id: `support_${conversationId}`,
       });
@@ -299,6 +310,7 @@ export function createNotifyHandlers({ fs, onesignal, now = () => Date.now() }) 
           en: `Sua assinatura ${TIER_LABEL[tier]} vence em ${label}. Renove para continuar aproveitando seus benefícios.`,
         },
         data: { kind: 'premium_promo' },
+        web_url: `${SITE_URL}/premium`,
         idempotency_key: await deterministicUuid(`premium_expiry|${caller.uid}|${expires.getTime()}`),
       });
       return publicResult(result);
