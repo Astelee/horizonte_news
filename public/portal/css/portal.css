@@ -386,12 +386,18 @@ video.cover{aspect-ratio:16/9;background:#000}
 .auth__or::before,.auth__or::after{content:"";flex:1;height:1px;background:var(--line)}
 .btn--google{width:100%;background:#fff;color:#1f1f1f;box-shadow:none;gap:10px}
 .btn--google:hover{box-shadow:0 4px 16px rgba(255,255,255,.18)}
+.auth__account{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:12px 14px;margin-bottom:16px;font-size:.92rem}
+.auth__account p{margin:6px 0 0;font-size:.85rem}
 .field{margin-bottom:14px}
 .field label{display:block;font-size:.86rem;font-weight:600;margin-bottom:6px;color:var(--tx2)}
 .field__row{display:flex;gap:8px}
 .field input[type=text],.field input[type=email],.field input[type=password],.field input[type=date]{flex:1;min-width:0;width:100%;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--tx);padding:0 14px;font:inherit;font-size:1rem;color-scheme:dark}
 .field input:focus{outline:none;border-color:var(--or);box-shadow:0 0 0 3px var(--glow-s)}
 .field input[aria-invalid="true"]{border-color:#ff4d4d}
+.field__prefix{display:flex;align-items:center;height:48px;padding-left:14px;border:1px solid var(--line);border-right:0;border-radius:12px 0 0 12px;background:var(--surface);color:var(--or);font-weight:700;font-size:1rem}
+.field .field__row--prefixed{gap:0}
+.field .field__row--prefixed input[type=text]{border-radius:0 12px 12px 0}
+.profile__set-username{background:none;border:0;padding:0;color:var(--or-l);font:inherit;font-weight:600;cursor:pointer;text-decoration:underline}
 .field__hint{font-size:.78rem;color:var(--mute);margin-top:5px}
 .field__err{font-size:.82rem;color:#ff7a7a;margin-top:5px}
 .field__status{font-size:.82rem;margin:-8px 0 12px;min-height:1.1em;color:var(--mute)}

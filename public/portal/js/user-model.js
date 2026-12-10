@@ -11,12 +11,17 @@ export const normalizeEmail = (v) => String(v || '').trim();
 export const normalizeName = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 
 // ── Validações (retornam texto de erro em português, ou '' se estiver ok) ───
+// Textos iguais aos do app (login_screen.dart, register_screen.dart,
+// forgot_password_screen.dart): as telas do portal espelham as do app.
+// Duas divergências DELIBERADAS, por segurança (não revelam se um e-mail
+// existe): erro de login único para user-not-found/wrong-password/
+// invalid-credential, e o reset de senha sempre mostra o mesmo sucesso.
 export function validateUsername(v) {
   const u = normalizeUsername(v);
-  if (!u) return 'Crie seu ID de usuário.';
-  if (u.length < 3) return 'Mínimo de 3 caracteres.';
-  if (u.length > 20) return 'Máximo de 20 caracteres.';
-  if (!USERNAME_RE.test(u)) return 'Use apenas letras minúsculas, números e _ (sem espaços ou acentos).';
+  if (!u) return 'Crie seu ID';
+  if (u.length < 3) return 'Mínimo 3 caracteres';
+  if (u.length > 20) return 'Máximo 20 caracteres';
+  if (!USERNAME_RE.test(u)) return 'Apenas letras, números e _';
   return '';
 }
 export function validateDisplayName(v) {
@@ -28,17 +33,17 @@ export function validateDisplayName(v) {
 }
 export function validateEmail(v) {
   const e = normalizeEmail(v);
-  if (!e) return 'Informe seu e-mail.';
-  if (e.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return 'E-mail inválido.';
+  if (!e) return 'Informe seu e-mail';
+  if (e.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return 'E-mail inválido';
   return '';
 }
 export function validatePassword(v) {
-  if (!v) return 'Informe uma senha.';
-  if (v.length < MIN_PASSWORD) return `Mínimo de ${MIN_PASSWORD} caracteres.`;
+  if (!v) return 'Informe uma senha';
+  if (v.length < MIN_PASSWORD) return `Mínimo ${MIN_PASSWORD} caracteres`;
   if (v.length > 128) return 'Senha muito longa.';
   return '';
 }
-export const validateConfirm = (pw, confirm) => (confirm && pw === confirm ? '' : 'As senhas não coincidem.');
+export const validateConfirm = (pw, confirm) => (confirm && pw === confirm ? '' : 'As senhas não coincidem');
 
 /** Idade completa em anos em `today` (data local). */
 export function ageOn(birth, today = new Date()) {
@@ -60,10 +65,13 @@ export function validateBirthDate(s, today = new Date()) {
   const local = new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
   const age = ageOn(local, today);
   if (age < 0 || age > 120) return 'Data de nascimento inválida.';
-  if (age < MIN_AGE) return `Você precisa ter pelo menos ${MIN_AGE} anos para se cadastrar.`;
+  if (age < MIN_AGE) return `Você precisa ter pelo menos ${MIN_AGE} anos para se cadastrar`;
   return '';
 }
-export const validateTerms = (ok) => (ok ? '' : 'Aceite os Termos de Uso e a Política de Privacidade.');
+// Texto do app ("Você precisa aceitar os Termos de Serviço..."), com o nome
+// do documento do portal ("Termos de Uso", pages.js) — a página /termos é
+// a mesma nos dois, só o rótulo difere.
+export const validateTerms = (ok) => (ok ? '' : 'Você precisa aceitar os Termos de Uso e a Política de Privacidade.');
 
 /** Sugestão de ID a partir do e-mail/nome (cadastro com Google). */
 export function suggestUsername(email, name) {
@@ -100,17 +108,23 @@ export const buildXpComplete = ({ username, displayName, ts }) => ({ username, d
 export const buildPrivateDoc = ({ email, birthTimestamp, ts }) => ({ email, birthDate: birthTimestamp, updatedAt: ts });
 
 // ── Mensagens de erro (códigos do Firebase → português) ─────────────────────
+// Textos do app (login_screen.dart, register_screen.dart,
+// forgot_password_screen.dart), com uma exceção deliberada: user-not-found,
+// wrong-password e invalid-credential usam a MESMA mensagem do app para
+// invalid-credential — o portal não revela se o e-mail existe (o teste
+// user-model.test.mjs trava essa igualdade). O reset de senha segue a
+// mesma regra (firebase.js: sendReset engole user-not-found).
 const MESSAGES = {
-  'auth/email-already-in-use': 'Este e-mail já está cadastrado. Entre com sua senha ou use "Esqueci a senha".',
+  'auth/email-already-in-use': 'Este e-mail já está cadastrado.',
   'auth/weak-password': 'Senha muito fraca. Use pelo menos 6 caracteres.',
   'auth/invalid-email': 'Formato de e-mail inválido.',
-  'auth/user-not-found': 'E-mail ou senha incorretos.',
-  'auth/wrong-password': 'E-mail ou senha incorretos.',
-  'auth/invalid-credential': 'E-mail ou senha incorretos.',
-  'auth/invalid-login-credentials': 'E-mail ou senha incorretos.',
-  'auth/too-many-requests': 'Muitas tentativas. Aguarde alguns minutos e tente de novo.',
-  'auth/network-request-failed': 'Sem conexão. Verifique a internet e tente novamente.',
-  'auth/user-disabled': 'Esta conta está desativada. Fale com o suporte.',
+  'auth/user-not-found': 'E-mail ou senha incorretos. Verifique e tente novamente.',
+  'auth/wrong-password': 'E-mail ou senha incorretos. Verifique e tente novamente.',
+  'auth/invalid-credential': 'E-mail ou senha incorretos. Verifique e tente novamente.',
+  'auth/invalid-login-credentials': 'E-mail ou senha incorretos. Verifique e tente novamente.',
+  'auth/too-many-requests': 'Muitas tentativas. Aguarde e tente novamente.',
+  'auth/network-request-failed': 'Sem conexão com a internet.',
+  'auth/user-disabled': 'Esta conta foi desativada.',
   'auth/operation-not-allowed': 'Este método de entrada ainda não está ativado.',
   'auth/unauthorized-domain': 'Este endereço do site ainda não está autorizado no Firebase.',
   'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Permita pop-ups e tente de novo.',

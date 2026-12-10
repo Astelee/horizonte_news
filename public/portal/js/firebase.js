@@ -23,15 +23,37 @@ const FLAG = 'hn:auth';
 export const hasSessionHint = () => { try { return localStorage.getItem(FLAG) === '1'; } catch { return false; } };
 const setHint = (on) => { try { on ? localStorage.setItem(FLAG, '1') : localStorage.removeItem(FLAG); } catch { /* ignora */ } };
 
+// "Lembrar login" (login_screen.dart, auth_service.dart): só o e-mail fica
+// salvo, para pré-preencher o campo no próximo login — a sessão em si é do
+// Firebase Auth. Sair mantém o e-mail salvo (como AuthService.signOut);
+// entrar sem marcar limpa (como AuthService.signIn com remember=false).
+const REMEMBER_EMAIL_KEY = 'hn:remember-email';
+export const getRememberedEmail = () => { try { return localStorage.getItem(REMEMBER_EMAIL_KEY) || ''; } catch { return ''; } };
+const setRememberedEmail = (email) => { try { email ? localStorage.setItem(REMEMBER_EMAIL_KEY, email) : localStorage.removeItem(REMEMBER_EMAIL_KEY); } catch { /* ignora */ } };
+
 // ── Sessão ──────────────────────────────────────────────────────────────────
+// Estado vivo da sessão: UM listener persistente mantém `knownUser`
+// atualizado a cada mudança (login/logout), então currentUser() nunca
+// devolve o usuário de ANTES do logout. Antes, `firstState` resolvia uma
+// única vez e currentUser() retornava `auth.currentUser || u` com o `u`
+// obsoleto: depois de sair, o portal continuava achando que havia um
+// usuário — /entrar rebotava para /completar-perfil, o cabeçalho mantinha
+// o avatar "D" e não sobrava nenhuma entrada de login funcionando
+// (2026-12-10: o Diego saiu e só via o registro). O drawer (drawer.js) já
+// usava o listener persistente e estava certo; o cabeçalho e o roteador não.
 let firstState = null; // promessa do primeiro estado conhecido
+let knownUser; // undefined = estado inicial ainda desconhecido; null = deslogado
+function ensureUserListener(auth, authM) {
+  if (firstState) return;
+  firstState = new Promise((resolve) => {
+    authM.onAuthStateChanged(auth, (u) => { knownUser = u || null; resolve(u); });
+  });
+}
 export async function currentUser() {
   const { auth, authM } = await sdk();
-  if (!firstState) {
-    firstState = new Promise((resolve) => { const off = authM.onAuthStateChanged(auth, (u) => { off(); resolve(u); }); });
-  }
-  const u = await firstState;
-  return auth.currentUser || u;
+  ensureUserListener(auth, authM);
+  await firstState;
+  return auth.currentUser || knownUser || null;
 }
 export async function onUserChange(cb) {
   const { auth, authM } = await sdk();
@@ -52,7 +74,28 @@ export async function getXpProfile(uid) {
   const snap = await fsM.getDoc(fsM.doc(db, 'users_xp', uid));
   return snap.exists() ? snap.data() : null;
 }
-export const profileIsComplete = (d) => !!(d && typeof d.username === 'string' && d.username);
+/** Perfil completo: o documento existe E (tem ID de usuário OU já tem
+ *  histórico real no app). O app NUNCA bloqueia uma conta sem ID — o
+ *  perfil mostra "Definir ID de usuário" e tudo continua funcionando
+ *  (profile_screen.dart) — e o cadastro do app é o único lugar que grava
+ *  `username`: um doc criado por _initializeUser (xp_service.dart, sem
+ *  `username`), pelo console ou antes do campo existir não tem ID, mas é
+ *  uma conta existente com XP/nível/ranking. Antes o portal exigia só o
+ *  ID e jogava essa conta no /completar-perfil como se fosse nova
+ *  (2026-12-10: a conta ADM do Diego, nível 30, caiu no cadastro).
+ *  Só um documento novo/vazio (sem ID e sem nenhum sinal de uso: 0 XP,
+ *  nível 1, só 'first_login', estatísticas zeradas) ainda pede o cadastro.
+ *  Conta estabelecida sem ID entra direto no perfil, como no app, e define
+ *  o ID depois, na edição do perfil — nada é inventado nem sobrescrito. */
+export const profileIsComplete = (d) => {
+  if (!d || typeof d !== 'object') return false;
+  if (typeof d.username === 'string' && d.username) return true;
+  const n = (v) => Math.max(0, Number(v) || 0);
+  const stats = d.stats || {};
+  return n(d.totalXp) > 0 || n(d.level) > 1 || n(d.totalSecondsOnline) > 0
+    || n(d.checkinStreak) > 0 || (Array.isArray(d.achievements) && d.achievements.length > 1)
+    || n(stats.articlesRead) > 0 || n(stats.articlesShared) > 0 || n(stats.commentsPosted) > 0;
+};
 
 export async function watchXpProfile(uid, cb) {
   const { db, fsM } = await sdk();
@@ -197,15 +240,19 @@ async function persist(remember) {
   await authM.setPersistence(auth, remember ? authM.browserLocalPersistence : authM.browserSessionPersistence);
 }
 
-export async function registerWithEmail({ email, password, username, displayName, birthDate }) {
+/** Cadastro por e-mail/senha — espelha register_screen.dart: o app NÃO
+ *  pede nome de exibição no cadastro (nem copia o ID para lá: o nome é
+ *  escolhido depois, nas configurações). O portal também não pede mais:
+ *  displayName nasce vazio e o perfil mostra o ID até o usuário definir
+ *  um nome na edição do perfil. */
+export async function registerWithEmail({ email, password, username, birthDate }) {
   const { auth, authM } = await sdk();
   if (!(await usernameAvailable(username))) { const e = new Error('taken'); e.code = 'username-taken'; throw e; }
   await persist(true);
   const cred = await authM.createUserWithEmailAndPassword(auth, M.normalizeEmail(email), password);
   const user = cred.user;
   try {
-    await authM.updateProfile(user, { displayName: M.normalizeName(displayName) });
-    await createProfile(user, { username, displayName, birthDate });
+    await createProfile(user, { username, displayName: '', birthDate });
   } catch (e) {
     // Mesmo comportamento do app: se o perfil falhar, desfaz a conta para poder tentar de novo.
     try { await authM.deleteUser(user); } catch { /* ignora */ }
@@ -224,6 +271,7 @@ export async function loginWithEmail({ email, password, remember }) {
   const { auth, authM } = await sdk();
   await persist(remember);
   const cred = await authM.signInWithEmailAndPassword(auth, M.normalizeEmail(email), password);
+  setRememberedEmail(remember ? M.normalizeEmail(email) : '');
   if (pendingLink) { // vincula o Google à conta existente (mesmo UID, sem duplicar)
     try { await authM.linkWithCredential(cred.user, pendingLink.credential); } catch { /* segue logado mesmo assim */ }
     pendingLink = null;
