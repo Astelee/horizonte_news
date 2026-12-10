@@ -360,6 +360,14 @@ video.cover{aspect-ratio:16/9;background:#000}
 .av__img{position:relative;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,#ff6b00,#cc4400);display:grid;place-items:center;border:2px solid rgba(255,255,255,.14)}
 .av__img img{width:100%;height:100%;object-fit:cover}
 .av__img canvas{width:100%;height:100%;display:block}
+/* Alternância avatar Premium ↔ foto (app_avatar.dart _PremiumAvatarPhotoCycle):
+   a foto fica por baixo e a camada do avatar some/reaparece em fade de
+   600 ms (AVATAR_CYCLE_FADE_MS, em avatar-cycle.js). A classe
+   .av__cycle--photo é ligada/desligada por startAvatarPhotoCycles. */
+.av__img--cycle img,.av__img--cycle .av__premium-layer{position:absolute;inset:0}
+.av__img--cycle .av__premium-layer{display:block;width:100%;height:100%;transition:opacity .6s ease-in-out}
+.av__img--cycle.av__cycle--photo .av__premium-layer{opacity:0}
+@media (prefers-reduced-motion: reduce){.av__img--cycle .av__premium-layer{transition:none}}
 .av__ini{font-weight:800;color:#fff;line-height:1}
 .badge--warn{background:rgba(255,176,0,.12);border-color:rgba(255,176,0,.5);color:#ffcf66}
 .profile__avatar-btn{position:relative;padding:0;background:none;border:0;cursor:pointer;border-radius:50%;line-height:0}
