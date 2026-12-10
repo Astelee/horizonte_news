@@ -250,10 +250,90 @@ function listCard(p) {
 
 const rankRow = (p, n) => `<li><a href="${escapeHtml(`/materia/${p.id}/${postSlug(p)}`)}" data-link><span class="rank">${n}</span><span>${escapeHtml(plainText(p.titulo, 140))}</span></a></li>`;
 
+// ── Banners da home (paridade site↔app) ─────────────────────────────────────
+// Mesma marcação e regras do cliente (public/portal/js/banners.js + api.js):
+// o banner de plantão usa a PRIMEIRA notícia urgente/plantão entre as 12
+// mais recentes (só toLowerCase, COM acento); o de evento de XP lê
+// app_config/global (enabled, multiplier clamp 2..3, startsAt, endsAt).
+// Duplicado aqui porque o Worker não importa o JS do portal.
+const URGENT_CATEGORIES = ['urgente', 'plantão'];
+export function findUrgentPost(posts) {
+  const list = Array.isArray(posts) ? posts : [];
+  return list.slice(0, 12).find((p) => {
+    const c = String(p?.categoria ?? p?.category ?? '').toLowerCase();
+    return URGENT_CATEGORIES.includes(c);
+  }) || null;
+}
+
+function urgentBannerHtml(post) {
+  if (!post) return '';
+  const url = `/materia/${post.id}/${postSlug(post)}`;
+  return `<a class="breaking-banner" href="${escapeHtml(url)}" data-link>`
+    + `<span class="breaking-banner__bar" aria-hidden="true"></span>`
+    + `<span class="breaking-banner__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 11v2a1 1 0 0 0 1 1h2l3.2 3.8a1 1 0 0 0 1.6-.8V7a1 1 0 0 0-1.6-.8L6 10H4a1 1 0 0 0-1 1Zm14.5-.5a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15Zm-2-6.1v2.1a5.5 5.5 0 0 1 0 11v2.1a7.5 7.5 0 0 0 0-15.2Z"/></svg></span>`
+    + `<span class="breaking-banner__body"><span class="breaking-banner__label"><span class="breaking-banner__dot" aria-hidden="true"></span>PLANTÃO · URGENTE</span>`
+    + `<span class="breaking-banner__title">${escapeHtml(plainText(post.titulo, 140))}</span></span>`
+    + `<span class="breaking-banner__chev" aria-hidden="true">›</span></a>`;
+}
+
+const XP_WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const xpTwo = (n) => String(n).padStart(2, '0');
+function xpEventMs(v) {
+  if (v == null) return null;
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? v.getTime() : null;
+  if (typeof v === 'number') return v;
+  const t = Date.parse(String(v));
+  return Number.isFinite(t) ? t : null;
+}
+/** Espelho de api.js xpEventConfig/xpEventStatus/xpEventUntilText. */
+export function xpEventConfig(cfg = {}) {
+  const raw = Number(cfg?.xpEventMultiplier);
+  return {
+    enabled: cfg?.xpEventEnabled === true,
+    multiplier: Number.isFinite(raw) ? Math.min(3, Math.max(2, Math.trunc(raw))) : 2,
+    startsAt: xpEventMs(cfg?.xpEventStartsAt),
+    endsAt: xpEventMs(cfg?.xpEventEndsAt),
+  };
+}
+export function isXpEventActive(cfg, nowMs = Date.now()) {
+  const c = xpEventConfig(cfg);
+  if (!c.enabled) return false;
+  if (c.startsAt != null && nowMs < c.startsAt) return false;
+  if (c.endsAt != null && nowMs >= c.endsAt) return false;
+  return true;
+}
+function xpEventUntilText(cfg, nowMs) {
+  const c = xpEventConfig(cfg);
+  const end = c.endsAt != null ? new Date(c.endsAt) : null;
+  if (!end) return 'por tempo limitado';
+  if (end.getHours() === 0 && end.getMinutes() === 0) {
+    const lastDay = new Date(end.getTime() - 60_000);
+    return `até ${XP_WEEKDAYS[lastDay.getDay()]} à meia-noite`;
+  }
+  const n = new Date(nowMs);
+  const today = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+  const diffDays = Math.round((endDay - today) / 86_400_000);
+  const hour = `${xpTwo(end.getHours())}:${xpTwo(end.getMinutes())}`;
+  if (diffDays === 0) return `até hoje às ${hour}`;
+  if (diffDays === 1) return `até amanhã às ${hour}`;
+  return `até ${XP_WEEKDAYS[end.getDay()]} às ${hour}`;
+}
+function xpEventBannerHtml(cfg, nowMs) {
+  if (!isXpEventActive(cfg, nowMs)) return '';
+  const c = xpEventConfig(cfg);
+  const m = c.multiplier;
+  const title = m === 2 ? 'XP EM DOBRO ATIVO!' : m === 3 ? 'XP EM TRIPLO ATIVO!' : `XP ${m}x ATIVO!`;
+  return `<div class="xp-event-banner" role="status">`
+    + `<span class="xp-event-banner__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2Z"/></svg></span>`
+    + `<span class="xp-event-banner__body"><strong class="xp-event-banner__title">${escapeHtml(title)}</strong>`
+    + `<span class="xp-event-banner__sub">Leia, comente, compartilhe e fique online para ganhar ${m}x XP — ${escapeHtml(xpEventUntilText(cfg, nowMs))}</span></span></div>`;
+}
+
 /** Home: mesmas tags e JSON-LD do cliente (app.js `viewHome`) e a lista de
  *  notícias no <main>. O JavaScript do portal substitui o conteúdo ao
  *  carregar, como já faz com a matéria pré-renderizada. */
-export function renderHomePage({ template, posts, mostRead = [], host }) {
+export function renderHomePage({ template, posts, mostRead = [], host, urgentPost = null, xpEvent = null, nowMs = Date.now() }) {
   const base = `https://${host}`;
   const title = `${SITE_NAME} — Notícias de Horizonte, Pacajus, Itaitinga, Chorozinho e Ceará`;
   const description = 'Notícias de Horizonte, Pacajus, Itaitinga, Chorozinho e Ceará.';
@@ -273,7 +353,8 @@ export function renderHomePage({ template, posts, mostRead = [], host }) {
     : `<div class="empty"><h2>Ainda não há notícias publicadas</h2><p>Volte em instantes.</p></div>`;
   const rank = mostRead.length
     ? `<section class="block"><header class="sec-head"><h2>Mais acessadas</h2></header><ol class="rank-list">${mostRead.map((p, i) => rankRow(p, i + 1)).join('')}</ol></section>` : '';
-  const bodyHtml = `<div class="wrap"><h1 class="page-title">Últimas notícias</h1>${list}${rank}</div>`;
+  const banners = urgentBannerHtml(urgentPost || findUrgentPost(posts)) + xpEventBannerHtml(xpEvent, nowMs);
+  const bodyHtml = `<div class="wrap">${banners}<h1 class="page-title">Últimas notícias</h1>${list}${rank}</div>`;
   return injectPage(template, { headTags, bodyHtml });
 }
 
@@ -381,8 +462,30 @@ async function buildFeed(fs, p) {
 const RANKING_LIMIT = 10;
 const RANKING_TTL = 300; // segundos
 
+/** Avatar Premium equipado projetado no ranking público: só quando a
+ *  assinatura está ativa (tier pro/ultra e sem expiração ou expiração no
+ *  futuro — mesma regra do app, que anula o equipado quando o Premium
+ *  acaba). O portal valida a chave contra o catálogo; aqui só filtramos
+ *  por tier/validade. A expiração pode vir como Date (camada fs do
+ *  Worker), Timestamp {seconds} ou string ISO. */
+const premiumExpiryMs = (v) => {
+  if (v == null) return null;
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === 'number') return v;
+  if (typeof v?.seconds === 'number') return v.seconds * 1000;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+};
+function premiumAvatarKey(d, nowMs) {
+  const tier = d?.premiumTier;
+  if (tier !== 'pro' && tier !== 'ultra') return '';
+  const exp = premiumExpiryMs(d?.premiumExpiresAt);
+  if (exp != null && exp <= nowMs) return '';
+  return typeof d?.equippedPremiumAvatarId === 'string' ? d.equippedPremiumAvatarId.trim() : '';
+}
+
 /** Projeta um doc `users_xp` para a linha pública do ranking. */
-export function rankingItem(d, pos) {
+export function rankingItem(d, pos, nowMs = Date.now()) {
   return {
     pos,
     displayName: typeof d?.displayName === 'string' ? d.displayName.trim() : '',
@@ -391,6 +494,7 @@ export function rankingItem(d, pos) {
     totalXp: typeof d?.totalXp === 'number' ? d.totalXp : 0,
     photoUrl: typeof d?.photoUrl === 'string' ? d.photoUrl : '',
     equippedPetId: typeof d?.equippedPetId === 'string' ? d.equippedPetId.trim() : '',
+    equippedPremiumAvatarId: premiumAvatarKey(d, nowMs),
   };
 }
 
@@ -527,11 +631,14 @@ export function createPortalHandler({ fs, env = {}, fetchOrigin = (req) => fetch
       const rawFallback = () => send(tpl.html, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       try {
         if (path === '') {
-          const [latest, mostRead] = await Promise.all([
+          const [latest, mostRead, cfg] = await Promise.all([
             buildFeed(fs, { tipo: 'feed', limit: HOME_POSTS }),
             buildFeed(fs, { tipo: 'mais' }),
+            // Evento de XP (banner da home): 1 leitura a mais, sem
+            // endpoint novo — mesmo doc que o banner de parceiro já usa.
+            fs.get('app_config/global').catch(() => null),
           ]);
-          const html = renderHomePage({ template: tpl.html, posts: latest.posts, mostRead: mostRead.posts, host });
+          const html = renderHomePage({ template: tpl.html, posts: latest.posts, mostRead: mostRead.posts, host, urgentPost: findUrgentPost(latest.posts), xpEvent: cfg, nowMs: now() });
           const res = new Response(html, { status: 200, headers: htmlHeaders(CACHE_OK) });
           await toCache(request, res);
           return send(html, 200, res.headers);
