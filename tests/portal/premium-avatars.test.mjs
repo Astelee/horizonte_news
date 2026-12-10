@@ -9,7 +9,7 @@ import {
   PREMIUM_AVATARS, premiumAvatarByKey, premiumAvatarById, canEquipPremiumAvatar,
   activePremiumAvatarFor, equipPremiumAvatar, buildPremiumAvatarsModel,
   drawPremiumAvatarMotif, renderPremiumAvatarCanvas, premiumAvatarCanvasHtml,
-  paintPremiumAvatarCanvases,
+  paintPremiumAvatarCanvases, PAV_ANIM_MS, PAV_FAST_MS,
 } from '../../public/portal/js/premium-avatars.js';
 
 const proXp = { premiumTier: 'pro' }; // sem expiração = ativo
@@ -289,4 +289,121 @@ test('avatar equipado: auth-ui e comentários ligam o loop global após repintar
   const commentsSrc = fs.readFileSync(new URL('../../public/portal/js/comments.js', import.meta.url), 'utf8');
   assert.equal((authSrc.match(/startPremiumAvatarAnim\(\);/g) || []).length, 4, 'auth-ui: 4 pontos (cabeçalho, perfil, ranking x2)');
   assert.equal((commentsSrc.match(/startPremiumAvatarAnim\(\);/g) || []).length, 2, 'comments: lista e perfil');
+});
+
+// ── Bug 3 (continuação): movimento VISÍVEL, não só quadro 0 ≠ quadro 0.5 ──
+// A PR #27 provava só que o quadro 0 diferia do quadro 0.5 — mas com um
+// único ciclo de 5 s quase todo motivo se mexia < 2 px em 0,5 s, e dois
+// quadros com 10 s de diferença eram IDÊNTICOS (10 s = 2 ciclos exatos).
+// Foi exatamente o que a verificação ao vivo mediu (0,23% de pixels).
+// Estes testes medem deslocamento geométrico real (em px, canvas 96) e
+// falham no código da PR #27: exigem ≥ 2 px de deslocamento em 0,5 s de
+// relógio para TODOS os motivos, e diferença nos intervalos de 6 s e 10 s
+// usados na verificação ao vivo.
+function geometryCtx() {
+  const mul = (m, n) => [
+    m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+  ];
+  const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const stack = [];
+  let points = [];
+  const grad = { addColorStop() {} };
+  const g = {
+    get points() { return points; },
+    save() { stack.push(ctm.slice()); },
+    restore() { ctm = stack.pop() || [1, 0, 0, 1, 0, 0]; },
+    translate(x, y) { ctm = mul(ctm, [1, 0, 0, 1, x, y]); },
+    scale(x, y) { ctm = mul(ctm, [x, 0, 0, y, 0, 0]); },
+    rotate(a) { const c = Math.cos(a), s = Math.sin(a); ctm = mul(ctm, [c, s, -s, c, 0, 0]); },
+    beginPath() {}, closePath() {}, fill() {}, stroke() {}, clip() {},
+    setTransform() {},
+    clearRect() { points = []; },
+    moveTo(x, y) { points.push(apply(ctm, x, y)); },
+    lineTo(x, y) { points.push(apply(ctm, x, y)); },
+    quadraticCurveTo(cx, cy, x, y) { points.push(apply(ctm, cx, cy), apply(ctm, x, y)); },
+    bezierCurveTo(c1x, c1y, c2x, c2y, x, y) { points.push(apply(ctm, c1x, c1y), apply(ctm, c2x, c2y), apply(ctm, x, y)); },
+    arc(x, y, r) { const [px, py] = apply(ctm, x, y); points.push([px, py], [px + r * Math.abs(ctm[0]), py], [px, py + r * Math.abs(ctm[3])]); },
+    ellipse(x, y, rx, ry) { const [px, py] = apply(ctm, x, y); points.push([px, py], [px + rx * Math.abs(ctm[0]), py], [px, py + ry * Math.abs(ctm[3])]); },
+    fillRect(x, y, w, h) { points.push(apply(ctm, x, y), apply(ctm, x + w, y + h)); },
+    strokeRect(x, y, w, h) { points.push(apply(ctm, x, y), apply(ctm, x + w, y + h)); },
+    createLinearGradient: () => grad,
+    createRadialGradient: () => grad,
+  };
+  return g;
+}
+// Quadro do motivo em px (canvas 96, como a galeria), dado o tempo de
+// relógio em segundos: slow = ciclo lento, fast = ciclo rápido, com os
+// períodos reais do loop (importados do módulo, sem duplicar número).
+const motifFrame = (def, seconds) => {
+  const g = geometryCtx();
+  g.translate(48, 48);
+  g.scale(40, 40);
+  drawPremiumAvatarMotif(g, def, ((seconds * 1000 % PAV_ANIM_MS) / PAV_ANIM_MS), ((seconds * 1000 % PAV_FAST_MS) / PAV_FAST_MS));
+  return g.points;
+};
+const maxPointDisp = (a, b) => {
+  let m = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    m = Math.max(m, Math.hypot(a[i][0] - b[i][0], a[i][1] - b[i][1]));
+  }
+  return m;
+};
+
+test('movimento visível: todo motivo desloca ≥ 2 px em 0,5 s de relógio', () => {
+  for (const def of PREMIUM_AVATARS) {
+    const d = maxPointDisp(motifFrame(def, 0), motifFrame(def, 0.5));
+    assert.ok(d >= 2, `${def.key}: só ${d.toFixed(2)} px em 0,5 s — imperceptível`);
+  }
+});
+
+test('sem aliasing: quadros com 6 s e 10 s de diferença não são idênticos', () => {
+  for (const def of PREMIUM_AVATARS) {
+    const base = motifFrame(def, 0);
+    const d6 = maxPointDisp(base, motifFrame(def, 6));
+    const d10 = maxPointDisp(base, motifFrame(def, 10));
+    assert.ok(d6 >= 2, `${def.key}: quadro +6 s só ${d6.toFixed(2)} px — igual ao vivo`);
+    assert.ok(d10 >= 2, `${def.key}: quadro +10 s só ${d10.toFixed(2)} px — igual ao vivo`);
+  }
+});
+
+test('loop: quadros do rAF com 0,7 s de diferença deslocam ≥ 2 px em todos os 22', () => {
+  const { queue, restore } = stubRaf();
+  try {
+    const canvases = PREMIUM_AVATARS.map((def) => {
+      const ctx = geometryCtx();
+      return { ...fakeCanvas(ctx), dataset: { premiumAvatar: def.key, premiumSize: '96' }, __ctx: ctx };
+    });
+    const root = { querySelectorAll: (sel) => (sel === 'canvas[data-premium-avatar]' ? canvases : []) };
+    startPremiumAvatarAnim(root);
+    assert.equal(queue.length, 1, 'loop agendado');
+    queue.shift().cb(1000);
+    const before = canvases.map((cv) => cv.__ctx.points.map((p) => [...p]));
+    queue.shift().cb(1700); // +0,7 s: slow +0,14, fast +0,5
+    assert.equal(queue.length, 1, 'loop reagendado');
+    for (let i = 0; i < canvases.length; i++) {
+      const d = maxPointDisp(before[i], canvases[i].__ctx.points);
+      assert.ok(d >= 2, `${PREMIUM_AVATARS[i].key}: loop só ${d.toFixed(2)} px em 0,7 s`);
+    }
+  } finally {
+    restore();
+    stopPremiumAvatarAnim();
+  }
+});
+
+test('galeria logada: PRO vê EQUIPAR nos 6 PRO e ULTRA nos 16 ULTRA; ULTRA equipa os 22', () => {
+  const pro = buildPremiumAvatarsModel({ tier: 'pro', equippedKey: null });
+  const proPills = pro.items.map((i) => pillHtml({ isEquipped: i.isEquipped, canEquip: i.canEquip, tier: 'pro' }));
+  assert.equal(proPills.filter((p) => p === 'EQUIPAR').length, 6);
+  assert.equal(proPills.filter((p) => p.includes('ULTRA')).length, 16);
+  assert.ok(pro.items.filter((i) => i.def.minTier === 'pro').every((i) => i.canEquip));
+  assert.ok(pro.items.filter((i) => i.def.minTier === 'ultra').every((i) => !i.canEquip));
+  const ultra = buildPremiumAvatarsModel({ tier: 'ultra', equippedKey: 'premium_coroa_imperial' });
+  assert.equal(ultra.items.filter((i) => i.canEquip).length, 22);
+  assert.equal(pillHtml({ isEquipped: true, canEquip: true, tier: 'ultra' }).includes('EQUIPADO'), true);
+  const free = buildPremiumAvatarsModel({ tier: 'none', equippedKey: null });
+  assert.equal(free.items.filter((i) => i.canEquip).length, 0);
+  assert.ok(free.items.every((i) => pillHtml({ isEquipped: false, canEquip: false, tier: 'none' }).includes('PREMIUM')));
 });

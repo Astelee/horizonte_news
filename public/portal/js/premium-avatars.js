@@ -106,14 +106,25 @@ const tri = (t) => {
   return 1 - Math.abs(1 - 2 * u);
 };
 
-/** Desenha o motivo do avatar no espaço normalizado [-1, 1]. `t` é 0..1
- *  (quadro da animação — o portal anima com rAF, ciclo de ~5 s, como os
- *  pets). CADA motivo usa `t`: sem isso o quadro 0 e o quadro 0.5 seriam
- *  idênticos e o avatar pareceria travado. */
-export function drawPremiumAvatarMotif(g, def, t = 0) {
+/** Desenha o motivo do avatar no espaço normalizado [-1, 1]. `t` é o ciclo
+ *  LENTO 0..1 (~5,3 s: rotação, órbita, deriva) e `u` o ciclo RÁPIDO 0..1
+ *  (~1,6 s: pulso, batida de asa, tremular) — espelho dos DOIS
+ *  AnimationControllers que cada avatar do app usa (um lento de 3–10 s e
+ *  um rápido de ~0,9–3,2 s). A PR #27 usava só `t`: além de o movimento
+ *  ficar lento demais para perceber em 0,5 s, o ciclo único de 5 s
+ *  sofria aliasing — dois quadros com 10 s de diferença eram idênticos
+ *  (10 s = 2 ciclos exatos), que foi exatamente o 0,23% medido ao vivo.
+ *  Os dois ciclos (5,3 s e 1,6 s) foram escolhidos para NÃO dividir os
+ *  intervalos redondos de observação (6 s e 10 s): 10 s = 1,89 ciclos
+ *  lentos e 6,25 rápidos; 6 s = 1,13 lentos e 3,75 rápidos — nenhum
+ *  intervalo cai no mesmo quadro. `u`
+ *  default = `t` (chamadas antigas com 3 argumentos continuam válidas).
+ *  CADA motivo usa `t` e/ou `u` com amplitude para deslocar ≥ 2 px em
+ *  0,5 s num canvas de 96 px — ver os testes de movimento visível. */
+export function drawPremiumAvatarMotif(g, def, t = 0, u = t) {
   const [g0, g1] = def.gradient;
   const acc = def.accent;
-  const pulse = 0.85 + 0.15 * tri(t);
+  const pulse = 0.8 + 0.2 * tri(u); // pulso rápido (app: controlador rápido de ~1,4 s)
   const circle = (x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = fill; g.fill(); };
   const ring = (r, color, lw, a = 1) => {
     g.beginPath(); g.arc(0, 0, r, 0, TAU);
@@ -152,28 +163,38 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
       circle(0, 0, 0.2 * pulse, rgba('#FFFFFF', 0.85));
       ring(0.52 * pulse, acc, 0.05, 0.8);
       ring(0.68, g1, 0.03, 0.5);
-      // Faísca orbitando o núcleo (app: anéis de plasma em rotação).
-      circle(Math.cos(TAU * t) * 0.52, Math.sin(TAU * t) * 0.52, 0.05, rgba('#FFFFFF', 0.9));
+      // Faíscas orbitando o núcleo (app: anéis de plasma em rotação):
+      // volta completa por ciclo lento + segunda faísca oposta, maiores.
+      circle(Math.cos(TAU * t) * 0.52, Math.sin(TAU * t) * 0.52, 0.06, rgba('#FFFFFF', 0.9));
+      circle(Math.cos(TAU * t + Math.PI) * 0.52, Math.sin(TAU * t + Math.PI) * 0.52, 0.04, rgba(acc, 0.9));
       break;
     }
     case 'flame': {
-      const fh = 0.9 + 0.2 * tri(t); // chama tremula com o ciclo
-      flame(-0.28, 0.45, 0.7 * fh, 0.2, g0, g1);
-      flame(0.28, 0.45, 0.7 * fh, 0.2, g0, g1);
-      flame(0, 0.55, 0.95 * (0.9 + 0.2 * tri(t + 0.33)), 0.26, g1, '#FFFFFF');
+      const fh = 0.75 + 0.35 * tri(u); // chama tremula rápido + balança
+      const sway = 0.03 * Math.sin(TAU * u);
+      flame(-0.28 + sway, 0.45, 0.7 * fh, 0.2, g0, g1);
+      flame(0.28 - sway, 0.45, 0.7 * fh, 0.2, g0, g1);
+      flame(0, 0.55, 0.95 * (0.75 + 0.35 * tri(u + 0.33)), 0.26, g1, '#FFFFFF');
       break;
     }
     case 'moon': {
-      const tw = 0.8 + 0.4 * tri(t); // estrelas cintilam
-      g.beginPath(); g.arc(-0.1 + 0.04 * Math.cos(TAU * t), -0.15, 0.42, 0, TAU); g.fillStyle = rgba(g1, 0.95); g.fill();
+      const tw = 0.7 + 0.5 * tri(u); // estrelas cintilam rápido
+      g.beginPath(); g.arc(-0.1 + 0.08 * Math.cos(TAU * t), -0.15, 0.42, 0, TAU); g.fillStyle = rgba(g1, 0.95); g.fill();
       g.beginPath(); g.arc(0.08, -0.28, 0.36, 0, TAU); g.fillStyle = rgba(g0, 1); g.fill();
       star(0.35, 0.35, 0.12 * tw, 0.05, 4, 0.4, rgba('#FFFFFF', 0.9));
       star(-0.4, 0.4, 0.08 * tw, 0.03, 4, 0.2, rgba(acc, 0.9));
+      // Poeira orbitando a lua (volta completa por ciclo lento).
+      circle(Math.cos(TAU * t) * 0.55, Math.sin(TAU * t) * 0.55, 0.04, rgba('#FFFFFF', 0.8));
       break;
     }
     case 'crystal': {
+      // App: rotação de 7 s + achatamento horizontal |cos| (0.35..1).
+      // Portal: volta completa por ciclo lento + flip de largura.
+      const rot = TAU * t;
+      const sx = 0.35 + 0.65 * Math.abs(Math.cos(rot));
       g.save();
-      g.rotate(0.24 * tri(t) - 0.12); // poliedro gira devagar
+      g.rotate(rot);
+      g.scale(sx, 1);
       g.beginPath();
       g.moveTo(0, -0.55); g.lineTo(0.42, 0); g.lineTo(0, 0.55); g.lineTo(-0.42, 0); g.closePath();
       const gr = g.createLinearGradient(0, -0.55, 0, 0.55);
@@ -182,13 +203,15 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
       g.beginPath(); g.moveTo(0, -0.55); g.lineTo(0, 0.55); g.moveTo(-0.42, 0); g.lineTo(0.42, 0);
       g.strokeStyle = rgba('#FFFFFF', 0.7); g.lineWidth = 0.04; g.stroke();
       g.restore();
+      // Brilho rápido orbitando o cristal.
+      circle(Math.cos(TAU * u) * 0.3, Math.sin(TAU * u) * 0.3, 0.04, rgba('#FFFFFF', 0.8));
       break;
     }
     case 'sun': {
       circle(0, -0.1, 0.3 * pulse, rgba(g0, 0.95));
       circle(0, -0.1, 0.18, rgba('#FFFFFF', 0.9));
       for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * TAU + t * 0.3;
+        const a = (i / 8) * TAU + TAU * t; // raios giram: volta/ciclo lento
         g.beginPath();
         g.moveTo(Math.cos(a) * 0.42, -0.1 + Math.sin(a) * 0.42);
         g.lineTo(Math.cos(a) * 0.58, -0.1 + Math.sin(a) * 0.58);
@@ -197,32 +220,41 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
       break;
     }
     case 'wave': {
+      // Fase lenta (1,5 onda/ciclo) + ondulação rápida: a fase avança
+      // 1,5× o ciclo lento para que nenhum intervalo redondo de
+      // observação (6 s/10 s) caia perto da fase inicial — com 1×, em
+      // 6 s a ondulação rápida cancelava a fase lenta e a onda voltava
+      // quase idêntica; e com 2×, em 2,5 s ela voltava idêntica.
+      const phase = TAU * t * 1.5 + 0.5 * Math.sin(TAU * u);
+      const amp = 0.25 + 0.06 * tri(u);
       g.beginPath();
       for (let x = -0.7; x <= 0.7; x += 0.05) {
-        const y = 0.25 * Math.sin(x * 4 + t * TAU * 2) - 0.1;
+        const y = amp * Math.sin(x * 4 + phase) - 0.1;
         if (x === -0.7) g.moveTo(x, y); else g.lineTo(x, y);
       }
       g.strokeStyle = rgba(acc, 0.95); g.lineWidth = 0.09; g.lineCap = 'round'; g.stroke();
       g.beginPath();
       for (let x = -0.7; x <= 0.7; x += 0.05) {
-        const y = 0.25 * Math.sin(x * 4 + t * TAU * 2 + 1.2) + 0.3;
+        const y = amp * Math.sin(x * 4 + phase + 1.2) + 0.3;
         if (x === -0.7) g.moveTo(x, y); else g.lineTo(x, y);
       }
       g.strokeStyle = rgba(g1, 0.8); g.lineWidth = 0.07; g.lineCap = 'round'; g.stroke();
       break;
     }
     case 'eye': {
-      g.beginPath(); g.ellipse(0, 0, 0.55, 0.3, 0, 0, TAU);
+      const look = 0.05 * Math.sin(TAU * u); // pupila vagueia rápido
+      g.beginPath(); g.ellipse(0, 0, 0.55, 0.3 * (0.85 + 0.15 * tri(u)), 0, 0, TAU);
       g.fillStyle = rgba('#FFFFFF', 0.95); g.fill();
-      circle(0, 0, 0.17 * (0.9 + 0.2 * tri(t)), rgba(acc, 1)); // pupila pulsa
-      circle(0.03 * Math.sin(TAU * t), 0, 0.08, rgba('#000000', 0.9));
-      circle(-0.06, -0.06, 0.04, rgba('#FFFFFF', 0.95));
+      circle(look, 0, 0.14 + 0.06 * tri(u), rgba(acc, 1)); // pupila pulsa
+      circle(look + 0.03 * Math.sin(TAU * t), 0, 0.08, rgba('#000000', 0.9));
+      circle(-0.06 + look, -0.06, 0.04, rgba('#FFFFFF', 0.95));
       break;
     }
     case 'crown': {
-      const bob = -0.06 * tri(t); // joia flutua
+      const bob = -0.12 * tri(u); // joia flutua rápido + balanço lento
       g.save();
       g.translate(0, bob);
+      g.rotate(0.08 * Math.sin(TAU * t));
       g.beginPath();
       g.moveTo(-0.5, 0.35); g.lineTo(-0.5, -0.15); g.lineTo(-0.25, 0.05); g.lineTo(0, -0.45);
       g.lineTo(0.25, 0.05); g.lineTo(0.5, -0.15); g.lineTo(0.5, 0.35); g.closePath();
@@ -236,9 +268,10 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
       break;
     }
     case 'stripes': {
-      const tilt = 0.35 + 0.1 * tri(t); // listras balançam
+      const tilt = 0.25 + 0.3 * tri(u); // listras balançam rápido
+      const slide = 0.05 * Math.sin(TAU * t); // + deslizam devagar
       for (let i = -2; i <= 2; i++) {
-        g.save(); g.translate(i * 0.28, 0); g.rotate(tilt);
+        g.save(); g.translate(i * 0.28 + slide, 0); g.rotate(tilt);
         g.fillStyle = rgba(i % 2 === 0 ? g0 : g1, 0.9);
         g.fillRect(-0.07, -0.6, 0.14, 1.2);
         g.restore();
@@ -247,8 +280,8 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
     }
     case 'snow': {
       for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * TAU + t * 0.5; // floco gira
-        const tw = 0.8 + 0.4 * tri(t + i / 6);
+        const a = (i / 6) * TAU + TAU * t; // floco gira: volta/ciclo lento
+        const tw = 0.7 + 0.5 * tri(u + i / 6);
         g.beginPath();
         g.moveTo(0, 0); g.lineTo(Math.cos(a) * 0.55, Math.sin(a) * 0.55);
         g.strokeStyle = rgba('#FFFFFF', 0.95); g.lineWidth = 0.05; g.lineCap = 'round'; g.stroke();
@@ -258,8 +291,8 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
       break;
     }
     case 'eyes': {
-      const blink = 0.75 + 0.25 * tri(t); // olhos piscam de leve
-      const look = 0.03 * Math.sin(TAU * t);
+      const blink = 0.3 + 0.7 * tri(u); // pisca rápido: fecha até quase fechar
+      const look = 0.06 * Math.sin(TAU * u);
       g.beginPath(); g.ellipse(-0.25, -0.1, 0.22, 0.13 * blink, -0.25, 0, TAU); g.fillStyle = rgba(acc, 1); g.fill();
       g.beginPath(); g.ellipse(0.25, -0.1, 0.22, 0.13 * blink, 0.25, 0, TAU); g.fillStyle = rgba(acc, 1); g.fill();
       circle(-0.25 + look, -0.1, 0.05, rgba('#000000', 0.95));
@@ -267,17 +300,22 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
       break;
     }
     case 'crack': {
-      const glow = 0.6 + 0.4 * tri(t); // rachadura incandescente pulsa
-      circle(0, 0, 0.5 * (0.96 + 0.04 * tri(t)), rgba(g0, 0.95));
+      const glow = 0.6 + 0.4 * tri(u); // rachadura incandescente pulsa rápido
+      circle(0, 0, 0.5 * (0.94 + 0.06 * tri(u)), rgba(g0, 0.95));
       g.beginPath();
       g.moveTo(-0.3, -0.4); g.lineTo(-0.1, -0.1); g.lineTo(-0.25, 0.15); g.lineTo(0.05, 0.35);
       g.moveTo(0.25, -0.35); g.lineTo(0.1, 0); g.lineTo(0.3, 0.2);
-      g.strokeStyle = rgba(acc, glow); g.lineWidth = 0.05 + 0.03 * tri(t); g.lineCap = 'round'; g.stroke();
+      g.strokeStyle = rgba(acc, glow); g.lineWidth = 0.05 + 0.03 * tri(u); g.lineCap = 'round'; g.stroke();
+      // Brasas subindo (antes só o brilho mudava de opacidade: ~0 px).
+      for (let i = 0; i < 3; i++) {
+        const rise = ((t * 0.7) + i / 3) % 1;
+        circle(0.25 * Math.sin(TAU * t + i * 2.1), -0.35 + 0.7 * rise, 0.045, rgba(acc, 0.9));
+      }
       break;
     }
     case 'stars': {
-      const rot = -Math.PI / 2 + t * 0.6; // constelação gira
-      const tw = 0.85 + 0.3 * tri(t);
+      const rot = -Math.PI / 2 + TAU * t; // constelação gira: volta/ciclo
+      const tw = 0.8 + 0.4 * tri(u);
       star(0, -0.1, 0.45 * tw, 0.2, 5, rot, rgba(g1, 0.95));
       star(0, -0.1, 0.28 * tw, 0.12, 5, rot, rgba(acc, 0.9));
       star(0.45, 0.35, 0.1 * tw, 0.04, 4, 0.3 + t, rgba('#FFFFFF', 0.9));
@@ -286,8 +324,8 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
     }
     case 'mane': {
       for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * TAU + t * 0.2;
-        const r = 0.42 + 0.08 * Math.sin(a * 3 + t * TAU);
+        const a = (i / 12) * TAU + TAU * t * 0.5; // juba gira devagar
+        const r = 0.42 + 0.1 * Math.sin(a * 3 + TAU * u); // + pulsa rápido
         g.beginPath();
         g.moveTo(Math.cos(a) * 0.3, Math.sin(a) * 0.3);
         g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
@@ -299,36 +337,40 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
       break;
     }
     case 'flower': {
-      const open = 0.7 + 0.3 * tri(t); // pétalas desabrocham (app: 3.2 s reverse)
+      const open = 0.65 + 0.35 * tri(u); // pétalas desabrocham rápido (app: 3.2 s reverse)
       for (let i = 0; i < 6; i++) petal(0, 0, 0.2 * open, 0.42 * open, (i / 6) * TAU, rgba(i % 2 === 0 ? g0 : g1, 0.9));
       circle(0, 0, 0.16, rgba(acc, 1));
       circle(0, 0, 0.08, rgba('#FFFFFF', 0.9));
       // Poeira orbitando a flor.
       for (let i = 0; i < 3; i++) {
-        circle(Math.cos(TAU * t + i * 2.1) * 0.55, Math.sin(TAU * t + i * 2.1) * 0.55, 0.04, rgba('#FFFFFF', 0.8));
+        circle(Math.cos(TAU * t + i * 2.1) * 0.55, Math.sin(TAU * t + i * 2.1) * 0.55, 0.05, rgba('#FFFFFF', 0.8));
       }
       break;
     }
     case 'butterfly': {
-      const flap = 0.35 + 0.65 * tri(t); // asas batem (app: 1.4 s reverse)
+      const flap = 0.2 + 0.8 * tri(u); // asas batem rápido, quase fecham (app: 1.4 s reverse)
+      g.save();
+      g.translate(0, -0.03 * tri(u));
       petal(-0.28, -0.2, 0.3 * flap, 0.2, -0.6, rgba(g0, 0.9));
       petal(0.28, -0.2, 0.3 * flap, 0.2, 0.6, rgba(g0, 0.9));
       petal(-0.24, 0.22, 0.22 * flap, 0.16, 0.5, rgba(g1, 0.9));
       petal(0.24, 0.22, 0.22 * flap, 0.16, -0.5, rgba(g1, 0.9));
       g.beginPath(); g.ellipse(0, 0, 0.07, 0.42, 0, 0, TAU); g.fillStyle = rgba(acc, 1); g.fill();
+      g.restore();
       break;
     }
     case 'petals': {
-      const drift = 0.3 + 0.08 * tri(t); // pétalas derivam em espiral (app: 6 s)
+      const drift = 0.2 + 0.2 * tri(u); // pétalas derivam em espiral (app: 6 s)
       for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * TAU + t * 0.4;
+        const a = (i / 5) * TAU + TAU * t * 0.5;
         petal(Math.cos(a) * drift, Math.sin(a) * drift, 0.16, 0.1, a, rgba(g1, 0.85));
       }
       circle(0, 0, 0.14 * pulse, rgba(acc, 1));
       break;
     }
     case 'heart': {
-      const beat = 0.85 + 0.15 * tri(t); // batimento (app: pulso 1.1 s reverse)
+      const beat = 0.78 + 0.22 * tri(u); // batimento rápido (app: pulso 1.1 s reverse)
+      ring(0.62 * beat, acc, 0.04, 0.5); // halo que acompanha o batimento
       g.save();
       g.scale(beat, beat);
       g.beginPath();
@@ -343,9 +385,9 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
       break;
     }
     case 'feather': {
-      const sway = 0.12 * Math.sin(TAU * t + 1); // pena balança (app: flutuação 4 s reverse)
+      const sway = 0.2 * Math.sin(TAU * u); // pena balança rápido (app: flutuação 4 s reverse)
       g.save();
-      g.translate(0.03 * Math.cos(TAU * t), 0);
+      g.translate(0.05 * Math.cos(TAU * t), 0);
       g.rotate(sway);
       g.beginPath();
       g.moveTo(0, 0.55);
@@ -361,8 +403,8 @@ export function drawPremiumAvatarMotif(g, def, t = 0) {
       break;
     }
     case 'bloom': {
-      const bloom = 0.5 + 0.5 * tri(t); // flores desabrocham em ciclo (app: 4 s)
-      for (let i = 0; i < 8; i++) petal(0, 0, 0.14 * bloom, 0.34 * bloom, (i / 8) * TAU + t * 0.3, rgba(i % 2 === 0 ? g0 : g1, 0.85));
+      const bloom = 0.45 + 0.55 * tri(u); // flores desabrocham rápido (app: 4 s)
+      for (let i = 0; i < 8; i++) petal(0, 0, 0.14 * bloom, 0.34 * bloom, (i / 8) * TAU + TAU * t * 0.25, rgba(i % 2 === 0 ? g0 : g1, 0.85));
       circle(0, 0, 0.15, rgba('#FFFFFF', 0.95));
       circle(0, 0, 0.07, rgba(acc, 1));
       break;
@@ -398,11 +440,11 @@ export function renderPremiumAvatarCanvas(canvas, def, opts = {}) {
   g.beginPath(); g.arc(size / 2, size / 2, size / 2, 0, TAU); g.fillStyle = grad; g.fill();
   g.beginPath(); g.arc(size / 2, size / 2, size / 2 - 1, 0, TAU);
   g.strokeStyle = rgba(def.accent, 0.9); g.lineWidth = 2; g.stroke();
-  // Motivo no espaço [-1, 1].
+  // Motivo no espaço [-1, 1]: `time` é o ciclo lento, `fast` o rápido.
   g.save();
   g.translate(size / 2, size / 2);
   g.scale(size / 2.4, size / 2.4);
-  drawPremiumAvatarMotif(g, def, opts?.time ?? 0);
+  drawPremiumAvatarMotif(g, def, opts?.time ?? 0, opts?.fast ?? opts?.time ?? 0);
   g.restore();
 }
 
@@ -427,15 +469,22 @@ export function paintPremiumAvatarCanvases(root) {
 
 // ── Animação (um único rAF global, molde de startPetAnim/stopPetAnim) ──────
 // Como a galeria do app anima os 22 simultaneamente, o portal usa UM loop
-// para todos os canvas[data-premium-avatar] do documento (ciclo de ~5 s,
-// quadro inicial 0.12, igual aos pets). Cada chamada re-coleta os canvas
+// para todos os canvas[data-premium-avatar] do documento. São DOIS ciclos,
+// como os dois AnimationControllers de cada avatar no app: um LENTO de
+// ~5,3 s (rotação, órbita, deriva) e um RÁPIDO de ~1,6 s (pulso, batida,
+// tremular). O ciclo rápido existe por dois motivos medidos: (1) com um
+// só ciclo lento, quase todo motivo se mexia < 2 px em 0,5 s —
+// imperceptível; (2) o ciclo único sofria aliasing — quadros com 10 s de
+// diferença eram idênticos (10 s = 2 ciclos exatos), que foi o 0,23% de
+// pixels medido ao vivo. Os períodos 5,3 s e 1,6 s não dividem 6 s nem
+// 10 s, então nenhum intervalo redondo de observação cai no mesmo quadro.
+// Quadro inicial 0.12, igual aos pets. Cada chamada re-coleta os canvas
 // (as telas re-montam o DOM) e só redesenha os visíveis (Intersection-
 // Observer; sem ele, todos). Com movimento reduzido, desenha um quadro
 // estático e não liga o loop; com a aba oculta, pausa o desenho mas
-// mantém o loop para retomar sozinho. O `t` de cada motivo é o ciclo
-// único de 5 s — aproximação documentada: o app usa durações próprias
-// por motivo (900 ms–10 s), como já fazem os pets.
-const PAV_ANIM_MS = 5000;
+// mantém o loop para retomar sozinho.
+export const PAV_ANIM_MS = 5300;
+export const PAV_FAST_MS = 1600;
 let pavAnimRaf = 0;
 let pavAnimRoots = new Set();
 let pavObserver = null;
@@ -469,12 +518,12 @@ function pavCollect() {
   return targets;
 }
 
-function pavDraw(targets, t) {
+function pavDraw(targets, t, u = t) {
   for (const { cv, def, size } of targets) {
     // Canvas removido do DOM ou fora da tela: pula (o IO atualiza a flag).
     if (typeof cv.isConnected === 'boolean' && !cv.isConnected) continue;
     if (cv.__pavVisible === false) continue;
-    try { renderPremiumAvatarCanvas(cv, def, { size, time: t }); } catch { /* mantém o quadro anterior */ }
+    try { renderPremiumAvatarCanvas(cv, def, { size, time: t, fast: u }); } catch { /* mantém o quadro anterior */ }
   }
 }
 
@@ -502,12 +551,18 @@ export function startPremiumAvatarAnim(root) {
   }
   const targets = pavCollect();
   if (!targets.length) return;
-  pavDraw(targets, 0.12); // quadro inicial do app
+  pavDraw(targets, 0.12, 0.12); // quadro inicial do app
   if (pavReducedMotion()) return;
   if (typeof requestAnimationFrame !== 'function') return;
   const loop = (now) => {
     pavAnimRaf = 0;
-    if (!pavDocHidden()) pavDraw(pavCollect(), ((now || 0) % PAV_ANIM_MS) / PAV_ANIM_MS);
+    if (!pavDocHidden()) {
+      pavDraw(
+        pavCollect(),
+        ((now || 0) % PAV_ANIM_MS) / PAV_ANIM_MS,
+        ((now || 0) % PAV_FAST_MS) / PAV_FAST_MS,
+      );
+    }
     pavAnimRaf = requestAnimationFrame(loop);
   };
   pavAnimRaf = requestAnimationFrame(loop);
