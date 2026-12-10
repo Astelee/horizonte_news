@@ -2,7 +2,8 @@
 // Worker (util.js), e scripts do portal com versionamento (?v=) contra o cache
 // de 4h do navegador. A CSP do portal não libera 'unsafe-inline' em script-src
 // porque o portal não tem scripts inline (só módulos de mesma origem + SDK do
-// Firebase no gstatic + gtag opcional); style-src precisa de 'unsafe-inline'
+// Firebase no gstatic + gtag opcional + SDK OneSignal no cdn.onesignal.com e
+// api.onesignal.com em connect-src); style-src precisa de 'unsafe-inline'
 // porque o JS gera atributos style="..." (avatar, barra de XP, nome, pets).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +28,8 @@ test('firebase.json (**) tem HSTS e a CSP do portal', () => {
   assert.equal(byKey('Strict-Transport-Security'), 'max-age=31536000');
   const csp = byKey('Content-Security-Policy');
   assert.match(csp, /default-src 'self'/);
-  assert.match(csp, /script-src 'self' https:\/\/www\.gstatic\.com https:\/\/www\.googletagmanager\.com/);
+  assert.match(csp, /script-src 'self' https:\/\/www\.gstatic\.com https:\/\/www\.googletagmanager\.com https:\/\/cdn\.onesignal\.com/);
+  assert.match(csp, /connect-src 'self' https:\/\/firestore\.googleapis\.com https:\/\/identitytoolkit\.googleapis\.com https:\/\/securetoken\.googleapis\.com https:\/\/www\.google-analytics\.com https:\/\/\*\.firebaseapp\.com https:\/\/api\.onesignal\.com/);
   assert.match(csp, /style-src 'self' 'unsafe-inline'/);
   assert.match(csp, /frame-ancestors 'self'/);
   assert.match(csp, /upgrade-insecure-requests/);
