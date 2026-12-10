@@ -105,14 +105,20 @@ test('clearCache: apaga só as hn:* do sessionStorage, nunca o localStorage', ()
 });
 
 // ── Fiação (fonte) ──────────────────────────────────────────────────────────
-test('settings.js: sem interruptor falso de notificações; linha informativa + link do app', () => {
-  assert.match(settingsJs, /Os alertas de notícias chegam pelo aplicativo/);
+test('settings.js: interruptor REAL de push web (OneSignal); sem texto "só pelo app"', () => {
+  assert.match(settingsJs, /Notificações neste navegador/);
+  assert.match(settingsJs, /id="stg-push"[^>]*role="switch"/);
+  assert.match(settingsJs, /onesignal-web\.js/);
+  assert.match(settingsJs, /requestPushPermission/);
+  assert.match(settingsJs, /setPushOptIn/);
+  assert.match(settingsJs, /pushStateFrom/);
+  assert.equal(settingsJs.includes('O portal não envia notificações'), false);
+  assert.equal(settingsJs.includes('Os alertas de notícias chegam pelo aplicativo'), false);
+  // Agora são 3 switches: economia de dados + push web + som ambiente.
+  assert.match(settingsJs, /id="stg-datasaver"[^>]*role="switch"/);
+  assert.equal((settingsJs.match(/role="switch"/g) || []).length, 3);
   assert.match(settingsJs, /Baixar o app/);
   assert.match(settingsJs, /CONFIG\.playStoreUrl/);
-  assert.equal(settingsJs.includes('Notificações de notícias') && /role="switch"[^>]*notifications/i.test(settingsJs), false);
-  // A única switch da tela é a de economia de dados.
-  assert.match(settingsJs, /id="stg-datasaver"[^>]*role="switch"/);
-  assert.equal((settingsJs.match(/role="switch"/g) || []).length, 1);
 });
 
 test('settings.js: Conta só logado, com links para /perfil (sem duplicar editores)', () => {
@@ -151,4 +157,15 @@ test('settings.js: CSS exportado e injetado com id settings-css; mount devolve c
   assert.match(settingsJs, /style\.id = 'settings-css'/);
   assert.match(settingsJs, /getElementById\('settings-css'\)/);
   assert.equal(typeof mountSettingsPage, 'function');
+});
+
+test('settings.js: interruptor de Música ambiente (mudo persistido, novo do portal)', () => {
+  assert.match(settingsJs, /Música ambiente/);
+  assert.match(settingsJs, /Toca no perfil e no ranking/);
+  assert.match(settingsJs, /id="stg-sound"[^>]*role="switch"/);
+  assert.match(settingsJs, /soundEnabled\(store\)/);
+  assert.match(settingsJs, /setSoundEnabled\(store, e\.target\.checked\)/);
+  assert.match(settingsJs, /from '\.\/sound\.js'/);
+  // Agora são 3 switches: economia de dados + push web + som.
+  assert.equal((settingsJs.match(/role="switch"/g) || []).length, 3);
 });
