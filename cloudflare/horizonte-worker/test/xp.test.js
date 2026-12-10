@@ -725,6 +725,71 @@ test('claim: reset diário — contadores de ontem zeram e o resgate é negado',
   assert.equal(user.totalXp, 10);
 });
 
+// ── Reset diário dentro do crédito (bug 1: missão "ler a matéria") ────────
+// O reset DEPOIS da primeira leitura do dia apagava o contador: com
+// lastMissionReset de ontem e articlesRead 2 (de ontem), a 1ª leitura de
+// hoje tem que zerar e contar 1 — não somar 3 nem voltar a 0.
+
+const staleMissions = {
+  'users_xp/u1': {
+    totalXp: 10, level: 1, lastMissionReset: '2026-12-08',
+    dailyMissions: { articlesRead: 2, commentsPosted: 1, articlesShared: 1, minutesOnline: 1, rewardsCollected: ['articles'] },
+  },
+};
+
+test('read: reset defasado — zera os contadores de ontem antes de somar a leitura de hoje', async () => {
+  const { fs, h } = setupXp(staleMissions);
+  const r = await h.read(as('u1'), { postId: 'p1' });
+  assert.deepEqual(r, { ok: true, credited: true, xp: READ_XP });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.dailyMissions.articlesRead, 1); // 2 de ontem zerados + 1 de hoje
+  assert.equal(user.lastMissionReset, '2026-12-09');
+  assert.equal(user.dailyMissions.commentsPosted, 0); // as outras também zeraram
+  assert.equal(user.dailyMissions.articlesShared, 0);
+  assert.deepEqual(user.dailyMissions.rewardsCollected, []);
+  assert.equal(user.stats.articlesRead, 1); // stats (histórico) não é zerado
+});
+
+test('read: fluxo completo com reset defasado — 2 leituras hoje liberam o resgate (+25 XP)', async () => {
+  const { fs, h } = setupXp({
+    ...staleMissions,
+    'noticias/p2': { status: 'publicado', titulo: 'Matéria 2' },
+  });
+  assert.deepEqual(await h.read(as('u1'), { postId: 'p1' }), { ok: true, credited: true, xp: READ_XP });
+  assert.deepEqual(await h.read(as('u1'), { postId: 'p2' }), { ok: true, credited: true, xp: READ_XP });
+  assert.equal(fs.docs.get('users_xp/u1').dailyMissions.articlesRead, 2);
+  const claim = await h.claim(as('u1'), { mission: 'articles' });
+  assert.deepEqual(claim, { ok: true, credited: true, xp: 25, mission: 'articles', totalXp: 45, level: 2 });
+});
+
+test('share: reset defasado — zera antes de somar e o resgate de shares funciona', async () => {
+  const { fs, h } = setupXp(staleMissions);
+  assert.deepEqual(await h.share(as('u1'), { postId: 'p1' }), { ok: true, credited: true, xp: SHARE_XP });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.dailyMissions.articlesShared, 1);
+  assert.equal(user.lastMissionReset, '2026-12-09');
+  const claim = await h.claim(as('u1'), { mission: 'shares' });
+  assert.deepEqual(claim, { ok: true, credited: true, xp: 15, mission: 'shares', totalXp: 40, level: 2 });
+});
+
+test('comment: reset defasado — zera antes de somar e o resgate de comentários funciona', async () => {
+  const { fs, h } = setupXp(staleMissions);
+  assert.deepEqual(await h.comment(as('u1'), { postId: 'p1', commentId: 'c1' }), { ok: true, credited: true, xp: COMMENT_XP });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.dailyMissions.commentsPosted, 1);
+  assert.equal(user.lastMissionReset, '2026-12-09');
+  const claim = await h.claim(as('u1'), { mission: 'comments' });
+  assert.deepEqual(claim, { ok: true, credited: true, xp: 40, mission: 'comments', totalXp: 70, level: 2 });
+});
+
+test('checkin: reset defasado — zera os contadores de ontem junto com o check-in', async () => {
+  const { fs, h } = setupXp(staleMissions);
+  assert.deepEqual(await h.checkin(as('u1'), { date: '2026-12-09' }), { ok: true, credited: true, xp: 10, baseXp: 10, bonusXp: 0, streak: 1, reward: null });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.lastMissionReset, '2026-12-09');
+  assert.deepEqual(user.dailyMissions, { articlesRead: 0, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [] });
+});
+
 test('claim: usuário sem documento → user_missing', async () => {
   const { fs, h } = setupXp();
   fs.docs.delete('users_xp/u1');

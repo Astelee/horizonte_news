@@ -168,3 +168,116 @@ test('paintNameCanvases sem DOM não quebra; stopNameCanvases não quebra', () =
   assert.equal(paintNameCanvases(null), 0);
   stopNameCanvases(); // sem loop ativo: não lança
 });
+
+// ── Bug 2: o relógio morria com a seção recolhida ──────────────────────────
+// DOM mínimo falso: wrapper com getClientRects() primeiro [] (oculto,
+// como .cm-body hidden) e depois não-vazio; rAF/setTimeout stubados;
+// canvas 2D falso (Proxy que grava as chamadas).
+function fakeCtx2d() {
+  const calls = [];
+  const target = { calls };
+  return new Proxy(target, {
+    get(t, p) {
+      if (p === 'calls') return calls;
+      if (p in t) return t[p];
+      return (...args) => { calls.push([String(p), ...args]); };
+    },
+    set(t, p, v) { t[p] = v; return true; },
+  });
+}
+
+function makeNameWrapper(visible, ctx) {
+  const canvasFor = (effect) => ({
+    getAttribute: (n) => (n === 'data-ns-effect' ? effect : null),
+    getContext: () => ctx,
+    width: 0,
+    height: 0,
+  });
+  return {
+    isConnected: true,
+    clientWidth: 120,
+    clientHeight: 24,
+    getClientRects: () => (visible.value ? [{}] : []),
+    querySelectorAll: (sel) => (sel === 'canvas.ns-fx-canvas' ? [canvasFor('particles'), canvasFor('lightning')] : []),
+    getAttribute: (n) => (n === 'data-ns-seed' ? '123' : n === 'data-ns-factor' ? '1' : n === 'data-ns-secondary' ? '#FFC94D' : null),
+  };
+}
+
+function stubTimers() {
+  const saved = {
+    raf: globalThis.requestAnimationFrame,
+    caf: globalThis.cancelAnimationFrame,
+    st: globalThis.setTimeout,
+    ct: globalThis.clearTimeout,
+  };
+  const rafQueue = [];
+  const timers = [];
+  let seq = 0;
+  globalThis.requestAnimationFrame = (cb) => { const id = ++seq; rafQueue.push({ id, cb }); return id; };
+  globalThis.cancelAnimationFrame = (id) => {
+    const i = rafQueue.findIndex((x) => x.id === id);
+    if (i >= 0) rafQueue.splice(i, 1);
+  };
+  globalThis.setTimeout = (cb, ms) => { const id = ++seq; timers.push({ id, cb, ms }); return id; };
+  globalThis.clearTimeout = (id) => {
+    const i = timers.findIndex((x) => x.id === id);
+    if (i >= 0) timers.splice(i, 1);
+  };
+  const restore = () => {
+    globalThis.requestAnimationFrame = saved.raf;
+    globalThis.cancelAnimationFrame = saved.caf;
+    globalThis.setTimeout = saved.st;
+    globalThis.clearTimeout = saved.ct;
+  };
+  return { rafQueue, timers, restore };
+}
+
+test('tick: nome registrado oculto e depois visível — partículas/raios retomam sem novo paintNameCanvases', () => {
+  const { rafQueue, timers, restore } = stubTimers();
+  try {
+    const ctx = fakeCtx2d();
+    const visible = { value: false }; // seção recolhida, como .cm-body hidden
+    const wrap = makeNameWrapper(visible, ctx);
+    const root = { querySelectorAll: () => [wrap] };
+    assert.equal(paintNameCanvases(root), 1);
+    assert.equal(rafQueue.length, 1); // startLoop agendou o tick
+    rafQueue.shift().cb(100); // tick com tudo oculto
+    assert.equal(rafQueue.length, 0, 'nenhum rAF após o tick oculto');
+    assert.equal(timers.length, 1, 'reagendou a verificação lenta');
+    assert.equal(timers[0].ms, 250);
+    assert.equal(ctx.calls.length, 0, 'nada desenhado enquanto oculto');
+    visible.value = true; // usuário expandiu os comentários
+    timers.shift().cb(); // verificação lenta dispara o tick
+    assert.equal(rafQueue.length, 1);
+    rafQueue.shift().cb(500);
+    assert.ok(ctx.calls.length > 0, 'partículas/raios desenhados após ficar visível');
+    assert.ok(ctx.calls.some(([m]) => m === 'arc'), 'esperava arc() de partícula/raio');
+    assert.equal(rafQueue.length, 1, 'o loop continua após retomar');
+    stopNameCanvases();
+  } finally {
+    restore();
+    stopNameCanvases();
+  }
+});
+
+test('tick: com tudo oculto, a verificação lenta se repete — o loop nunca morre de vez', () => {
+  const { rafQueue, timers, restore } = stubTimers();
+  try {
+    const ctx = fakeCtx2d();
+    const visible = { value: false };
+    const wrap = makeNameWrapper(visible, ctx);
+    paintNameCanvases({ querySelectorAll: () => [wrap] });
+    rafQueue.shift().cb(100); // oculto → agenda verificação lenta
+    assert.equal(timers.length, 1);
+    timers.shift().cb(); // verificação: agenda o tick
+    assert.equal(rafQueue.length, 1);
+    rafQueue.shift().cb(400); // ainda oculto → agenda outra verificação
+    assert.equal(timers.length, 1, 'o tick oculto reagenda a verificação');
+    assert.equal(ctx.calls.length, 0);
+    stopNameCanvases();
+    assert.equal(timers.length, 0, 'stop limpa a verificação pendente');
+  } finally {
+    restore();
+    stopNameCanvases();
+  }
+});

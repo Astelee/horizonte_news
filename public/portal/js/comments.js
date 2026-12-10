@@ -28,15 +28,15 @@ import { activateAuras } from './aura.js';
 import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases } from './name-style.js';
 import { petInlineHtml, subscriberBadgeHtml, activePremiumTier } from './ranking.js';
 import { paintPetCanvases } from './pets.js';
-import { paintPremiumAvatarCanvases, activePremiumAvatarFor } from './premium-avatars.js';
+import { paintPremiumAvatarCanvases, startPremiumAvatarAnim, activePremiumAvatarFor } from './premium-avatars.js';
 import { ACHIEVEMENTS } from './profile-sections.js';
 import { levelTitle, rarityLabel, clampLevel } from './levels.js';
 import { ageOn } from './user-model.js';
 
-// Chave do avatar Premium vigente de um doc users_xp. Nos comentários, o
-// doc do comentário só guarda a chave gravada na publicação
-// (userEquippedPremiumAvatarId) — sem tier/expiração: aí ela é exibida
-// direto (o app faz igual), validada só contra o catálogo em avatarHtml.
+// Chave do avatar Premium vigente de um doc users_xp (equipada +
+// assinatura ativa + tier suficiente). No tile do comentário usa-se o
+// doc AO VIVO do autor (state.authors / `live`), não a chave gravada
+// na publicação — a assinatura pode ter expirado depois de comentar.
 const pavKey = (d) => activePremiumAvatarFor({ equippedKey: d?.equippedPremiumAvatarId, xp: d })?.key || null;
 
 export const COMMENT_COOLDOWN_MS = 10000; // igual às regras (10 s entre envios)
@@ -557,7 +557,7 @@ function tileHtml(state, doc, parentId) {
   // "Enviando…" (nunca finge que foi publicado — ver docSnap).
   const pending = doc.pending === true;
   return `<article class="cm-tile${hidden ? ' cm-hidden-tile' : ''}${parentId ? ' cm-tile--reply' : ''}${pending ? ' cm-pending' : ''}${state.highlight?.commentId === doc.id && !parentId ? ' cm-highlight' : ''}" data-comment-id="${esc(doc.id)}" data-parent-id="${esc(parentId || '')}"${parentId ? ` data-reply-id="${esc(doc.id)}"` : ''}>
-    <button type="button" class="cm-avatar" data-action="open-profile" data-user-id="${esc(d.userId)}" aria-label="Ver perfil de ${esc(d.userName || 'Anônimo')}">${avatarHtml({ level, size: parentId ? 28 : 36, photoUrl, name: d.userName, premiumAvatarId: d.userEquippedPremiumAvatarId || null })}</button>
+    <button type="button" class="cm-avatar" data-action="open-profile" data-user-id="${esc(d.userId)}" aria-label="Ver perfil de ${esc(d.userName || 'Anônimo')}">${avatarHtml({ level, size: parentId ? 28 : 36, photoUrl, name: d.userName, premiumAvatarId: pavKey(live) })}</button>
     <div class="cm-tile-body">
       <div class="cm-head">
         <div class="cm-head-id">${authorNameHtml({ doc, live, isOwn })}</div>
@@ -749,6 +749,7 @@ export function mountComments({ postId, postTitle, mountEl }) {
     paintPetCanvases(el);
     paintNameCanvases(el);
     paintPremiumAvatarCanvases(el);
+    startPremiumAvatarAnim();
     if (editFocus) {
       const ta = el.querySelector(`[data-edit-id="${CSS.escape(editFocus.id)}"]`);
       if (ta) { ta.focus(); try { ta.setSelectionRange(editFocus.start, editFocus.end); } catch { /* ignora */ } }
@@ -1110,6 +1111,7 @@ export function mountComments({ postId, postTitle, mountEl }) {
     paintPetCanvases(overlay);
     paintNameCanvases(overlay);
     paintPremiumAvatarCanvases(overlay);
+    startPremiumAvatarAnim();
   }
 
   // ── Eventos (delegação) ──────────────────────────────────────────────────
@@ -1120,6 +1122,10 @@ export function mountComments({ postId, postTitle, mountEl }) {
     if (action === 'toggle') {
       state.expanded = !state.expanded;
       renderShell();
+      // A seção nasce recolhida e o relógio de name-style.js para
+      // quando nada está visível: ao expandir, re-registra os nomes
+      // e religa o loop de raios/partículas.
+      if (state.expanded) paintNameCanvases(mountEl);
       return;
     }
     if (action === 'menu') {

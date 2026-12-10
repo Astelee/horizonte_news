@@ -310,3 +310,18 @@ test('fonte Roboto: --font com Roboto em primeiro e .prose sem serifa (CSS + she
   assert.match(indexHtml, /fonts\.googleapis\.com\/css2\?family=Roboto:wght@400;500;700;800;900/);
   assert.match(indexHtml, /fonts\.gstatic\.com/);
 });
+
+// ── Bug 2: expandir os comentários religa a aura do nome ───────────────────
+test('toggle: ao expandir, re-registra os nomes animados (paintNameCanvases)', () => {
+  // O relógio de name-style.js para quando nada está visível e a seção
+  // nasce recolhida: sem este chamado, raios/partículas nunca voltavam.
+  assert.match(src, /action === 'toggle'[\s\S]{0,400}?paintNameCanvases\(mountEl\)/);
+  assert.match(src, /if \(state\.expanded\) paintNameCanvases\(mountEl\)/);
+});
+
+test('tile: avatar Premium usa pavKey(live) — assinatura expirada não mostra o avatar', () => {
+  // O doc do comentário só guarda a chave gravada na publicação, sem
+  // tier/expiração: o filtro tem que usar o users_xp ao vivo do autor.
+  assert.match(src, /premiumAvatarId: pavKey\(live\)/);
+  assert.equal(src.includes('premiumAvatarId: d.userEquippedPremiumAvatarId || null'), false);
+});
