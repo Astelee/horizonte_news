@@ -36,49 +36,49 @@ import { isPremiumActive } from './name-style.js';
 // é o valor "de catálogo" (31); o valor REAL vem de milestonesForMonth().
 export const CHECKIN_REWARDS = [
   {
-    id: 'faisca', storageKey: 'checkin_faisca', requiredStreak: 3,
+    id: 'faisca', motif: 'faisca', storageKey: 'checkin_faisca', requiredStreak: 3,
     name: 'Faísca', description: 'Uma chama pequena com fagulhas. O começo do hábito.',
     kind: 'emblema', rarity: 1,
     gradient: ['#FF8C3A', '#FFD54F'], accentColor: '#FF8C3A', bonusXp: 15,
   },
   {
-    id: 'brasaViva', storageKey: 'checkin_brasa_viva', requiredStreak: 5,
+    id: 'brasaViva', motif: 'brasaViva', storageKey: 'checkin_brasa_viva', requiredStreak: 5,
     name: 'Brasa Viva', description: 'Núcleo incandescente que pulsa como um coração.',
     kind: 'simbolo', rarity: 2,
     gradient: ['#FF6B00', '#CC2200'], accentColor: '#FF6B00', bonusXp: 25,
   },
   {
-    id: 'anelDeFogo', storageKey: 'checkin_anel_de_fogo', requiredStreak: 7,
+    id: 'anelDeFogo', motif: 'anelDeFogo', storageKey: 'checkin_anel_de_fogo', requiredStreak: 7,
     name: 'Anel de Fogo', description: 'Moldura giratória com partículas em brasa ao redor.',
     kind: 'moldura', rarity: 3,
     gradient: ['#FF6D00', '#FFAB40'], accentColor: '#FF9100', bonusXp: 40,
   },
   {
-    id: 'chamaDupla', storageKey: 'checkin_chama_dupla', requiredStreak: 10,
+    id: 'chamaDupla', motif: 'chamaDupla', storageKey: 'checkin_chama_dupla', requiredStreak: 10,
     name: 'Chama Dupla', description: 'Duas chamas em órbita, uma clara e uma escura.',
     kind: 'efeito', rarity: 3,
     gradient: ['#FF3D00', '#FFFFFF'], accentColor: '#FF5722', bonusXp: 60,
   },
   {
-    id: 'coroaIgnea', storageKey: 'checkin_coroa_ignea', requiredStreak: 14,
+    id: 'coroaIgnea', motif: 'coroaIgnea', storageKey: 'checkin_coroa_ignea', requiredStreak: 14,
     name: 'Coroa Ígnea', description: 'A coroa de duas semanas seguidas. Só quem não desiste a usa.',
     kind: 'icone', rarity: 4,
     gradient: ['#FFD54F', '#FF6B00'], accentColor: '#FFC107', bonusXp: 90,
   },
   {
-    id: 'eclipse', storageKey: 'checkin_eclipse', requiredStreak: 18,
+    id: 'eclipse', motif: 'eclipse', storageKey: 'checkin_eclipse', requiredStreak: 18,
     name: 'Eclipse', description: 'Um disco escuro coroado por uma corona laranja.',
     kind: 'moldura', rarity: 4,
     gradient: ['#1A0A00', '#FF6B00'], accentColor: '#FF7A1A', bonusXp: 130,
   },
   {
-    id: 'fenixDeCinzas', storageKey: 'checkin_fenix_de_cinzas', requiredStreak: 24,
+    id: 'fenixDeCinzas', motif: 'fenixDeCinzas', storageKey: 'checkin_fenix_de_cinzas', requiredStreak: 24,
     name: 'Fênix de Cinzas', description: 'Asas em brasa que se recompõem a cada ciclo.',
     kind: 'icone', rarity: 5,
     gradient: ['#FF3D00', '#FFC400'], accentColor: '#FF5722', bonusXp: 200,
   },
   {
-    id: 'solDoHorizonte', storageKey: 'checkin_sol_do_horizonte', requiredStreak: 31,
+    id: 'solDoHorizonte', motif: 'solDoHorizonte', storageKey: 'checkin_sol_do_horizonte', requiredStreak: 31,
     name: 'Sol do Horizonte', description: 'O mês inteiro, sem falhar um dia. O item mais raro do Horizonte News.',
     kind: 'icone', rarity: 5,
     gradient: ['#FFFFFF', '#FFB300', '#FF6B00'], accentColor: '#FFD54F', bonusXp: 350,
@@ -315,9 +315,27 @@ export function countRecoverableDays(statuses, todayISO, firstDateISO = null) {
   return n;
 }
 
-// ── Arte (desenho simplificado em canvas, no espírito de pets-art.js) ──────
-// Orbe em gradiente com as cores da recompensa + chama + faíscas. Não
-// copia os CustomPainters do app: é uma recriação simplificada.
+// ── Arte (desenho simplificado em canvas, no espírito de pets-art.js e
+// premium-avatars.js) ─────────────────────────────────────────────────────
+// Cada uma das 8 recompensas tem um motivo PRÓPRIO em canvas, recriado de
+// forma simplificada a partir dos CustomPainters do app
+// (lib/widgets/checkin_reward_painters.dart): mesmas cores/gradientes de
+// CheckinRewardsConfig e um motivo reconhecível por emblema — não uma
+// cópia pixel a pixel. Antes, as 8 usavam o mesmo orbe + chama genérico
+// (uma bolinha laranja igual para todas), que foi o que o Diego reportou.
+//
+// Animação igual à do app: um ciclo LENTO de 6 s (o Ticker do app vale
+// 1.0 a cada 6 s) para rotação/órbita/bater de asa, e um ciclo RÁPIDO de
+// 1,6 s (molde de premium-avatars.js) para pulso/tremular/brasas — os
+// dois períodos não dividem 6 s nem 10 s, então nenhum intervalo redondo
+// de observação cai no mesmo quadro (o aliasing que a PR #28 mediu ao
+// vivo nos avatares). Com movimento reduzido, um quadro estático.
+// Bloqueada: quadro congelado e apagado (o CSS ainda aplica grayscale +
+// opacidade no tile).
+const TAU = Math.PI * 2;
+export const CHK_ANIM_MS = 6000; // ciclo lento do app (6 s por "volta")
+export const CHK_FAST_MS = 1600; // ciclo rápido (pulso/tremular/brasas)
+
 function hexToRgb(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
   if (!m) return [255, 255, 255];
@@ -326,7 +344,358 @@ function hexToRgb(hex) {
 }
 const rgba = (hex, a) => { const [r, g, b] = hexToRgb(hex); return `rgba(${r},${g},${b},${a})`; };
 
-export function drawCheckinRewardArt(canvas, def, { locked = false, time = 0 } = {}) {
+/** Onda triangular 0→1→0 no ciclo (t em [0,1)). */
+const tri = (t) => {
+  const u = ((t % 1) + 1) % 1;
+  return 1 - Math.abs(1 - 2 * u);
+};
+
+/** Pseudo-aleatório determinístico 0..1 (partículas estáveis entre quadros). */
+const rnd = (seed) => {
+  const x = Math.sin(seed * 12.9898) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/** Gradiente linear com paradas [[offset, cor], ...]. */
+function vGrad(g, x0, y0, x1, y1, stops) {
+  const gr = g.createLinearGradient(x0, y0, x1, y1);
+  for (const [o, c] of stops) gr.addColorStop(o, c);
+  return gr;
+}
+
+/** Halo suave (glow) centrado na origem, raio r (espaço normalizado). */
+function glow(g, r, color, a) {
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
+  gr.addColorStop(0, rgba(color, a));
+  gr.addColorStop(1, rgba(color, 0));
+  g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fillStyle = gr; g.fill();
+}
+
+/** Chama estilizada (gota com ponta), como _flamePath do app: base em
+ *  baseY, altura h, largura w; flick desloca a ponta (tremular). */
+function drawFlame(g, cx, baseY, w, h, flick, fill) {
+  const tipX = cx + flick * w * 0.18;
+  g.beginPath();
+  g.moveTo(cx, baseY);
+  g.bezierCurveTo(cx - w * 0.62, baseY - h * 0.10, cx - w * 0.52, baseY - h * 0.62, tipX, baseY - h);
+  g.bezierCurveTo(cx + w * 0.52, baseY - h * 0.62, cx + w * 0.62, baseY - h * 0.10, cx, baseY);
+  g.closePath();
+  g.fillStyle = fill;
+  g.fill();
+}
+
+/** Brasas subindo ao redor da origem (espaço normalizado, raio ~1).
+ *  A fase usa o ciclo RÁPIDO `u`: as brasas sobem e somem a cada 1,6 s,
+ *  então todo motivo tem movimento rápido visível — e quadros com 6 s
+ *  de diferença nunca são idênticos (6 s = 3,75 ciclos rápidos). */
+function embers(g, u, count, color, maxSize = 0.03) {
+  for (let i = 0; i < count; i++) {
+    const phase = (u + rnd(i * 3 + 1)) % 1;
+    const ang = rnd(i * 7 + 2) * TAU;
+    const dist = 0.35 + 0.75 * rnd(i * 5 + 3);
+    const x = Math.cos(ang) * dist * (0.6 + 0.4 * phase);
+    const y = Math.sin(ang) * dist * 0.4 - phase * 0.9;
+    const fade = Math.sin(phase * Math.PI);
+    g.beginPath();
+    g.arc(x, y, maxSize * (0.4 + 0.6 * fade), 0, TAU);
+    g.fillStyle = rgba(color, 0.85 * fade);
+    g.fill();
+  }
+}
+
+/** Desenha o motivo da recompensa no espaço normalizado [-1, 1]
+ *  (origem no centro). `t` é o ciclo LENTO 0..1 (6 s: rotação, órbita,
+ *  bater de asa) e `u` o ciclo RÁPIDO 0..1 (1,6 s: pulso, tremular,
+ *  brasas) — espelho dos painters do app, que usam o tempo acumulado
+ *  de 6 s com multiplicadores diferentes por camada. */
+export function drawCheckinRewardMotif(g, def, t = 0, u = t) {
+  const grad = Array.isArray(def?.gradient) && def.gradient.length ? def.gradient : ['#FF8C3A', '#FFD54F'];
+  const accent = def?.accentColor || grad[0];
+  const motif = def?.motif || def?.id || 'faisca';
+
+  switch (motif) {
+    // 1) FAÍSCA — chama pequena com fagulhas (app: _FaiscaPainter).
+    case 'faisca': {
+      const flick = Math.sin(TAU * u * 2); // tremular rápido (app: sin(t*π*6))
+      glow(g, 0.68, accent, 0.30 + 0.10 * Math.abs(flick));
+      drawFlame(g, 0, 0.52, 0.46, 0.62, flick,
+        vGrad(g, 0, 0.52, 0, -0.10, [[0, '#CC2200'], [0.5, accent], [1, '#FFD54F']]));
+      drawFlame(g, 0, 0.52, 0.24, 0.34, -flick * 0.8,
+        vGrad(g, 0, 0.52, 0, 0.18, [[0, '#FFB300'], [1, '#FFFFFF']]));
+      embers(g, u, 8, '#FFCC80', 0.03);
+      break;
+    }
+    // 2) BRASA VIVA — núcleo incandescente pulsante (app: _BrasaVivaPainter).
+    case 'brasaViva': {
+      // Pulso tipo batimento no ciclo rápido (app: 2 picos por ciclo de 6 s).
+      const beat = Math.pow(Math.abs(Math.sin(TAU * u)), 3);
+      const r = 0.20 + 0.07 * beat;
+      glow(g, 0.84, accent, 0.28 + 0.22 * beat);
+      // Anéis de calor que se expandem e somem (ciclo lento).
+      for (let i = 0; i < 3; i++) {
+        const p = (t * 2 + i / 3) % 1;
+        g.beginPath(); g.arc(0, 0, 0.22 + 0.26 * p, 0, TAU);
+        g.strokeStyle = rgba(accent, 0.45 * (1 - p)); g.lineWidth = 0.018; g.stroke();
+      }
+      // Núcleo: branco → âmbar → laranja → vermelho.
+      const core = g.createRadialGradient(0, 0, 0, 0, 0, r * 1.6);
+      core.addColorStop(0, '#FFFFFF'); core.addColorStop(0.3, '#FFB300');
+      core.addColorStop(0.65, '#FF6B00'); core.addColorStop(1, '#8A1500');
+      g.beginPath(); g.arc(0, 0, r * 1.4, 0, TAU); g.fillStyle = core; g.fill();
+      // Rachaduras incandescentes na superfície.
+      g.strokeStyle = rgba('#FFE0B2', 0.55 + 0.3 * beat);
+      g.lineWidth = 0.012; g.lineCap = 'round';
+      for (let i = 0; i < 5; i++) {
+        const a = rnd(i * 11 + 4) * TAU;
+        g.beginPath();
+        g.moveTo(Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3);
+        g.lineTo(Math.cos(a + 0.25) * r * 1.2, Math.sin(a + 0.25) * r * 1.2);
+        g.stroke();
+      }
+      embers(g, u, 10, '#FFAB40', 0.028);
+      break;
+    }
+    // 3) ANEL DE FOGO — moldura giratória com partículas (app: _AnelDeFogoPainter).
+    case 'anelDeFogo': {
+      const R = 0.38;
+      glow(g, R * 1.15, accent, 0.24);
+      // Anel base escuro (dá profundidade).
+      g.beginPath(); g.arc(0, 0, R, 0, TAU);
+      g.strokeStyle = '#1A0A00'; g.lineWidth = 0.07; g.stroke();
+      // Arco luminoso giratório (lento) com cauda clara.
+      const arcGrad = g.createLinearGradient(-R, 0, R, 0);
+      arcGrad.addColorStop(0, rgba(accent, 0.15));
+      arcGrad.addColorStop(0.8, accent);
+      arcGrad.addColorStop(1, '#FFF3E0');
+      g.save(); g.rotate(TAU * t);
+      g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 1.55);
+      g.strokeStyle = arcGrad; g.lineWidth = 0.06; g.lineCap = 'round'; g.stroke();
+      g.restore();
+      // Segundo arco, contra-rotativo, mais fino.
+      g.save(); g.rotate(-TAU * t * 0.7);
+      g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 0.9);
+      g.strokeStyle = rgba('#FFB74D', 0.85); g.lineWidth = 0.025; g.lineCap = 'round'; g.stroke();
+      g.restore();
+      // Partículas orbitando o anel (lento) + faísca brilhante (rápido).
+      for (let i = 0; i < 14; i++) {
+        const a = TAU * t + rnd(i * 5 + 1) * TAU;
+        const rr = R + (rnd(i * 9 + 2) - 0.5) * 0.14;
+        g.beginPath();
+        g.arc(Math.cos(a) * rr, Math.sin(a) * rr, 0.008 + 0.014 * rnd(i * 3 + 7), 0, TAU);
+        g.fillStyle = rgba('#FFCC80', 0.8); g.fill();
+      }
+      g.beginPath();
+      g.arc(Math.cos(TAU * u) * R * 1.05, Math.sin(TAU * u) * R * 1.05, 0.035, 0, TAU);
+      g.fillStyle = rgba('#FFFFFF', 0.95); g.fill();
+      break;
+    }
+    // 4) CHAMA DUPLA — duas chamas em órbita, clara e escura (app: _ChamaDuplaPainter).
+    case 'chamaDupla': {
+      const orbit = 0.20;
+      const a = TAU * t;
+      glow(g, 0.72, accent, 0.22);
+      // Trilha da órbita.
+      g.beginPath(); g.arc(0, 0, orbit, 0, TAU);
+      g.strokeStyle = rgba('#FFFFFF', 0.10); g.lineWidth = 0.008; g.stroke();
+      const p1 = [Math.cos(a) * orbit, Math.sin(a) * orbit];
+      const p2 = [-p1[0], -p1[1]];
+      const darkFront = Math.sin(a) > 0;
+      const drawDark = () => drawFlame(g, p2[0], p2[1] + 0.10 * 0.95, 0.26 * 0.95, 0.40 * 0.95,
+        Math.sin(TAU * u * 2),
+        vGrad(g, 0, p2[1] + 0.10, 0, p2[1] - 0.30, [[0, '#3A0A00'], [0.5, '#CC2200'], [1, '#FF3D00']]));
+      const drawLight = () => drawFlame(g, p1[0], p1[1] + 0.10, 0.26, 0.40,
+        Math.cos(TAU * u * 2),
+        vGrad(g, 0, p1[1] + 0.10, 0, p1[1] - 0.30, [[0, '#FF6B00'], [0.5, '#FFD54F'], [1, '#FFFFFF']]));
+      // Chama escura (atrás) e clara (na frente) — profundidade.
+      if (darkFront) { drawLight(); drawDark(); } else { drawDark(); drawLight(); }
+      embers(g, u, 9, '#FFFFFF', 0.02);
+      break;
+    }
+    // 5) COROA ÍGNEA — coroa dourada com gemas e chamas nas pontas (app: _CoroaIgneaPainter).
+    case 'coroaIgnea': {
+      const pulse = 0.5 + 0.5 * Math.sin(TAU * u);
+      glow(g, 0.80, accent, 0.26 + 0.14 * pulse);
+      const left = -0.30, right = 0.30, baseY = 0.20, topY = -0.20, midDip = 0.02;
+      // Corpo da coroa: 5 pontas.
+      const crownPath = () => {
+        g.beginPath();
+        g.moveTo(left, baseY);
+        g.lineTo(left - 0.02, topY);
+        g.lineTo(-0.15, midDip);
+        g.lineTo(-0.07, topY - 0.05);
+        g.lineTo(0, midDip - 0.02);
+        g.lineTo(0.07, topY - 0.05);
+        g.lineTo(0.15, midDip);
+        g.lineTo(right + 0.02, topY);
+        g.lineTo(right, baseY);
+        g.closePath();
+      };
+      crownPath();
+      const cg = g.createLinearGradient(0, topY, 0, baseY);
+      cg.addColorStop(0, '#FFF3B0'); cg.addColorStop(0.5, '#FFC107'); cg.addColorStop(1, '#FF6B00');
+      g.fillStyle = cg; g.fill();
+      g.strokeStyle = '#FFE082'; g.lineWidth = 0.014; g.lineJoin = 'round'; g.stroke();
+      // Faixa da base com "gemas".
+      g.fillStyle = '#8A2A00';
+      g.fillRect(left, baseY - 0.05, right - left, 0.09);
+      for (let i = 0; i < 5; i++) {
+        const gx = left + (right - left) * (0.12 + 0.19 * i);
+        g.beginPath(); g.arc(gx, baseY - 0.005, 0.017, 0, TAU);
+        g.fillStyle = rgba('#FFFFFF', 0.7 + 0.3 * pulse); g.fill();
+      }
+      // Chamas nas pontas.
+      const tips = [[left - 0.02, topY], [-0.07, topY - 0.05], [0.07, topY - 0.05], [right + 0.02, topY]];
+      for (let i = 0; i < tips.length; i++) {
+        const f = Math.sin(TAU * u * 2 + i);
+        drawFlame(g, tips[i][0], tips[i][1] + 0.01, 0.07, 0.12 + 0.03 * pulse, f,
+          vGrad(g, 0, tips[i][1] + 0.01, 0, tips[i][1] - 0.12, [[0, '#FF6B00'], [1, '#FFF3E0']]));
+      }
+      // Varredura de brilho cruzando a coroa (lento), clipada ao corpo.
+      const sweepSpan = (right - left) + 0.30;
+      const sweepPhase = (t * 1.5) % 1;
+      const sweepX = left - 0.15 + sweepSpan * sweepPhase;
+      g.save();
+      crownPath(); g.clip();
+      g.fillStyle = rgba('#FFFFFF', 0.35);
+      g.fillRect(sweepX - 0.05, topY - 0.1, 0.10, 0.5);
+      g.restore();
+      embers(g, u, 10, '#FFE082', 0.026);
+      break;
+    }
+    // 6) ECLIPSE — disco escuro com corona laranja (app: _EclipsePainter).
+    case 'eclipse': {
+      const r = 0.24;
+      const pulse = 0.5 + 0.5 * Math.sin(TAU * u);
+      glow(g, 0.84, accent, 0.30 + 0.12 * pulse);
+      // Raios da corona (giram devagar, comprimento pulsa rápido).
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * TAU + t * Math.PI * 0.4;
+        const len = (0.10 + 0.07 * rnd(i * 4 + 1)) * (0.8 + 0.35 * Math.sin(TAU * u + i * 1.3));
+        g.beginPath();
+        g.moveTo(Math.cos(a) * r * 1.02, Math.sin(a) * r * 1.02);
+        g.lineTo(Math.cos(a) * (r + len), Math.sin(a) * (r + len));
+        g.strokeStyle = rgba('#FFB74D', 0.55); g.lineWidth = 0.012; g.lineCap = 'round'; g.stroke();
+      }
+      // Anel de luz fino (a "linha do eclipse").
+      g.beginPath(); g.arc(0, 0, r * 1.06, 0, TAU);
+      g.strokeStyle = '#FFE0B2'; g.lineWidth = 0.02; g.stroke();
+      // Disco escuro com leve gradiente para dar volume.
+      const disc = g.createRadialGradient(-0.07, -0.07, 0, 0, 0, r);
+      disc.addColorStop(0, '#1C1208'); disc.addColorStop(1, '#000000');
+      g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fillStyle = disc; g.fill();
+      // "Anel de diamante": ponto brilhante que percorre a borda (lento).
+      const da = TAU * t;
+      const dp = [Math.cos(da) * r * 1.06, Math.sin(da) * r * 1.06];
+      const dGlow = g.createRadialGradient(dp[0], dp[1], 0, dp[0], dp[1], 0.05);
+      dGlow.addColorStop(0, rgba('#FFFFFF', 0.9)); dGlow.addColorStop(1, rgba('#FFFFFF', 0));
+      g.beginPath(); g.arc(dp[0], dp[1], 0.05, 0, TAU); g.fillStyle = dGlow; g.fill();
+      g.beginPath(); g.arc(dp[0], dp[1], 0.014, 0, TAU); g.fillStyle = '#FFFFFF'; g.fill();
+      embers(g, u, 8, '#FF9800', 0.022);
+      break;
+    }
+    // 7) FÊNIX DE CINZAS — asas em brasa que se recompõem (app: _FenixPainter).
+    case 'fenixDeCinzas': {
+      // Ciclo: bate as asas (lento); no fim "se recompõe" (brilho sobe).
+      const flap = Math.sin(TAU * t);
+      const rebirth = Math.pow(Math.max(0, Math.sin(TAU * t - 1.2)), 2);
+      glow(g, 0.84, accent, 0.26 + 0.20 * rebirth);
+      const root = [0, 0.02];
+      const wingPath = (rightSide) => {
+        const dir = rightSide ? 1 : -1;
+        g.beginPath();
+        g.moveTo(root[0], root[1]);
+        // 5 penas: cada uma mais longa/aberta, com o bater das asas.
+        for (let i = 0; i < 5; i++) {
+          const k = i / 4;
+          const ang = (-0.55 + k * 1.05) + flap * 0.25;
+          const len = 0.30 + 0.16 * (1 - Math.abs(k - 0.35));
+          const tip = [
+            root[0] + dir * Math.cos(ang) * len,
+            root[1] - Math.sin(ang) * len * 0.9 + k * 0.10,
+          ];
+          const ctrl = [
+            root[0] + dir * len * 0.45,
+            root[1] - 0.22 * (1 - k) - flap * 0.05,
+          ];
+          g.quadraticCurveTo(ctrl[0], ctrl[1], tip[0], tip[1]);
+          g.lineTo(root[0], root[1] + 0.02 * i);
+        }
+        g.closePath();
+      };
+      const wg = g.createLinearGradient(0, 0.4, 0, -0.4);
+      wg.addColorStop(0, '#3A0A00'); wg.addColorStop(0.35, '#CC2200');
+      wg.addColorStop(0.7, '#FF6B00'); wg.addColorStop(1, '#FFC400');
+      for (const right of [false, true]) {
+        wingPath(right);
+        g.fillStyle = wg; g.fill();
+        g.strokeStyle = rgba('#FFCC80', 0.7); g.lineWidth = 0.008; g.stroke();
+      }
+      // Corpo/cabeça: gota luminosa central.
+      drawFlame(g, 0, 0.20, 0.15, 0.34, flap * 0.4,
+        vGrad(g, 0, 0.20, 0, -0.14, [[0, '#FF6B00'], [0.5, '#FFE082'], [1, '#FFFFFF']]));
+      g.beginPath(); g.arc(0, -0.10, 0.022, 0, TAU); g.fillStyle = '#FFFFFF'; g.fill();
+      // Cinzas caindo (rápido) + brasas subindo (o ciclo de renascimento).
+      for (let i = 0; i < 10; i++) {
+        const p = (u + rnd(i * 6 + 1)) % 1;
+        const x = (rnd(i * 4 + 2) - 0.5) * 0.7;
+        const y = 0.05 + p * 0.35;
+        g.beginPath(); g.arc(x, y, 0.012, 0, TAU);
+        g.fillStyle = rgba('#FFFFFF', 0.35 * (1 - p)); g.fill();
+      }
+      embers(g, u, 12, '#FFAB40', 0.026);
+      break;
+    }
+    // 8) SOL DO HORIZONTE — coroa solar lendária (app: _SolPainter).
+    case 'solDoHorizonte': {
+      const pulse = 0.5 + 0.5 * Math.sin(TAU * u);
+      const r = 0.19;
+      // Halo em camadas — profundidade máxima do catálogo.
+      glow(g, 1.0, '#FF6B00', 0.22 + 0.10 * pulse);
+      glow(g, 0.68, '#FFB300', 0.30 + 0.12 * pulse);
+      // Raios longos (giram) e curtos (contra-giram), com ondulação rápida.
+      const rays = (n, inner, outer, rot, w, col) => {
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU + rot;
+          const wob = 0.85 + 0.25 * Math.sin(TAU * u * 2 + i * 1.7);
+          g.beginPath();
+          g.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+          g.lineTo(Math.cos(a) * (inner + (outer - inner) * wob),
+            Math.sin(a) * (inner + (outer - inner) * wob));
+          g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.stroke();
+        }
+      };
+      rays(16, r * 1.25, 0.47, TAU * t * 0.5, 0.018, rgba('#FFD54F', 0.9));
+      rays(16, r * 1.20, 0.36, -TAU * t * 0.7 + 0.2, 0.012, rgba('#FFFFFF', 0.75));
+      // Anel dourado externo.
+      g.beginPath(); g.arc(0, 0, r * 1.18, 0, TAU);
+      g.strokeStyle = '#FFE082'; g.lineWidth = 0.016; g.stroke();
+      // Disco solar: branco → âmbar → laranja.
+      const disc = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      disc.addColorStop(0, '#FFFFFF'); disc.addColorStop(0.35, '#FFE082');
+      disc.addColorStop(0.7, '#FFB300'); disc.addColorStop(1, '#FF6B00');
+      g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fillStyle = disc; g.fill();
+      // Mini-coroa sobre o sol (referência ao marco de 1 ano).
+      const cy = -r * 1.55;
+      g.beginPath();
+      g.moveTo(-0.10, cy + 0.05); g.lineTo(-0.11, cy - 0.01); g.lineTo(-0.05, cy + 0.02);
+      g.lineTo(0, cy - 0.05); g.lineTo(0.05, cy + 0.02); g.lineTo(0.11, cy - 0.01);
+      g.lineTo(0.10, cy + 0.05); g.closePath();
+      const cg = g.createLinearGradient(0, cy - 0.05, 0, cy + 0.05);
+      cg.addColorStop(0, '#FFFFFF'); cg.addColorStop(1, '#FFC107');
+      g.fillStyle = cg; g.fill();
+      embers(g, u, 16, '#FFFFFF', 0.024);
+      break;
+    }
+    default: {
+      // Motivo desconhecido: chama genérica (fallback do desenho antigo).
+      drawFlame(g, 0, 0.5, 0.4, 0.6, Math.sin(TAU * u),
+        vGrad(g, 0, 0.5, 0, -0.1, [[0, accent], [1, '#FFFFFF']]));
+      break;
+    }
+  }
+}
+
+export function drawCheckinRewardArt(canvas, def, { locked = false, time = 0, fast = time } = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') return false;
   const ctx = canvas.getContext('2d');
   if (!ctx) return false;
@@ -336,8 +705,9 @@ export function drawCheckinRewardArt(canvas, def, { locked = false, time = 0 } =
   const cy = h / 2;
   const R = Math.min(w, h) / 2;
   ctx.clearRect(0, 0, w, h);
-  const grad = Array.isArray(def?.gradient) && def.gradient.length ? def.gradient : ['#FF8C3A', '#FFD54F'];
-  const accent = def?.accentColor || grad[0];
+  const safe = (def && typeof def === 'object' && (def.motif || def.id)) ? def : null;
+  const grad = Array.isArray(safe?.gradient) && safe.gradient.length ? safe.gradient : ['#FF8C3A', '#FFD54F'];
+  const accent = safe?.accentColor || grad[0];
   const dim = locked ? 0.45 : 1;
 
   // Halo.
@@ -347,45 +717,136 @@ export function drawCheckinRewardArt(canvas, def, { locked = false, time = 0 } =
   ctx.fillStyle = halo;
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
 
-  // Orbe em gradiente (vertical, como os painters do app).
-  const orb = ctx.createLinearGradient(cx, cy - R * 0.72, cx, cy + R * 0.72);
-  grad.forEach((c, i) => orb.addColorStop(grad.length === 1 ? 0 : i / (grad.length - 1), rgba(c, dim)));
-  ctx.fillStyle = orb;
-  ctx.beginPath(); ctx.arc(cx, cy, R * 0.72, 0, Math.PI * 2); ctx.fill();
-  ctx.lineWidth = Math.max(1, R * 0.05);
-  ctx.strokeStyle = rgba('#FFFFFF', 0.55 * dim);
-  ctx.stroke();
+  // Motivo no espaço normalizado [-1, 1]. Bloqueado: quadro congelado (t=0).
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(R, R);
+  ctx.globalAlpha = dim;
+  drawCheckinRewardMotif(ctx,
+    safe || { id: 'faisca', motif: 'faisca', gradient: grad, accentColor: accent },
+    locked ? 0 : time, locked ? 0 : fast);
+  ctx.restore();
+  return true;
+}
 
-  // Brilho superior.
-  ctx.fillStyle = rgba('#FFFFFF', 0.22 * dim);
-  ctx.beginPath(); ctx.ellipse(cx - R * 0.22, cy - R * 0.38, R * 0.26, R * 0.14, -0.5, 0, Math.PI * 2); ctx.fill();
+/** Pinta todos os canvas[data-checkin-art] de um elemento (mesmo padrão
+ *  de paintPremiumAvatarCanvases). Sem canvas, não faz nada. */
+export function paintCheckinRewardCanvases(root, { time = 0.12, fast = 0.12 } = {}) {
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  for (const cv of root.querySelectorAll('canvas[data-checkin-art]')) {
+    try {
+      const key = typeof cv.getAttribute === 'function'
+        ? cv.getAttribute('data-checkin-art') : cv.dataset?.checkinArt;
+      const def = defForStorageKey(key) || CHECKIN_REWARDS.find((d) => d.id === key);
+      if (!def) continue;
+      const locked = (typeof cv.getAttribute === 'function'
+        ? cv.getAttribute('data-checkin-locked') : cv.dataset?.checkinLocked) === '1';
+      drawCheckinRewardArt(cv, def, { locked, time, fast });
+    } catch { /* arte indisponível: mantém o canvas sem desenho */ }
+  }
+}
 
-  // Chama (branca por dentro, cor de destaque por fora).
-  const flick = locked ? 0 : Math.sin(time * 4) * R * 0.03;
-  const fy = cy + R * 0.52;
-  const flame = (scale, color) => {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - R * 0.62 * scale + flick);
-    ctx.bezierCurveTo(cx + R * 0.34 * scale, cy - R * 0.18 * scale, cx + R * 0.30 * scale, fy - R * 0.28 * scale, cx, fy);
-    ctx.bezierCurveTo(cx - R * 0.30 * scale, fy - R * 0.28 * scale, cx - R * 0.34 * scale, cy - R * 0.18 * scale, cx, cy - R * 0.62 * scale + flick);
-    ctx.fill();
-  };
-  flame(1, rgba(accent, 0.95 * dim));
-  flame(0.55, rgba('#FFFFFF', 0.95 * dim));
+// ── Animação (um único rAF global, molde de startPremiumAvatarAnim) ────────
+// Como o cofre do app anima os 8 simultaneamente, o portal usa UM loop
+// para todos os canvas[data-checkin-art] do documento. São DOIS ciclos,
+// como no app (lento de 6 s + camadas rápidas): um LENTO de 6 s
+// (CHK_ANIM_MS — o Ticker do app) para rotação/órbita/bater de asa, e um
+// RÁPIDO de 1,6 s (CHK_FAST_MS) para pulso/tremular/brasas. Os períodos
+// 6 s e 1,6 s não dividem 6 s nem 10 s em conjunto (6 s = 3,75 ciclos
+// rápidos; 10 s = 1,67 lentos e 6,25 rápidos), então nenhum intervalo
+// redondo de observação cai no mesmo quadro. Quadro inicial 0.12, igual
+// aos pets e aos avatares. Cada chamada re-coleta os canvas (as telas
+// re-montam o DOM) e só redesenha os visíveis (IntersectionObserver;
+// sem ele, todos). Com movimento reduzido, desenha um quadro estático
+// e não liga o loop; com a aba oculta, pausa o desenho mas mantém o
+// loop para retomar sozinho. Canvas bloqueado (data-checkin-locked=1)
+// não entra no loop: fica no quadro congelado.
+let chkAnimRaf = 0;
+let chkAnimRoots = new Set();
+let chkObserver = null;
 
-  // Faíscas ao redor (determinísticas, sem aleatório por frame).
-  if (!locked) {
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 + time * 0.4;
-      const r = R * (0.82 + 0.08 * Math.sin(time * 2 + i * 1.7));
-      const x = cx + Math.cos(a) * r;
-      const y = cy + Math.sin(a) * r;
-      ctx.fillStyle = rgba('#FFD54F', 0.9);
-      ctx.beginPath(); ctx.arc(x, y, Math.max(1, R * 0.045), 0, Math.PI * 2); ctx.fill();
+function chkReducedMotion() {
+  try {
+    if (typeof matchMedia === 'function') return matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+  } catch { /* segue animando */ }
+  return false;
+}
+
+function chkDocHidden() {
+  return typeof document !== 'undefined' && document.hidden === true;
+}
+
+function chkCollect() {
+  const targets = [];
+  for (const root of chkAnimRoots) {
+    if (!root || typeof root.querySelectorAll !== 'function') continue;
+    for (const cv of root.querySelectorAll('canvas[data-checkin-art]')) {
+      const key = typeof cv.getAttribute === 'function'
+        ? cv.getAttribute('data-checkin-art') : cv.dataset?.checkinArt;
+      const def = defForStorageKey(key) || CHECKIN_REWARDS.find((d) => d.id === key);
+      if (!def) continue;
+      const locked = (typeof cv.getAttribute === 'function'
+        ? cv.getAttribute('data-checkin-locked') : cv.dataset?.checkinLocked) === '1';
+      if (locked) continue;
+      targets.push({ cv, def });
+      if (chkObserver && typeof cv.isConnected === 'boolean' && cv.isConnected) chkObserver.observe(cv);
+      else if (chkObserver && typeof cv.isConnected !== 'boolean') chkObserver.observe(cv);
     }
   }
-  return true;
+  return targets;
+}
+
+function chkDraw(targets, t, u = t) {
+  for (const { cv, def } of targets) {
+    // Canvas removido do DOM ou fora da tela: pula (o IO atualiza a flag).
+    if (typeof cv.isConnected === 'boolean' && !cv.isConnected) continue;
+    if (cv.__chkVisible === false) continue;
+    try { drawCheckinRewardArt(cv, def, { time: t, fast: u }); } catch { /* mantém o quadro anterior */ }
+  }
+}
+
+export function stopCheckinRewardAnim() {
+  if (chkAnimRaf) {
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(chkAnimRaf);
+    chkAnimRaf = 0;
+  }
+  if (chkObserver) { chkObserver.disconnect(); chkObserver = null; }
+  chkAnimRoots = new Set();
+}
+
+/** Liga o loop de animação dos emblemas do check-in (chamar após cada
+ *  render; a montagem anterior é parada). Sem canvas, não faz nada. */
+export function startCheckinRewardAnim(root) {
+  stopCheckinRewardAnim();
+  const doc = typeof document !== 'undefined' ? document : null;
+  const scope = root || doc;
+  if (!scope || typeof scope.querySelectorAll !== 'function') return;
+  chkAnimRoots.add(scope);
+  if (typeof IntersectionObserver === 'function') {
+    chkObserver = new IntersectionObserver((entries) => {
+      for (const e of entries) e.target.__chkVisible = e.isIntersecting;
+    });
+  }
+  const targets = chkCollect();
+  if (!targets.length) return;
+  chkDraw(targets, 0.12, 0.12); // quadro inicial do app
+  if (chkReducedMotion()) return;
+  if (typeof requestAnimationFrame !== 'function') return;
+  const loop = (now) => {
+    chkAnimRaf = 0;
+    if (!chkDocHidden()) {
+      chkDraw(
+        chkCollect(),
+        ((now || 0) % CHK_ANIM_MS) / CHK_ANIM_MS,
+        ((now || 0) % CHK_FAST_MS) / CHK_FAST_MS,
+      );
+    }
+    chkAnimRaf = requestAnimationFrame(loop);
+  };
+  chkAnimRaf = requestAnimationFrame(loop);
 }
 
 // ── Firestore (via sdkHandles, padrão de comments.js) ───────────────────────
@@ -541,7 +1002,7 @@ const loadErrorHtml = `<div class="wrap"><div class="empty"><h2>Não foi possív
 export async function mountCheckinPage(host) {
   const { $app, current } = host;
   const cleanups = [];
-  const cleanup = () => { for (const fn of cleanups.splice(0)) { try { fn(); } catch { /* ignora */ } } };
+  const cleanup = () => { stopCheckinRewardAnim(); for (const fn of cleanups.splice(0)) { try { fn(); } catch { /* ignora */ } } };
   if (Array.isArray(host.cleanup)) host.cleanup.push(cleanup);
 
   ensureCss();
@@ -603,11 +1064,8 @@ export async function mountCheckinPage(host) {
 
   function paintArts(root) {
     if (!root || typeof root.querySelectorAll !== 'function') return;
-    for (const canvas of root.querySelectorAll('canvas[data-checkin-art]')) {
-      const def = defForStorageKey(canvas.getAttribute('data-checkin-art'))
-        || CHECKIN_REWARDS.find((d) => d.id === canvas.getAttribute('data-checkin-art'));
-      if (def) drawCheckinRewardArt(canvas, def, { locked: canvas.getAttribute('data-checkin-locked') === '1' });
-    }
+    paintCheckinRewardCanvases(root);
+    startCheckinRewardAnim(root);
   }
 
   function heroHtml() {
