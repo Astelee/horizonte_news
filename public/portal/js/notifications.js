@@ -57,7 +57,7 @@ export function timeAgo(date, now = new Date()) {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-/** Texto do selo de não-lidas do atendimento (FAB + drawer): vermelho, some
+/** Texto do selo de não-lidas do atendimento (drawer): vermelho, some
  *  em 0, teto "99+" — igual ao app (o sino do cabeçalho usa "9+", outro
  *  componente). '' = sem selo. */
 export const formatUnreadBadge = (n) => {
