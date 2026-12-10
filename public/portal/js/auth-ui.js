@@ -16,6 +16,7 @@ import { showToast } from './toast.js';
 import { fetchPublicRanking } from './api.js';
 import { createLevelUpTracker } from './level-up.js';
 import { premiumAvatarByKey, premiumAvatarCanvasHtml, paintPremiumAvatarCanvases, startPremiumAvatarAnim, activePremiumAvatarFor } from './premium-avatars.js';
+import { startAvatarPhotoCycles } from './avatar-cycle.js';
 
 const PROTECTED_NEXT = /^\/(?!\/)[A-Za-z0-9/_\-?=&%.]*$/;
 const ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
@@ -34,15 +35,21 @@ export function avatarHtml({ level, size, photoUrl, name, aura = true, premiumAv
   const lv = clampLevel(level);
   const total = Math.round(size * (1 + 2 * auraExtent(lv, size)));
   const pav = premiumAvatarId ? premiumAvatarByKey(premiumAvatarId) : null;
-  // O avatar Premium equipado tem prioridade sobre foto/iniciais
-  // (app_avatar.dart UserAvatarDisplay); sem ele, foto ou iniciais.
-  const img = pav ? premiumAvatarCanvasHtml(pav, size)
-    : photoUrl && /^https:\/\//i.test(photoUrl)
-      ? `<img src="${esc(imgUrl(photoUrl, size * 2))}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`
-      : `<span class="av__ini" style="font-size:${Math.round(size * 0.38)}px">${esc(initials(name))}</span>`;
+  const photoImg = photoUrl && /^https:\/\//i.test(photoUrl)
+    ? `<img src="${esc(imgUrl(photoUrl, size * 2))}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`
+    : '';
+  // Com avatar Premium equipado E foto, os dois se alternam em loop
+  // (app_avatar.dart _PremiumAvatarPhotoCycle): a foto fica por baixo e
+  // o avatar some/reaparece em fade — ver avatar-cycle.js. Sem foto,
+  // só o avatar; sem avatar Premium, foto ou iniciais (como antes).
+  const cycle = !!(pav && photoImg);
+  const img = cycle
+    ? `${photoImg}<span class="av__premium-layer" aria-hidden="true">${premiumAvatarCanvasHtml(pav, size)}</span>`
+    : pav ? premiumAvatarCanvasHtml(pav, size)
+      : photoImg || `<span class="av__ini" style="font-size:${Math.round(size * 0.38)}px">${esc(initials(name))}</span>`;
   return `<span class="av" style="width:${total}px;height:${total}px">`
     + (aura ? `<canvas data-aura data-level="${lv}" data-avatar="${size}" aria-hidden="true"></canvas>` : '')
-    + `<span class="av__img" style="width:${size}px;height:${size}px">${img}</span></span>`;
+    + `<span class="av__img${cycle ? ' av__img--cycle' : ''}"${cycle ? ' data-avatar-cycle' : ''} style="width:${size}px;height:${size}px">${img}</span></span>`;
 }
 const displayNameOf = (d, user) => (d?.displayName || '').trim() || (d?.username || '').trim() || user?.displayName || 'Usuário';
 
@@ -102,6 +109,7 @@ export async function refreshHeader() {
   activateAuras(el);
   paintPremiumAvatarCanvases(el);
   startPremiumAvatarAnim();
+  startAvatarPhotoCycles();
 }
 export async function initHeader() {
   // Sem porta de indício de sessão: a página pode abrir deslogada e o
@@ -437,7 +445,7 @@ async function viewProfile(host, user, initial) {
   const live = document.getElementById('live');
   let rank = null, lastXp = -1, currentD = initial, approvalStatus = null;
   const paint = (d) => { if (d) { currentD = d; live.innerHTML = liveProfileHtml(d, user, rank, approvalStatus); activateAuras(live); paintPetCanvases(live); paintNameCanvases(live); paintPremiumAvatarCanvases(live);
-  startPremiumAvatarAnim(); } };
+  startPremiumAvatarAnim(); startAvatarPhotoCycles(); } };
   // Selo "aguardando aprovação": lido uma vez por montagem (e de novo após
   // enviar/remover a foto). Leitura permitida ao dono (avatarApprovals).
   const refreshApproval = async () => {
@@ -803,6 +811,7 @@ async function viewRanking(host, user, myXp, { refresh = false } = {}) {
     paintNameCanvases($app);
     paintPremiumAvatarCanvases($app);
   startPremiumAvatarAnim();
+  startAvatarPhotoCycles();
     return;
   }
   let list;
@@ -822,4 +831,5 @@ async function viewRanking(host, user, myXp, { refresh = false } = {}) {
   paintNameCanvases($app);
   paintPremiumAvatarCanvases($app);
   startPremiumAvatarAnim();
+  startAvatarPhotoCycles();
 }
