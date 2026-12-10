@@ -482,7 +482,7 @@ function loop(now) {
   }
   if (registry.size && !document.hidden && !reduceMotion.matches) rafId = requestAnimationFrame(loop);
 }
-document.addEventListener?.('visibilitychange', () => { if (!document.hidden && registry.size && !rafId && !reduceMotion.matches) rafId = requestAnimationFrame(loop); });
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden && registry.size && !rafId && !reduceMotion.matches) rafId = requestAnimationFrame(loop); });
 
 /** Liga todas as `canvas[data-aura]` dentro de `root`. */
 export function activateAuras(root = document) {

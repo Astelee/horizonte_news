@@ -563,3 +563,43 @@ test('o usuário não concede Premium a si mesmo por nenhum caminho', async () =
   await assertFails(a.doc('users_xp/userA').set({ uid: 'userA', totalXp: 0, level: 1, premiumTier: 'ultra' }));
   await assertSucceeds(a.doc('users_xp/userA').set({ uid: 'userA', totalXp: 0, level: 1 }));
 });
+// ── Denúncias de comentários (Etapa 4) ───────────────────────────────────
+
+const reportData = (uid, extra = {}) => ({
+  postId: 'p1', commentId: 'c1', reporterUid: uid, reason: 'spam',
+  status: 'open', createdAt: ts(),
+  ...extra,
+});
+
+test('denúncia: id determinístico, alvo existente e motivo válido passam; resto é negado', async () => {
+  await seed((db) => db.doc('comments/p1/postComments/c1').set(commentData('userA', { createdAt: new Date() })));
+  const b = userDb('userB');
+  await assertSucceeds(b.doc('comment_reports/report_p1_c1_userB').set(reportData('userB')));
+  await assertFails(b.doc('comment_reports/report_p1_c1_userB').set(reportData('userB'))); // 2ª denúncia = update, sem permissão
+  await assertFails(b.doc('comment_reports/report_p1_c1_outro').set(reportData('userB'))); // id não bate com os campos
+  await assertFails(b.doc('comment_reports/report_p1_c1_userB').set(reportData('userB', { reason: 'nao_gostei' }))); // motivo fora da lista
+  await assertFails(b.doc('comment_reports/report_p1_c1_userB').set(reportData('userB', { reporterUid: 'userA' }))); // denunciar como outro
+  await assertFails(b.doc('comment_reports/report_p1_c1_userB').set(reportData('userB', { status: 'resolved' }))); // já nasce 'open'
+  await assertFails(b.doc('comment_reports/report_p1_c1_userB').set(reportData('userB', { createdAt: new Date('2020-01-01') })));
+  await assertFails(b.doc('comment_reports/report_p1_fantasma_userB').set(reportData('userB', { commentId: 'fantasma' }))); // alvo inexistente
+  await assertFails(anonDb().doc('comment_reports/report_p1_c1_anon').set(reportData('anon')));
+});
+
+test('denúncia de resposta: id com pai+resposta; só admin lê e muda o andamento', async () => {
+  await seed(async (db) => {
+    await db.doc('comments/p1/postComments/c1').set(commentData('userA', { createdAt: new Date() }));
+    const { repliesCount, ...r } = commentData('userA', { createdAt: new Date() });
+    await db.doc('comments/p1/postComments/c1/replies/r1').set({ ...r, replyToUsername: 'maria' });
+  });
+  const b = userDb('userB');
+  const replyReport = { parentCommentId: 'c1', replyId: 'r1', commentId: 'r1' };
+  await assertSucceeds(b.doc('comment_reports/report_p1_c1_r1_userB').set(reportData('userB', replyReport)));
+  await assertFails(b.doc('comment_reports/report_p1_c1_r1_userB').set(reportData('userB', { ...replyReport, parentCommentId: 'c9' }))); // pai errado
+  // Leitura e andamento: só admin.
+  await assertFails(b.doc('comment_reports/report_p1_c1_r1_userB').get());
+  await assertFails(b.doc('comment_reports/report_p1_c1_r1_userB').update({ status: 'resolved' }));
+  await assertSucceeds(userDb('adminUid').doc('comment_reports/report_p1_c1_r1_userB').get());
+  await assertSucceeds(userDb('adminUid').doc('comment_reports/report_p1_c1_r1_userB').update({ status: 'reviewing' }));
+  await assertFails(userDb('adminUid').doc('comment_reports/report_p1_c1_r1_userB').update({ status: 'apagado' }));
+  await assertFails(userDb('adminUid').doc('comment_reports/report_p1_c1_r1_userB').update({ reason: 'outro' }));
+});

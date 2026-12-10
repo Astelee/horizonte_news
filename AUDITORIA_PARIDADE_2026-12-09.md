@@ -315,3 +315,65 @@ ranking e animação do pet em destaque. Nada do que já existia foi removido.
   o Top 10 público segue sem o pet (o portal usa o fallback do nível).
 - **Sem áudio**: o app toca `ranking.mp3` em loop; o portal não tem o
   arquivo nem o toca (não é um recurso de dados — registrado, não é falha).
+
+## Etapa 4 — comentários (2026-12-09, PR a abrir)
+
+Fecha o §4 (comentários, prioridade máxima do briefing): o portal agora tem
+o mesmo sistema do app nas matérias (`/materia/:id/:slug`), reutilizando
+`comments/{postId}/postComments` + `replies` + `likes` e as regras
+existentes — nada de coleção paralela. Nada do que já existia foi removido.
+
+- **Estrutura (existente, reutilizada)**: `comments/{postId}/postComments/{id}`
+  com `replies/{id}` e `likes/{uid}`; notificações em
+  `notifications/{reply_…|like_…}` (ids determinísticos, iguais ao app);
+  `suspensions/{uid}` e `admins/{uid}` para os bloqueios e a moderação.
+- **Leitura**: botão "Comentários (N)" / "Comentar" com o contador exato
+  (raízes + Σ repliesCount, query sem limite) e lista com os 50 mais
+  recentes, em tempo real (onSnapshot), como o app. Ocultos (`hidden`)
+  filtrados no cliente; admin os vê com selo "Oculto".
+- **Autor ao vivo**: nível, foto, avatar premium, pet, conquistas, nome
+  estilizado e selo de assinante vindos de `users_xp/{uid}` (1 listener por
+  autor, com cache — igual ao app), com fallback no snapshot congelado do
+  comentário. Tile com avatar+aura, nome, `@id · Nível · Título`,
+  PetInline, "EU", "editado" e "ver mais" acima de 1500 caracteres.
+- **Enviar**: batch atômico igual ao app (item + repliesCount/lastReplyId
+  no pai + `users_xp.lastCommentAt`), cooldown de 10 s, checagem de
+  `app_config/global.commentsEnabled` e de suspensão antes de enviar.
+  XP +20 via `POST /v1/xp/comment` (uma vez por envio) e notificação de
+  resposta (doc + `POST /v1/notify/comment`, kind reply).
+- **Curtir**: transação (doc `likes/{uid}` + `likesCount` ±1 juntos), sem
+  auto-curtida; +5 XP ao autor via `POST /v1/xp/like` e notificação
+  (doc + push, kind like; reabrir ao curtir de novo). Descurtir não tira XP.
+- **Editar/excluir**: só o autor edita (texto/editado/editadoAt); exclusão
+  autor ou admin (com confirmação); excluir resposta decrementa o contador
+  no mesmo batch, com `lastReplyId` — tudo como o app e como as regras
+  exigem.
+- **Moderação (admin)**: detecção via `admins/{uid}` (legível pelo próprio
+  dono, igual a `isAdmin()`); ocultar/restaurar (`hidden`/`hiddenAt`,
+  igual ao `AdminCommentService`) e excluir qualquer comentário.
+- **Denúncias**: o app NÃO tem fluxo de denúncia (só moderação no painel
+  ADM — verificado por grep em `lib/` e em `firestore.rules`). O briefing
+  pede "Denúncias e moderação", então o portal cria `comment_reports`
+  (nova coleção, com regras + testes no emulador): id determinístico
+  `report_{post}_{item}_{denunciante}` = 1 denúncia por usuário/item,
+  motivo em lista fixa, alvo precisa existir, só admin lê e muda o
+  andamento. **Pendente: publicar as regras** (Console → Firestore →
+  Regras, ou `firebase deploy --only firestore:rules`) — sem isso, a
+  denúncia falha com permissão negada em produção e a UI avisa.
+- **Perfil do autor**: sheet ao tocar avatar/nome (avatar, nome estilizado,
+  selo, @, idade se pública, PetInline, XP, conquistas) — igual ao
+  `_CommentUserProfileSheet`. Deep-link `?c=<comentário>&r=<resposta>`
+  abre expandido e destaca o item (contrato para a central de
+  notificações da Etapa 5).
+- **Sem Worker novo**: `/v1/xp/comment`, `/v1/xp/like` e
+  `/v1/notify/comment` já existiam (PR #2 e notificações) — nenhum deploy
+  de Worker é necessário nesta etapa. O pré-render (`renderPostPage`)
+  ganhou só o ponto de montagem vazio `<section id="comments">`; o texto
+  dos comentários não vai no HTML (interativo, muda sempre).
+- **Adaptações**: a barra de entrada do app é fixa no rodapé da tela; no
+  portal o compositor fica em fluxo, no topo da seção (a página web tem
+  rolagem própria). As respostas só assinam o listener quando a thread é
+  expandida (o app assina ao montar o tile).
+- **Testes**: `tests/portal/comments.test.mjs` (helpers puros + guardas de
+  escrita) e `security.test.mjs` (comments.js); regras de denúncia em
+  `tests/firestore_rules/rules_hardening.test.js` (emulador — ver CI).

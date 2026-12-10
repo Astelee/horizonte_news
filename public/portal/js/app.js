@@ -282,6 +282,7 @@ async function viewPost(id, postId) {
       <div class="prose">${renderContent(p.content, adHtml(ad, 'inline'))}</div>
       ${gallery}
       <div class="share share--end"><strong>Gostou? Compartilhe</strong>${shareBar(p)}</div>
+      <section class="block" id="comments"></section>
       <section class="block" id="related"></section></article>${sidebar(mostRead, ad)}</div></div>`;
 
   // XP de leitura (espelha o app): rolar mais de 300px OU 8s na matéria, o que vier
@@ -301,6 +302,16 @@ async function viewPost(id, postId) {
   const onShare = (e) => { if (e.target.closest('.share a, .share button') && hasSessionHint()) awardShare(p.id); };
   $app.addEventListener('click', onShare);
   cleanup.push(() => $app.removeEventListener('click', onShare));
+
+  // Comentários (mesmo sistema do app, comments/{postId}/postComments):
+  // carregamento tardio — a matéria nunca espera os comentários, e uma
+  // falha aqui nunca quebra a leitura. A desmontagem vai para o cleanup
+  // do roteador (ao trocar de tela).
+  import('./comments.js').then((m) => {
+    if (id !== navId) return;
+    const host = document.getElementById('comments');
+    if (host) cleanup.push(m.mountComments({ postId: p.id, postTitle: p.title, mountEl: host }));
+  }).catch(() => { /* sem comentários: a matéria continua íntegra */ });
 
   // Relacionadas: mesma categoria + últimas do portal (carregadas depois, sem travar a leitura).
   Promise.allSettled([cat ? fetchFeed({ category: cat, limit: 6 }) : Promise.resolve([]), fetchFeed({ limit: 8 })]).then(([a, b]) => {

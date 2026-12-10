@@ -35,6 +35,11 @@ async function postXp(path, body) {
   } catch { return null; } finally { clearTimeout(timer); }
 }
 
+/** POST autenticado no Worker (mesma origem), com o token do Firebase.
+ *  Reuso de postXp para chamadas que não são XP (ex.: /v1/notify/comment):
+ *  o padrão é o mesmo — sem sessão, sem token, falha ou HTTP != 2xx devolve null. */
+export const postWorker = postXp;
+
 /** XP de leitura de uma matéria. Devolve o JSON do servidor ou null em falha/sem login. */
 export async function awardRead(postId) {
   if (!postId) return null;
@@ -45,6 +50,23 @@ export async function awardRead(postId) {
 export async function awardShare(postId) {
   if (!postId) return null;
   return postXp('/v1/xp/share', { postId });
+}
+
+/** XP de comentário publicado (+20 XP, 1x por comentário/resposta; o servidor
+ *  dedupa pelo livro-razão). commentId é SEMPRE o comentário-raiz; replyId
+ *  só vai quando o item criado é uma resposta — mesmo contrato do app
+ *  (XpService.recordComment → POST /v1/xp/comment). */
+export async function awardComment(postId, commentId, replyId = null) {
+  if (!postId || !commentId) return null;
+  return postXp('/v1/xp/comment', { postId, commentId, ...(replyId ? { replyId } : {}) });
+}
+
+/** XP de curtida recebida (+5 XP ao AUTOR do comentário, não a quem curte;
+ *  o servidor confere a curtida e dedupa). Mesmo contrato do app
+ *  (XpService.likeComment → POST /v1/xp/like). */
+export async function awardLike(postId, commentId, replyId = null) {
+  if (!postId || !commentId) return null;
+  return postXp('/v1/xp/like', { postId, commentId, ...(replyId ? { replyId } : {}) });
 }
 
 /** Check-in do dia (data local). Devolve o JSON do servidor ou null em falha/sem login. */

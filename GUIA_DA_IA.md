@@ -811,8 +811,12 @@ Auditoria comparativa completa em `AUDITORIA_PARIDADE_2026-12-09.md`
   entregue: pódio Top 3 com coroa, barra "minha posição", partículas,
   PetInline/selo de assinante, pet em destaque animado — detalhes em
   `AUDITORIA_PARIDADE_2026-12-09.md`, seção Etapa 3), comentários
-  (Etapa 4, reutilizando `comments/{postId}/postComments` — sem coleção
-  paralela), notificações, favoritos (só local, como o app), configurações,
+  (Etapa 4 — entregue: mesmo sistema do app em `comments/{postId}/
+  postComments` + `replies` + `likes`, com curtidas, respostas, edição,
+  exclusão, moderação de admin e denúncias em `comment_reports` — detalhes
+  em `AUDITORIA_PARIDADE_2026-12-09.md`, seção Etapa 4; as regras de
+  `comment_reports` precisam ser publicadas manualmente no Console),
+  notificações, favoritos (só local, como o app), configurações,
   atendimento, Premium, check-in dedicado (Etapa 5). "Horizonte Agora" e
   "Eventos" são stubs ("Em breve") no próprio app — não criar equivalente web.
 
