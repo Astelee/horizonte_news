@@ -6,14 +6,16 @@
 //   POST /v1/xp/comment — comentário publicado (+20 XP, 1× por comentário).
 //   POST /v1/xp/checkin — check-in diário (base 10 XP + bônus de marco).
 //   POST /v1/xp/checkin/recover — recuperação de dia perdido (10 XP, sem bônus).
+//   POST /v1/xp/online — heartbeat de tempo online do portal (2 XP/min, sem multiplicador).
+//   POST /v1/xp/mission/claim — resgate de recompensa de missão diária no portal.
 //
 // Por que aqui e não no app: o crédito de XP não pode ser uma escrita
 // liberada a qualquer usuário (era possível somar XP e trocar o nível
 // de qualquer conta). O Worker confere a ação, soma o XP e grava um
 // registro em `xp_ledger` na MESMA transação — o registro impede pagar
 // de novo (farm de XP). Leitura/compartilhamento/comentário ainda
-// multiplicam pelo tier Premium e por evento de XP ativo; check-in e
-// curtida têm valores fixos, sem multiplicador.
+// multiplicam pelo tier Premium e por evento de XP ativo; check-in,
+// curtida, tempo online e missão têm valores fixos, sem multiplicador.
 
 import { HttpError, requireDocId, sha256Hex } from './util.js';
 
@@ -23,6 +25,63 @@ export const SHARE_XP = 15;
 export const COMMENT_XP = 20;
 export const CHECKIN_BASE_XP = 10;
 export const SHARE_COOLDOWN_MS = 30_000;
+
+// ── Tempo online (portal) + missões diárias ────────────────────────────────
+//
+// POST /v1/xp/online — heartbeat do portal: o SERVIDOR mede o tempo pelo
+// próprio relógio (lastAtMs guardado em users_xp.onlineSync) e desconta os
+// segundos que o app creditou no intervalo (totalSecondsOnline), então app
+// e portal abertos juntos nunca ganham o mesmo minuto duas vezes. 2 XP por
+// minuto completo, sem multiplicador, teto de 10 min por batimento.
+// POST /v1/xp/mission/claim — resgata a recompensa de uma missão diária
+// (o app resgata sozinho; o portal precisa do servidor porque o cliente
+// não pode escrever XP). Recompensa sem multiplicador; não resgatada, a
+// recompensa expira à meia-noite (reset preguiçoso em America/Fortaleza).
+//
+// Chaves de recompensa IGUAIS às do app (xp_service.dart _claimMissionReward):
+// 'articles', 'comments', 'shares' e 'time' (minutos). Se o portal usasse
+// outra chave ('minutes'), o app resgataria 'time' depois e pagaria 2×.
+
+/** XP por minuto completo de tempo online (igual ao app, sem multiplicador). */
+export const ONLINE_XP_PER_MINUTE = 2;
+/** Teto de minutos creditados num único heartbeat (aba oculta não acumula). */
+export const ONLINE_MAX_MINUTES_PER_HEARTBEAT = 10;
+
+/** Missões diárias: chave do contador, meta, XP e chave em rewardsCollected. */
+export const MISSION_DEFS = {
+  articles: { key: 'articlesRead', target: 2, xp: 25, rewardKey: 'articles' },
+  comments: { key: 'commentsPosted', target: 1, xp: 40, rewardKey: 'comments' },
+  shares: { key: 'articlesShared', target: 1, xp: 15, rewardKey: 'shares' },
+  minutes: { key: 'minutesOnline', target: 1, xp: 20, rewardKey: 'time' },
+};
+
+/** "Hoje" e hora em America/Fortaleza (UTC-3 fixo, sem DST), do relógio do servidor. */
+const fortalezaFmt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Fortaleza', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+export function fortalezaParts(nowMs) {
+  const parts = {};
+  for (const p of fortalezaFmt.formatToParts(new Date(nowMs))) {
+    if (p.type !== 'literal') parts[p.type] = p.value;
+  }
+  return { dateKey: `${parts.year}-${parts.month}-${parts.day}`, hour: parts.hour, minute: parts.minute };
+}
+
+function emptyDailyMissions() {
+  return { articlesRead: 0, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [] };
+}
+
+/** Reset diário preguiçoso: se lastMissionReset != hoje (Fortaleza), zera
+ *  dailyMissions e aponta o reset para hoje. Devolve { dailyMissions,
+ *  lastMissionReset, reset }. NÃO toca stats.consecutiveDays (o app cuida
+ *  da sequência de login no próprio reset dele). */
+function lazyDailyReset(fresh, today) {
+  if (fresh.lastMissionReset === today) {
+    return { dailyMissions: { ...(fresh.dailyMissions || {}) }, lastMissionReset: today, reset: false };
+  }
+  return { dailyMissions: emptyDailyMissions(), lastMissionReset: today, reset: true };
+}
 
 // Espelha XpService.xpRequiredForLevel: round(35 * (n-1)^2.15), nível 30 no máximo.
 export const LEVEL_THRESHOLDS = [
@@ -257,6 +316,11 @@ export function createXpHandlers({ fs, now = () => Date.now() }) {
   /** Doc users_xp do usuário ou null (nunca cria o doc). */
   async function getUser(uid) {
     return fs.get(`users_xp/${uid}`);
+  }
+
+  /** Nível que o doc passa a ter com `newXp` (override do admin congela o nível). */
+  function levelAfter(fresh, newXp) {
+    return fresh.adminOverrideActive === true ? Math.max(1, Number(fresh.level) || 1) : levelFromXp(newXp);
   }
 
   /** Soma `xp` ao usuário dentro de uma transação com a trava `ledgerId`. */
@@ -596,6 +660,178 @@ export function createXpHandlers({ fs, now = () => Date.now() }) {
       } catch (e) {
         if (e instanceof HttpError && e.status === 409) {
           return { ok: true, credited: false, reason: 'already_done' };
+        }
+        throw e;
+      }
+    },
+
+    /** Body: {} — heartbeat de tempo online do portal. O servidor mede o
+     *  tempo pelo PRÓPRIO relógio (nunca confia em quantidade enviada):
+     *  elapsed = agora − onlineSync.lastAtMs; desconta os segundos que o
+     *  APP creditou no intervalo (totalSecondsOnline − lastTotalSeconds),
+     *  então app e portal abertos juntos não ganham o mesmo minuto 2×.
+     *  2 XP por minuto completo, sem multiplicador, teto de 10 min por
+     *  batimento. A primeira chamada só ancora o relógio (crédito 0).
+     *  minutes==0 ainda atualiza onlineSync, sem criar ledger. Nunca
+     *  cria users_xp (user_missing, mesmo padrão de read). */
+    async online(caller, body) {
+      const user = await getUser(caller.uid);
+      if (!user) {
+        return { ok: true, credited: false, reason: 'user_missing', xp: 0, minutes: 0, totalXp: 0, level: 1, totalSecondsOnline: 0 };
+      }
+      const nowMs = now();
+      const { dateKey: today, hour, minute } = fortalezaParts(nowMs);
+      const userPath = `users_xp/${caller.uid}`;
+      // Trava por minuto de parede (Fortaleza): batimento duplicado no
+      // mesmo minuto não paga 2×.
+      const ledgerId = await sha256Hex(`onlinexp|${caller.uid}|${today}|${hour}:${minute}`);
+      const ledgerPath = `xp_ledger/${ledgerId}`;
+      let userMissing = false;
+      let outcome = null;
+      try {
+        const result = await fs.runTransaction([userPath, ledgerPath], (docs) => {
+          const fresh = docs[userPath];
+          if (!fresh) {
+            userMissing = true;
+            return null;
+          }
+          const prevTotal = Number(fresh.totalSecondsOnline) || 0;
+          const prevXp = Number(fresh.totalXp) || 0;
+          const { dailyMissions, lastMissionReset } = lazyDailyReset(fresh, today);
+          const sync = fresh.onlineSync && typeof fresh.onlineSync === 'object' ? fresh.onlineSync : null;
+          let minutes = 0;
+          let initialized = false;
+          if (sync && typeof sync.lastAtMs === 'number' && typeof sync.lastTotalSeconds === 'number') {
+            const elapsedSec = Math.max(0, Math.floor((nowMs - sync.lastAtMs) / 1000));
+            const appCreditedSec = Math.max(0, prevTotal - sync.lastTotalSeconds);
+            minutes = Math.min(
+              ONLINE_MAX_MINUTES_PER_HEARTBEAT,
+              Math.floor(Math.max(0, elapsedSec - appCreditedSec) / 60),
+            );
+          } else {
+            initialized = true; // primeira chamada: só ancora o relógio
+          }
+          // Ledger já existe neste minuto (batimento concorrente): os
+          // minutos já foram pagos pelo outro — não credita de novo.
+          const duplicate = minutes > 0 && !!docs[ledgerPath];
+          const creditMinutes = duplicate ? 0 : minutes;
+          const xp = creditMinutes * ONLINE_XP_PER_MINUTE;
+          const newXp = prevXp + xp;
+          const newTotal = prevTotal + creditMinutes * 60;
+          if (creditMinutes > 0) {
+            dailyMissions.minutesOnline = (Number(dailyMissions.minutesOnline) || 0) + creditMinutes;
+          }
+          const newSync = { lastAtMs: nowMs, lastTotalSeconds: newTotal };
+          outcome = {
+            credited: creditMinutes > 0,
+            ...(creditMinutes > 0
+              ? {}
+              : { reason: duplicate ? 'already_credited' : initialized ? 'initialized' : 'no_time' }),
+            xp,
+            minutes: creditMinutes,
+            totalXp: newXp,
+            level: levelAfter(fresh, newXp),
+            totalSecondsOnline: newTotal,
+          };
+          const writes = [xpUpdate(fresh, newXp, nowMs, { totalSecondsOnline: newTotal, dailyMissions, lastMissionReset, onlineSync: newSync })];
+          if (creditMinutes > 0) {
+            writes.push({
+              type: 'create',
+              path: ledgerPath,
+              data: { kind: 'online', uid: caller.uid, date: today, minutes: creditMinutes, xp, createdAt: new Date(nowMs) },
+            });
+          }
+          return writes;
+        });
+        if (!result.committed) {
+          if (userMissing) {
+            return { ok: true, credited: false, reason: 'user_missing', xp: 0, minutes: 0, totalXp: 0, level: 1, totalSecondsOnline: 0 };
+          }
+          return { ok: true, ...outcome };
+        }
+        return { ok: true, ...outcome };
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 409) {
+          // Corrida na criação do ledger: o outro batimento ganhou.
+          return {
+            ok: true, credited: false, reason: 'already_credited', xp: 0, minutes: 0,
+            totalXp: Number(user.totalXp) || 0, level: levelAfter(user, Number(user.totalXp) || 0),
+            totalSecondsOnline: Number(user.totalSecondsOnline) || 0,
+          };
+        }
+        throw e;
+      }
+    },
+
+    /** Body: { mission } — resgata a recompensa de uma missão diária.
+     *  mission ∈ articles | comments | shares | minutes (alvo 2/1/1/1,
+     *  +25/+40/+15/+20 XP, sem multiplicador). O reset diário preguiçoso
+     *  roda na mesma transação, antes de avaliar o progresso — e persiste
+     *  mesmo quando o resgate é negado. A chave em rewardsCollected é a
+     *  mesma do app ('time' para minutos): o app resgata sozinho e
+     *  confere a mesma chave, então um resgate no app bloqueia o do
+     *  portal (already_claimed) e vice-versa. */
+    async claim(caller, body) {
+      const mission = body?.mission;
+      const def = typeof mission === 'string' && Object.prototype.hasOwnProperty.call(MISSION_DEFS, mission)
+        ? MISSION_DEFS[mission]
+        : null;
+      if (!def) throw new HttpError(400, 'invalid_mission', 'Missão inválida.');
+      const user = await getUser(caller.uid);
+      if (!user) return { ok: true, credited: false, reason: 'user_missing' };
+      const nowMs = now();
+      const today = fortalezaParts(nowMs).dateKey;
+      const userPath = `users_xp/${caller.uid}`;
+      const ledgerId = await sha256Hex(`missionxp|${caller.uid}|${today}|${def.rewardKey}`);
+      const ledgerPath = `xp_ledger/${ledgerId}`;
+      let userMissing = false;
+      let outcome = null;
+      try {
+        const result = await fs.runTransaction([userPath, ledgerPath], (docs) => {
+          const fresh = docs[userPath];
+          if (!fresh) {
+            userMissing = true;
+            return null;
+          }
+          const prevXp = Number(fresh.totalXp) || 0;
+          const { dailyMissions, lastMissionReset, reset } = lazyDailyReset(fresh, today);
+          const collected = Array.isArray(dailyMissions.rewardsCollected) ? [...dailyMissions.rewardsCollected] : [];
+          const progress = Math.min(def.target, Math.max(0, Math.trunc(Number(dailyMissions[def.key]) || 0)));
+          // O reset do dia precisa persistir mesmo com o resgate negado.
+          const persistReset = () => [xpUpdate(fresh, prevXp, nowMs, { dailyMissions, lastMissionReset })];
+          if (progress < def.target) {
+            outcome = { credited: false, reason: 'not_completed' };
+            return reset ? persistReset() : null;
+          }
+          if (collected.includes(def.rewardKey)) {
+            outcome = { credited: false, reason: 'already_claimed' };
+            return reset ? persistReset() : null;
+          }
+          if (docs[ledgerPath]) {
+            outcome = { credited: false, reason: 'already_credited' };
+            return reset ? persistReset() : null;
+          }
+          collected.push(def.rewardKey);
+          dailyMissions.rewardsCollected = collected;
+          const newXp = prevXp + def.xp;
+          outcome = { credited: true, xp: def.xp, mission, totalXp: newXp, level: levelAfter(fresh, newXp) };
+          return [
+            xpUpdate(fresh, newXp, nowMs, { dailyMissions, lastMissionReset }),
+            {
+              type: 'create',
+              path: ledgerPath,
+              data: { kind: 'mission', uid: caller.uid, mission, rewardKey: def.rewardKey, date: today, xp: def.xp, createdAt: new Date(nowMs) },
+            },
+          ];
+        });
+        if (!result.committed) {
+          if (userMissing) return { ok: true, credited: false, reason: 'user_missing' };
+          return { ok: true, ...outcome };
+        }
+        return { ok: true, ...outcome };
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 409) {
+          return { ok: true, credited: false, reason: 'already_claimed' };
         }
         throw e;
       }

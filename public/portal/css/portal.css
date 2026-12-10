@@ -663,6 +663,34 @@ video.cover{aspect-ratio:16/9;background:#000}
   color: #FFFFFF;
 }
 
+/* Resgate de missão: botão RESGATAR (missão completa, sem resgatar) e selo
+   de resgatado. Reaproveitam a cor da missão (--pf-c) e o formato do selo +XP. */
+.pf-mission__claim {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+  background: var(--pf-c);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pf-mission__claim:hover { filter: brightness(1.15); }
+.pf-mission__claim:disabled { opacity: 0.55; cursor: wait; }
+.pf-mission__claimed {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #1A1A1A;
+  border: 1px solid #2A2A2A;
+  color: #43B581;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
 /* --- Emblemas --- */
 
 .pf-emblems {
@@ -1521,8 +1549,10 @@ video.cover{aspect-ratio:16/9;background:#000}
 .cm-sheet-pet{display:flex;align-items:center;gap:8px;margin:6px 0 0}
 .cm-sheet-achs{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
 .cm-ach{padding:4px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:11px;font-weight:700;color:#ddd}
-.cm-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,80px);z-index:200;max-width:min(92vw,420px);padding:12px 18px;border-radius:12px;background:#141414;border:1px solid rgba(255,107,0,.4);color:#fff;font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:transform .25s,opacity .25s;text-align:center}
-.cm-toast--show{transform:translate(-50%,0);opacity:1}
+/* Toast compartilhado (.hn-toast, toast.js) — mesmo visual do toast de
+   comentários (.cm-toast): as regras são compartilhadas, não duplicadas. */
+.cm-toast,.hn-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,80px);z-index:200;max-width:min(92vw,420px);padding:12px 18px;border-radius:12px;background:#141414;border:1px solid rgba(255,107,0,.4);color:#fff;font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:transform .25s,opacity .25s;text-align:center}
+.cm-toast--show,.hn-toast--show{transform:translate(-50%,0);opacity:1}
 @media (max-width:640px){
   .cm-tile{padding:12px}
   .cm-head{flex-wrap:wrap}

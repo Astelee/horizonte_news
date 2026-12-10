@@ -4,9 +4,11 @@
 // Módulo ES puro (sem DOM global na importação): só gera HTML a partir do
 // documento cru de users_xp (o mesmo que watchXpProfile entrega).
 //
-// O resgate da recompensa NÃO está aqui: o portal só mostra o progresso.
-// O app resgata client-side e o portal precisaria de um endpoint no Worker
-// para resgatar com segurança — fora desta etapa.
+// O resgate da recompensa ESTÁ aqui: missão completa e não resgatada mostra
+// o botão RESGATAR; o clique é tratado na delegação de viewProfile (auth-ui.js),
+// que chama POST /v1/xp/mission/claim no Worker — o portal nunca escreve XP
+// direto. O repaint ao vivo (watchXpProfile) troca o botão pelo selo
+// "Resgatado ✓" quando o servidor confirma.
 import { levelColor, levelGradient, levelTitle, nextLevelUnlock, MAX_LEVEL } from './levels.js';
 import { isPremiumActive, premiumExpiresAtMs } from './name-style.js';
 import { ageOn, parseBirthDate, MIN_AGE } from './user-model.js';
@@ -52,23 +54,33 @@ export function iconSvg(name) {
 // Contadores no doc users_xp: mapa dailyMissions
 // {articlesRead, commentsPosted, articlesShared, minutesOnline,
 //  rewardsCollected}.
-// ---------------------------------------------------------------------------
+// rewardKey é a chave em rewardsCollected — IGUAL à do app
+// (XpService._claimMissionReward: 'articles', 'comments', 'shares' e
+// 'time' para minutos). O portal resgata pelo Worker; o app resgata
+// sozinho conferindo a mesma chave, então um resgate num lado bloqueia
+// o outro (sem pagar 2×).
 export const MISSIONS = [
-  { id: 'articles', key: 'articlesRead', label: 'Ver 2 notícias', xp: 25, target: 2, color: '#FF6B00', icon: 'newspaper' },
-  { id: 'comments', key: 'commentsPosted', label: 'Fazer 1 comentário', xp: 40, target: 1, color: '#BA68C8', icon: 'comment' },
-  { id: 'shares', key: 'articlesShared', label: 'Compartilhar 1 notícia', xp: 15, target: 1, color: '#26C6DA', icon: 'share' },
-  { id: 'minutes', key: 'minutesOnline', label: 'Ficar 1 min lendo', xp: 20, target: 1, color: '#66BB6A', icon: 'clock' },
+  { id: 'articles', key: 'articlesRead', rewardKey: 'articles', label: 'Ver 2 notícias', xp: 25, target: 2, color: '#FF6B00', icon: 'newspaper' },
+  { id: 'comments', key: 'commentsPosted', rewardKey: 'comments', label: 'Fazer 1 comentário', xp: 40, target: 1, color: '#BA68C8', icon: 'comment' },
+  { id: 'shares', key: 'articlesShared', rewardKey: 'shares', label: 'Compartilhar 1 notícia', xp: 15, target: 1, color: '#26C6DA', icon: 'share' },
+  { id: 'minutes', key: 'minutesOnline', rewardKey: 'time', label: 'Ficar 1 min lendo', xp: 20, target: 1, color: '#66BB6A', icon: 'clock' },
 ];
 
 // Progresso de cada missão, com clamp à meta (como no app: .clamp(0, target)).
-// Sem doc/campo → 0, nunca quebra.
+// Sem doc/campo → 0, nunca quebra. claimed = meta batida E chave em
+// rewardsCollected (antes os dois casos — completa sem resgatar e completa
+// resgatada — pareciam iguais).
 export function missionProgress(xp) {
   const dm = xp && typeof xp === 'object' && xp.dailyMissions && typeof xp.dailyMissions === 'object'
     ? xp.dailyMissions
     : {};
+  const collected = new Set(
+    Array.isArray(dm.rewardsCollected) ? dm.rewardsCollected.filter((r) => typeof r === 'string') : [],
+  );
   return MISSIONS.map((m) => {
     const progress = clamp(Math.trunc(num(dm[m.key])), 0, m.target);
-    return { ...m, progress, completed: progress >= m.target };
+    const completed = progress >= m.target;
+    return { ...m, progress, completed, claimed: completed && collected.has(m.rewardKey) };
   });
 }
 
@@ -90,14 +102,22 @@ export function missionsHtml(xp, now) {
   const missions = missionProgress(xp);
   const tiles = missions.map((m) => {
     const pct = Math.round((m.progress / m.target) * 100);
-    return `<div class="pf-mission${m.completed ? ' pf-mission--done' : ''}" data-mission="${escapeHtml(m.id)}" style="--pf-c:${m.color}">
+    // Três estados: incompleta → barra + selo +N XP; completa sem resgatar →
+    // botão RESGATAR (o clique é tratado na delegação de viewProfile, em
+    // auth-ui.js); completa resgatada → selo "Resgatado ✓".
+    const tail = m.claimed
+      ? '<span class="pf-mission__claimed">Resgatado ✓</span>'
+      : m.completed
+        ? `<button type="button" class="pf-mission__claim" data-mission="${escapeHtml(m.id)}">RESGATAR +${m.xp} XP</button>`
+        : `<span class="pf-mission__xp">+${m.xp} XP</span>`;
+    return `<div class="pf-mission${m.completed ? ' pf-mission--done' : ''}${m.claimed ? ' pf-mission--claimed' : ''}" data-mission="${escapeHtml(m.id)}" style="--pf-c:${m.color}">
       <span class="pf-mission__icon">${m.completed ? iconSvg('check') : iconSvg(m.icon)}</span>
       <span class="pf-mission__body">
         <span class="pf-mission__label">${escapeHtml(m.label)}</span>
         <span class="pf-mission__bar"><span class="pf-mission__fill" style="width:${pct}%"></span></span>
         <span class="pf-mission__count">${m.progress}/${m.target}</span>
       </span>
-      <span class="pf-mission__xp">+${m.xp} XP</span>
+      ${tail}
     </div>`;
   }).join('');
   return `<section class="pf-panel pf-missions" aria-label="Missões diárias">
@@ -106,7 +126,7 @@ export function missionsHtml(xp, now) {
       <span class="pf-pill pf-pill--green">${escapeHtml(resetLabel(now))}</span>
     </header>
     <div class="pf-missions__list">${tiles}</div>
-    <p class="pf-panel__note">Ganhe XP completando as missões — o resgate da recompensa é feito no app.</p>
+    <p class="pf-panel__note">Complete as missões e resgate o XP aqui mesmo — o que não for resgatado expira à meia-noite.</p>
   </section>`;
 }
 

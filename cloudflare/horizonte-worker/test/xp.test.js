@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMMENT_LIKE_XP, LEVEL_THRESHOLDS, READ_XP, SHARE_XP, COMMENT_XP, CHECKIN_BASE_XP, createXpHandlers, levelFromXp, computeCheckinStreaks } from '../src/xp.js';
+import { COMMENT_LIKE_XP, LEVEL_THRESHOLDS, READ_XP, SHARE_XP, COMMENT_XP, CHECKIN_BASE_XP, ONLINE_XP_PER_MINUTE, ONLINE_MAX_MINUTES_PER_HEARTBEAT, MISSION_DEFS, createXpHandlers, levelFromXp, computeCheckinStreaks, fortalezaParts } from '../src/xp.js';
 import { createFirestore } from '../src/firestore.js';
 import { sha256Hex } from '../src/util.js';
 import { fakeFirestore } from './helpers.js';
@@ -517,4 +517,217 @@ test('recover: today fora da tolerância → clock_invalid; datas inválidas →
   }
   fs.docs.delete('users_xp/u1');
   assert.deepEqual(await h.recover(as('u1'), { date: '2026-12-06', today: '2026-12-09' }), { ok: true, credited: false, reason: 'user_missing' });
+});
+
+// ── Tempo online (portal) ──────────────────────────────────────────────────
+
+test('fortalezaParts: "hoje" é America/Fortaleza, não UTC', () => {
+  // 02:00 UTC = 23:00 do dia anterior em Fortaleza; 03:00 UTC = 00:00 do dia.
+  assert.deepEqual(fortalezaParts(Date.parse('2026-12-09T02:00:00Z')), { dateKey: '2026-12-08', hour: '23', minute: '00' });
+  assert.deepEqual(fortalezaParts(Date.parse('2026-12-09T03:00:00Z')), { dateKey: '2026-12-09', hour: '00', minute: '00' });
+  assert.deepEqual(fortalezaParts(Date.parse('2026-12-09T12:34:00Z')), { dateKey: '2026-12-09', hour: '09', minute: '34' });
+});
+
+test('online: 2 XP/min, teto de 10 min por batimento', () => {
+  assert.equal(ONLINE_XP_PER_MINUTE, 2);
+  assert.equal(ONLINE_MAX_MINUTES_PER_HEARTBEAT, 10);
+});
+
+test('online: primeiro batimento ancora o relógio, crédito 0, sem ledger', async () => {
+  const { fs, h } = setupXp();
+  const r = await h.online(as('u1'), {});
+  assert.deepEqual(r, { ok: true, credited: false, reason: 'initialized', xp: 0, minutes: 0, totalXp: 0, level: 1, totalSecondsOnline: 0 });
+  const user = fs.docs.get('users_xp/u1');
+  assert.deepEqual(user.onlineSync, { lastAtMs: Date.parse('2026-12-09T12:00:00Z'), lastTotalSeconds: 0 });
+  assert.equal(user.lastMissionReset, '2026-12-09');
+  assert.equal([...fs.docs.keys()].some((k) => k.startsWith('xp_ledger/')), false);
+});
+
+test('online: segundo batimento após 60 s credita 2 XP / 1 min', async () => {
+  const { fs, h, setNow } = setupXp();
+  await h.online(as('u1'), {});
+  setNow(Date.parse('2026-12-09T12:01:00Z'));
+  const r = await h.online(as('u1'), {});
+  assert.deepEqual(r, { ok: true, credited: true, xp: 2, minutes: 1, totalXp: 2, level: 1, totalSecondsOnline: 60 });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.totalSecondsOnline, 60);
+  assert.equal(user.dailyMissions.minutesOnline, 1);
+  const ledgerId = await sha256Hex('onlinexp|u1|2026-12-09|09:01');
+  const ledger = fs.docs.get(`xp_ledger/${ledgerId}`);
+  assert.equal(ledger.kind, 'online');
+  assert.equal(ledger.minutes, 1);
+  assert.equal(ledger.xp, 2);
+});
+
+test('online: segundos creditados pelo app no intervalo são descontados', async () => {
+  const { fs, h, setNow } = setupXp();
+  await h.online(as('u1'), {});
+  // O app creditou 90 s no intervalo (totalSecondsOnline 0 → 90).
+  fs.docs.get('users_xp/u1').totalSecondsOnline = 90;
+  setNow(Date.parse('2026-12-09T12:02:00Z')); // 120 s desde o 1º batimento
+  const r = await h.online(as('u1'), {});
+  assert.deepEqual(r, { ok: true, credited: false, reason: 'no_time', xp: 0, minutes: 0, totalXp: 0, level: 1, totalSecondsOnline: 90 });
+  // Com 60 s líquidos o portal credita 1 min, sem contar os do app.
+  setNow(Date.parse('2026-12-09T12:03:00Z')); // +60 s, app parado
+  const r2 = await h.online(as('u1'), {});
+  assert.equal(r2.credited, true);
+  assert.equal(r2.minutes, 1);
+  assert.equal(r2.totalSecondsOnline, 150); // 90 do app + 60 do portal
+});
+
+test('online: sem minuto completo, o relógio avança sem criar ledger', async () => {
+  const { fs, h, setNow } = setupXp();
+  await h.online(as('u1'), {});
+  setNow(Date.parse('2026-12-09T12:00:30Z'));
+  const r = await h.online(as('u1'), {});
+  assert.deepEqual(r, { ok: true, credited: false, reason: 'no_time', xp: 0, minutes: 0, totalXp: 0, level: 1, totalSecondsOnline: 0 });
+  assert.equal(fs.docs.get('users_xp/u1').onlineSync.lastAtMs, Date.parse('2026-12-09T12:00:30Z'));
+  assert.equal([...fs.docs.keys()].some((k) => k.startsWith('xp_ledger/')), false);
+});
+
+test('online: teto de 10 min por batimento (gap offline não acumula)', async () => {
+  const { fs, h, setNow } = setupXp();
+  await h.online(as('u1'), {});
+  setNow(Date.parse('2026-12-09T13:00:00Z')); // 60 min depois (aba oculta)
+  const r = await h.online(as('u1'), {});
+  assert.deepEqual(r, { ok: true, credited: true, xp: 20, minutes: 10, totalXp: 20, level: 1, totalSecondsOnline: 600 });
+});
+
+test('online: ledger duplicado no mesmo minuto não paga 2×', async () => {
+  const { fs, h, setNow } = setupXp();
+  await h.online(as('u1'), {});
+  setNow(Date.parse('2026-12-09T12:01:30Z')); // +90 s → 1 min, bucket 09:01
+  const r1 = await h.online(as('u1'), {});
+  assert.equal(r1.credited, true);
+  // Batimento concorrente com leitura defasada: lastAtMs antigo (3,5 min)
+  // e 60 s creditados pelo app no intervalo — ainda restam 2 min líquidos
+  // no mesmo minuto de parede do ledger já criado (09:01).
+  fs.docs.get('users_xp/u1').onlineSync = { lastAtMs: Date.parse('2026-12-09T11:58:00Z'), lastTotalSeconds: 0 };
+  const r2 = await h.online(as('u1'), {});
+  assert.deepEqual(r2, { ok: true, credited: false, reason: 'already_credited', xp: 0, minutes: 0, totalXp: 2, level: 1, totalSecondsOnline: 60 });
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 2);
+  assert.equal(fs.docs.get('users_xp/u1').dailyMissions.minutesOnline, 1);
+});
+
+test('online: sem multiplicador PRO/ULTRA nem evento (2 XP/min sempre)', async () => {
+  const { fs, h, setNow } = setupXp({
+    'users_xp/u1': { totalXp: 0, level: 1, premiumTier: 'ultra', premiumExpiresAt: new Date('2027-01-01T00:00:00Z') },
+    'app_config/global': { xpEventEnabled: true, xpEventMultiplier: 3, xpEventStartsAt: new Date('2026-01-01T00:00:00Z'), xpEventEndsAt: new Date('2027-01-01T00:00:00Z') },
+  });
+  await h.online(as('u1'), {});
+  setNow(Date.parse('2026-12-09T12:01:00Z'));
+  const r = await h.online(as('u1'), {});
+  assert.equal(r.xp, 2); // 8x de ULTRA e 3x de evento NÃO se aplicam
+  assert.equal(r.minutes, 1);
+});
+
+test('online: usuário sem documento não credita e não cria nada', async () => {
+  const { fs, h } = setupXp();
+  fs.docs.delete('users_xp/u1');
+  const r = await h.online(as('u1'), {});
+  assert.deepEqual(r, { ok: true, credited: false, reason: 'user_missing', xp: 0, minutes: 0, totalXp: 0, level: 1, totalSecondsOnline: 0 });
+  assert.equal(fs.docs.has('users_xp/u1'), false);
+  assert.equal([...fs.docs.keys()].some((k) => k.startsWith('xp_ledger/')), false);
+});
+
+test('online: reset diário zera os contadores de ontem antes de somar', async () => {
+  const { fs, h, setNow } = setupXp({
+    'users_xp/u1': { totalXp: 10, level: 1, lastMissionReset: '2026-12-08', dailyMissions: { articlesRead: 2, commentsPosted: 1, articlesShared: 1, minutesOnline: 5, rewardsCollected: ['articles'] } },
+  });
+  await h.online(as('u1'), {});
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.lastMissionReset, '2026-12-09');
+  assert.deepEqual(user.dailyMissions, { articlesRead: 0, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [] });
+  setNow(Date.parse('2026-12-09T12:01:00Z'));
+  await h.online(as('u1'), {});
+  assert.equal(fs.docs.get('users_xp/u1').dailyMissions.minutesOnline, 1); // os 5 de ontem não voltam
+});
+
+// ── Resgate de missão diária ───────────────────────────────────────────────
+
+test('MISSION_DEFS: metas e recompensas iguais às do app', () => {
+  assert.deepEqual(Object.keys(MISSION_DEFS), ['articles', 'comments', 'shares', 'minutes']);
+  assert.deepEqual(Object.values(MISSION_DEFS).map((d) => [d.key, d.target, d.xp, d.rewardKey]), [
+    ['articlesRead', 2, 25, 'articles'],
+    ['commentsPosted', 1, 40, 'comments'],
+    ['articlesShared', 1, 15, 'shares'],
+    ['minutesOnline', 1, 20, 'time'], // 'time' é a chave do app — não 'minutes'
+  ]);
+});
+
+test('claim: missão inválida → 400 invalid_mission', async () => {
+  const { h } = setupXp();
+  for (const bad of [undefined, null, '', 'todas', 'articlesRead', 'TIME', 42]) {
+    await assert.rejects(() => h.claim(as('u1'), { mission: bad }), code('invalid_mission'));
+  }
+});
+
+test('claim: não concluída → not_completed, sem XP e sem ledger', async () => {
+  const { fs, h } = setupXp({
+    'users_xp/u1': { totalXp: 10, level: 1, lastMissionReset: '2026-12-09', dailyMissions: { articlesRead: 1, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [] } },
+  });
+  assert.deepEqual(await h.claim(as('u1'), { mission: 'articles' }), { ok: true, credited: false, reason: 'not_completed' });
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 10);
+  assert.equal([...fs.docs.keys()].some((k) => k.startsWith('xp_ledger/')), false);
+});
+
+test('claim: recompensa exata por missão e totalXp/nível atualizados', async () => {
+  const cases = [
+    ['articles', { articlesRead: 2 }, 25, 'articles'],
+    ['comments', { commentsPosted: 1 }, 40, 'comments'],
+    ['shares', { articlesShared: 1 }, 15, 'shares'],
+    ['minutes', { minutesOnline: 1 }, 20, 'time'],
+  ];
+  for (const [mission, counters, xp, rewardKey] of cases) {
+    const { fs, h } = setupXp({
+      'users_xp/u1': { totalXp: 30, level: 1, lastMissionReset: '2026-12-09', dailyMissions: { articlesRead: 0, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [], ...counters } },
+    });
+    const r = await h.claim(as('u1'), { mission });
+    assert.deepEqual(r, { ok: true, credited: true, xp, mission, totalXp: 30 + xp, level: 2 }); // 30+15=45 já cruza o nível 2 (35 XP)
+    const user = fs.docs.get('users_xp/u1');
+    assert.equal(user.totalXp, 30 + xp);
+    assert.equal(user.level, 2);
+    assert.ok(user.dailyMissions.rewardsCollected.includes(rewardKey), mission);
+    const ledgerId = await sha256Hex(`missionxp|u1|2026-12-09|${rewardKey}`);
+    const ledger = fs.docs.get(`xp_ledger/${ledgerId}`);
+    assert.equal(ledger.kind, 'mission');
+    assert.equal(ledger.rewardKey, rewardKey);
+    assert.equal(ledger.xp, xp);
+  }
+});
+
+test('claim: duplo resgate paga uma vez; segunda chamada → already_claimed', async () => {
+  const { fs, h } = setupXp({
+    'users_xp/u1': { totalXp: 0, level: 1, lastMissionReset: '2026-12-09', dailyMissions: { articlesRead: 2, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [] } },
+  });
+  assert.deepEqual(await h.claim(as('u1'), { mission: 'articles' }), { ok: true, credited: true, xp: 25, mission: 'articles', totalXp: 25, level: 1 });
+  assert.deepEqual(await h.claim(as('u1'), { mission: 'articles' }), { ok: true, credited: false, reason: 'already_claimed' });
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 25);
+  assert.deepEqual(fs.docs.get('users_xp/u1').dailyMissions.rewardsCollected, ['articles']);
+});
+
+test('claim: já resgatada no app (chave "time") bloqueia o resgate no portal', async () => {
+  const { fs, h } = setupXp({
+    'users_xp/u1': { totalXp: 20, level: 1, lastMissionReset: '2026-12-09', dailyMissions: { articlesRead: 0, commentsPosted: 0, articlesShared: 0, minutesOnline: 1, rewardsCollected: ['time'] } },
+  });
+  assert.deepEqual(await h.claim(as('u1'), { mission: 'minutes' }), { ok: true, credited: false, reason: 'already_claimed' });
+  assert.equal(fs.docs.get('users_xp/u1').totalXp, 20);
+});
+
+test('claim: reset diário — contadores de ontem zeram e o resgate é negado', async () => {
+  const { fs, h } = setupXp({
+    'users_xp/u1': { totalXp: 10, level: 1, lastMissionReset: '2026-12-08', dailyMissions: { articlesRead: 2, commentsPosted: 1, articlesShared: 1, minutesOnline: 1, rewardsCollected: ['articles'] } },
+  });
+  assert.deepEqual(await h.claim(as('u1'), { mission: 'articles' }), { ok: true, credited: false, reason: 'not_completed' });
+  const user = fs.docs.get('users_xp/u1');
+  assert.equal(user.lastMissionReset, '2026-12-09'); // o reset persistiu mesmo negado
+  assert.deepEqual(user.dailyMissions, { articlesRead: 0, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [] });
+  assert.equal(user.totalXp, 10);
+});
+
+test('claim: usuário sem documento → user_missing', async () => {
+  const { fs, h } = setupXp();
+  fs.docs.delete('users_xp/u1');
+  assert.deepEqual(await h.claim(as('u1'), { mission: 'articles' }), { ok: true, credited: false, reason: 'user_missing' });
+  assert.equal([...fs.docs.keys()].some((k) => k.startsWith('xp_ledger/')), false);
 });

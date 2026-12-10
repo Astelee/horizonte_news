@@ -11,7 +11,8 @@ import { deleteOwnAccount } from './account-delete.js';
 import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases, openNameStyleSelector } from './name-style.js';
 import { MEDAL_COLORS, PODIUM_HEIGHTS, PODIUM_AVATAR_SIZES, podiumModel, myPositionModel, petInlineHtml, petTagHtml, subscriberBadgeHtml, activePremiumTier, startRankingParticles } from './ranking.js';
 import { esc, imgUrl } from './render.js';
-import { doCheckin } from './xp.js';
+import { doCheckin, claimMissionReward } from './xp.js';
+import { showToast } from './toast.js';
 import { fetchPublicRanking } from './api.js';
 
 const PROTECTED_NEXT = /^\/(?!\/)[A-Za-z0-9/_\-?=&%.]*$/;
@@ -311,6 +312,35 @@ function viewReset(host) {
   });
 }
 
+// ── Resgate de missão diária ──────────────────────────────────────────────
+// Orquestra o botão RESGATAR do card de missões (profile-sections.js):
+// desabilita durante o voo, chama POST /v1/xp/mission/claim e avisa o
+// resultado com o toast compartilhado. O repaint via watchXpProfile já
+// atualiza o card (o botão vira o selo "Resgatado ✓") — nada aqui repinta
+// na mão. Em sucesso o botão fica desabilitado até o repaint trocá-lo;
+// em falha ele reabilita para tentar de novo.
+export async function handleMissionClaim(button, { claim = claimMissionReward, toast = showToast } = {}) {
+  const mission = button?.dataset?.mission;
+  if (!mission || button.disabled) return false;
+  button.disabled = true;
+  let res = null;
+  try { res = await claim(mission); } catch { res = null; }
+  if (!res) {
+    toast('Sem conexão. Tente novamente.');
+    button.disabled = false;
+    return false;
+  }
+  if (res.ok && res.credited) {
+    toast(`+${res.xp} XP resgatado!`);
+    return true;
+  }
+  if (res.reason === 'already_claimed' || res.reason === 'already_credited') toast('Recompensa já resgatada.');
+  else if (res.reason === 'not_completed') toast('Missão ainda não concluída.');
+  else toast('Não foi possível resgatar agora. Tente novamente.');
+  button.disabled = false;
+  return false;
+}
+
 // ── Perfil ──────────────────────────────────────────────────────────────────
 const fmtTime = (s) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h > 0 ? `${h}h ${m}min` : `${m}min`; };
 const nf = (n) => new Intl.NumberFormat('pt-BR').format(n || 0);
@@ -391,6 +421,8 @@ async function viewProfile(host, user, initial) {
   const paint = (d) => { if (d) { currentD = d; live.innerHTML = liveProfileHtml(d, user, rank); activateAuras(live); paintPetCanvases(live); paintNameCanvases(live); } };
   // Botão de paleta: delegação (o paint recria o HTML a cada atualização ao vivo).
   live.addEventListener('click', (e) => {
+    const claimBtn = e.target.closest('.pf-mission__claim');
+    if (claimBtn) { handleMissionClaim(claimBtn); return; }
     if (!e.target.closest('#name-style-btn')) return;
     openNameStyleSelector({ displayName: displayNameOf(currentD, user), xp: currentD, uid: user.uid });
   });

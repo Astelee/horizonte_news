@@ -73,3 +73,19 @@ export async function awardLike(postId, commentId, replyId = null) {
 export async function doCheckin() {
   return postXp('/v1/xp/checkin', { date: todayLocalDate() });
 }
+
+/** Heartbeat de tempo online (+2 XP por minuto completo, sem multiplicador).
+ *  Fire-and-forget: o servidor mede o tempo pelo próprio relógio e desconta
+ *  o que o app creditou no intervalo — o corpo é sempre vazio. */
+export async function awardOnline() {
+  return postXp('/v1/xp/online', {});
+}
+
+/** Resgate de recompensa de missão diária ({mission} ∈ articles | comments |
+ *  shares | minutes). Devolve o JSON do servidor ou null em falha/sem login;
+ *  o servidor responde credited:false com reason not_completed /
+ *  already_claimed / already_credited quando não paga. */
+export async function claimMissionReward(mission) {
+  if (!mission) return null;
+  return postXp('/v1/xp/mission/claim', { mission });
+}
