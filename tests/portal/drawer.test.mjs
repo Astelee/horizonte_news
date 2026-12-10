@@ -124,3 +124,19 @@ test('escape de HTML dos selos/textos', () => {
   assert.equal(escapeHtml('<Nv. "30"> & \'x\''), '&lt;Nv. &quot;30&quot;&gt; &amp; &#39;x&#39;');
   assert.equal(escapeHtml(null), '');
 });
+
+test('selo do atendimento: badge support no item, 99+, some em 0', () => {
+  const m = buildDrawerModel({ user: USER, xp: XP30, path: '/', supportUnread: 3 });
+  assert.equal(m.supportBadge, '3');
+  assert.equal(item(m, 'atendimento').badgeText, '3');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/', supportUnread: 150 }).supportBadge, '99+');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/', supportUnread: 0 }).supportBadge, null);
+  assert.equal(item(buildDrawerModel({ user: USER, xp: XP30, path: '/' }), 'atendimento').badgeText, null);
+  const html = fs.readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('data-badge="support"'), 'o HTML tem o selo do atendimento');
+  assert.ok(html.includes('drawer__badge--red'), 'o selo do atendimento é vermelho');
+  const css = fs.readFileSync(new URL('../../public/portal/css/portal.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('.drawer__badge--red'), 'CSS do selo vermelho existe');
+  const js = fs.readFileSync(new URL('../../public/portal/js/drawer.js', import.meta.url), 'utf8');
+  assert.match(js, /watchSupportUnread/);
+});
