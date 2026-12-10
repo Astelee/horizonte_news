@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'public/**'
+      - 'assets/sounds/**'
       - 'firebase.json'
       - '.github/workflows/deploy_hosting.yml'
   workflow_dispatch:
@@ -30,6 +31,11 @@ jobs:
         run: |
           python3 -m json.tool firebase.json > /dev/null
           python3 -m json.tool public/.well-known/assetlinks.json > /dev/null
+
+      - name: Copiar sons para o Hosting
+        run: |
+          mkdir -p public/portal/sounds
+          cp assets/sounds/ambient.mp3 assets/sounds/ranking.mp3 public/portal/sounds/
 
       - name: Publicar no Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@v0
