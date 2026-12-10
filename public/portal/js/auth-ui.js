@@ -161,7 +161,11 @@ async function googleFlow(host, form) {
     await afterAuth(host, user);
   } catch (e) {
     if (e?.code === 'auth/account-exists-with-different-credential') { viewLogin(host); return; } // mostra o aviso de vínculo
-    if (!M.isSilentError(e)) showMsg('err', M.errorMessage(e));
+    // Diagnóstico (2026-12-10): o botão do Google falha em todo lugar com a
+    // mensagem genérica — o código exato do Firebase nunca aparecia na tela.
+    // Exibe o código junto da mensagem (só no fluxo Google) até a causa real
+    // ser encontrada e corrigida; errorMessage() não muda.
+    if (!M.isSilentError(e)) showMsg('err', M.errorMessage(e) + (e?.code ? ` (${e.code})` : ''));
     busy(form, false);
   }
 }

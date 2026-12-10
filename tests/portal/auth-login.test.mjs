@@ -166,3 +166,17 @@ test('css: prefixo @ do ID, caixa da conta conectada e botão de definir ID', ()
   assert.match(portalCss, /\.auth__account\{/);
   assert.match(portalCss, /\.profile__set-username\{/);
 });
+
+// ── Login com Google: a falha mostra o código exato do Firebase ──────────
+test('googleFlow: erro do Google mostra o código do Firebase na tela', () => {
+  // O botão "Entrar com Google" falha em todo lugar (navegador de teste e
+  // celular do Diego) com a mensagem genérica, sem abrir o popup — e o
+  // código exato nunca aparecia na tela (2026-12-10). Até a causa real ser
+  // corrigida, o código vai junto da mensagem, só no fluxo Google.
+  const flow = sliceFn(authUi, 'async function googleFlow(', '// ── Entrar');
+  assert.ok(flow.includes("showMsg('err', M.errorMessage(e) + (e?.code ? ` (${e.code})` : ''))"));
+  // errorMessage() não muda: os textos do app continuam travados.
+  assert.equal(M.errorMessage({ code: 'auth/operation-not-supported-in-this-environment' }), 'Não foi possível concluir. Tente novamente.');
+  assert.equal(M.errorMessage({ code: 'auth/unauthorized-domain' }), 'Este endereço do site ainda não está autorizado no Firebase.');
+  assert.equal(M.errorMessage({ code: 'auth/popup-blocked' }), 'O navegador bloqueou a janela do Google. Permita pop-ups e tente de novo.');
+});
