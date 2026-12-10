@@ -30,6 +30,8 @@ async function setup(envOverrides = {}) {
     async comment(caller, body) { calls.xpNew.push(['comment', caller.uid, body]); return { ok: true, credited: true }; },
     async checkin(caller, body) { calls.xpNew.push(['checkin', caller.uid, body]); return { ok: true, credited: true }; },
     async recover(caller, body) { calls.xpNew.push(['recover', caller.uid, body]); return { ok: true, credited: true }; },
+    async online(caller, body) { calls.xpNew.push(['online', caller.uid, body]); return { ok: true, credited: true }; },
+    async claim(caller, body) { calls.xpNew.push(['claim', caller.uid, body]); return { ok: true, credited: true }; },
   };
   const views = {
     async record(body, ua) { calls.views.push([body, ua]); return { ok: true, counted: true, totalViews: 1 }; },
@@ -183,9 +185,9 @@ test('rota de XP de curtida exige login e usa o uid do token', async () => {
   assert.equal(res.status, 200);
   assert.equal(calls.xp[0][0], 'curtidor');
 });
-test('rotas de XP (read/share/comment/checkin/recover) exigem login e usam o uid do token', async () => {
+test('rotas de XP (read/share/comment/checkin/recover/online/mission/claim) exigem login e usam o uid do token', async () => {
   const { post, authed, calls } = await setup();
-  for (const route of ['read', 'share', 'comment', 'checkin', 'checkin/recover']) {
+  for (const route of ['read', 'share', 'comment', 'checkin', 'checkin/recover', 'online', 'mission/claim']) {
     assert.equal((await post(`/v1/xp/${route}`, {})).status, 401);
   }
   const res = await authed('/v1/xp/read', { postId: 'p', uid: 'alguem' }, 'leitor');
@@ -195,8 +197,12 @@ test('rotas de XP (read/share/comment/checkin/recover) exigem login e usam o uid
   await authed('/v1/xp/comment', { postId: 'p', commentId: 'c' }, 'leitor');
   await authed('/v1/xp/checkin', { date: '2026-12-09' }, 'leitor');
   await authed('/v1/xp/checkin/recover', { date: '2026-12-08', today: '2026-12-09' }, 'leitor');
-  assert.deepEqual(calls.xpNew.map((c) => c[0]), ['read', 'share', 'comment', 'checkin', 'recover']);
+  await authed('/v1/xp/online', {}, 'leitor');
+  await authed('/v1/xp/mission/claim', { mission: 'articles' }, 'leitor');
+  assert.deepEqual(calls.xpNew.map((c) => c[0]), ['read', 'share', 'comment', 'checkin', 'recover', 'online', 'claim']);
   assert.ok(calls.xpNew.every((c) => c[1] === 'leitor'));
+  assert.deepEqual(calls.xpNew[5], ['online', 'leitor', {}]);
+  assert.deepEqual(calls.xpNew[6], ['claim', 'leitor', { mission: 'articles' }]);
 });
 
 test('limite de requisições de XP é um só para todas as /v1/xp/* (60/min por uid)', async () => {

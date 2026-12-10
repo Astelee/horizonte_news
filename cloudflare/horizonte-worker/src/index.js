@@ -4,6 +4,7 @@
 //                admin | tier-tag | premium-expiry   (push via OneSignal)
 //   POST /v1/xp/like                                   (XP de curtida recebida)
 //   POST /v1/xp/read | share | comment | checkin | checkin/recover (XP por ação)
+//   POST /v1/xp/online | mission/claim   (tempo online do portal e resgate de missão)
 //   POST /v1/views                                (visualização do portal, anônima)
 //   POST /v1/billing/verify                            (compra do Google Play)
 //   POST /v1/billing/status                            (estado da assinatura do usuário)
@@ -194,6 +195,18 @@ export function createApp({ env, verifyIdToken, notify, billing, xp = {}, views 
         const caller = await authenticate(request);
         limitXp(caller.uid);
         return jsonResponse(await xp.recover(caller, await readJson(request)));
+      }
+
+      if (path === '/v1/xp/online') {
+        const caller = await authenticate(request);
+        limitXp(caller.uid);
+        return jsonResponse(await xp.online(caller, await readJson(request)));
+      }
+
+      if (path === '/v1/xp/mission/claim') {
+        const caller = await authenticate(request);
+        limitXp(caller.uid);
+        return jsonResponse(await xp.claim(caller, await readJson(request)));
       }
 
       // Visualização do portal: pública (sem login) e anônima — o dedupe é

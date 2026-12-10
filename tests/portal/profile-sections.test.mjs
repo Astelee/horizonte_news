@@ -33,6 +33,8 @@ test('missões: valores de XP 25/40/15/20 (iguais aos do app)', () => {
   assert.deepEqual(MISSIONS.map((m) => m.target), [2, 1, 1, 1]);
   assert.deepEqual(MISSIONS.map((m) => m.color), ['#FF6B00', '#BA68C8', '#26C6DA', '#66BB6A']);
   assert.deepEqual(MISSIONS.map((m) => m.key), ['articlesRead', 'commentsPosted', 'articlesShared', 'minutesOnline']);
+  // rewardKey é a chave em rewardsCollected — IGUAL à do app ('time', não 'minutes').
+  assert.deepEqual(MISSIONS.map((m) => m.rewardKey), ['articles', 'comments', 'shares', 'time']);
 });
 
 test('missões: sem doc/campo não quebra — tudo 0', () => {
@@ -70,7 +72,48 @@ test('missionsHtml: tiles, contagem e XP; concluída ganha selo', () => {
   assert.ok(html.includes('width:100%')); // barra 1/1
   const done = (missionsHtml(FULL).match(/pf-mission--done/g) || []).length;
   assert.equal(done, 3); // comentários, compartilhamento e minutos completos
-  assert.ok(html.includes('resgate da recompensa')); // resgate fica fora desta etapa
+  // O resgate agora é no portal (botão RESGATAR), não mais "feito no app".
+  assert.ok(!html.includes('feito no app'));
+  assert.ok(html.includes('resgate o XP aqui mesmo'));
+  assert.ok(html.includes('expira à meia-noite'));
+});
+
+test('missões: 3 estados — pendente, completa sem resgatar, completa resgatada', () => {
+  const claimBtn = '<button type="button" class="pf-mission__claim"';
+  // Pendente: barra + selo +N XP, sem botão nem selo de resgatado.
+  const pending = missionsHtml({ dailyMissions: { articlesRead: 1, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [] } });
+  assert.ok(pending.includes('pf-mission__xp'));
+  assert.ok(!pending.includes(claimBtn));
+  assert.ok(!pending.includes('Resgatado'));
+  // Completa sem resgatar: botão RESGATAR +N XP com data-mission.
+  const toClaim = missionsHtml({ dailyMissions: { articlesRead: 2, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [] } });
+  assert.ok(toClaim.includes('RESGATAR +25 XP'));
+  assert.ok(toClaim.includes('data-mission="articles"'));
+  assert.ok(toClaim.includes(claimBtn));
+  assert.ok(!toClaim.includes('Resgatado'));
+  // Completa resgatada: selo "Resgatado ✓", sem botão.
+  const claimed = missionsHtml({ dailyMissions: { articlesRead: 2, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: ['articles'] } });
+  assert.ok(claimed.includes('Resgatado ✓'));
+  assert.ok(claimed.includes('pf-mission__claimed'));
+  assert.ok(!claimed.includes(claimBtn));
+  assert.ok(!claimed.includes('RESGATAR'));
+});
+
+test('missionProgress: claimed só quando a chave está em rewardsCollected', () => {
+  const base = { articlesRead: 2, commentsPosted: 1, articlesShared: 1, minutesOnline: 1 };
+  const none = missionProgress({ dailyMissions: { ...base, rewardsCollected: [] } });
+  assert.deepEqual(none.map((m) => m.claimed), [false, false, false, false]);
+  const some = missionProgress({ dailyMissions: { ...base, rewardsCollected: ['articles', 'time'] } });
+  assert.deepEqual(some.map((m) => [m.id, m.claimed]), [
+    ['articles', true], ['comments', false], ['shares', false], ['minutes', true], // 'time' é a chave dos minutos
+  ]);
+  // Chave presente mas meta NÃO batida → não é "resgatada" (mostra a barra).
+  const early = missionProgress({ dailyMissions: { articlesRead: 1, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: ['articles'] } });
+  assert.equal(early.find((m) => m.id === 'articles').claimed, false);
+  assert.equal(early.find((m) => m.id === 'articles').completed, false);
+  // rewardsCollected ausente/inválido não quebra.
+  assert.deepEqual(missionProgress({ dailyMissions: base }).map((m) => m.claimed), [false, false, false, false]);
+  assert.deepEqual(missionProgress({ dailyMissions: { ...base, rewardsCollected: 'articles' } }).map((m) => m.claimed), [false, false, false, false]);
 });
 
 test('emblemas: EXATAMENTE os 10 do app, na mesma ordem', () => {
@@ -146,7 +189,7 @@ test('ícones: SVG inline, sem emoji; desconhecido usa fallback', () => {
 test('CSS das seções existe, com prefixo .pf-', () => {
   // O CSS das seções foi juntado ao portal.css (não há arquivo próprio).
   const css = fs.readFileSync(new URL('../../public/portal/css/portal.css', import.meta.url), 'utf8');
-  for (const sel of ['.pf-panel', '.pf-missions', '.pf-emblems', '.pf-mission', '.pf-mission--done', '.pf-medal', '.pf-medal--locked', '.pf-mission__bar', '.pf-mission__xp', '.pf-medal-grid']) {
+  for (const sel of ['.pf-panel', '.pf-missions', '.pf-emblems', '.pf-mission', '.pf-mission--done', '.pf-medal', '.pf-medal--locked', '.pf-mission__bar', '.pf-mission__xp', '.pf-medal-grid', '.pf-mission__claim', '.pf-mission__claimed', '.hn-toast']) {
     assert.ok(css.includes(sel), sel);
   }
   assert.ok(!/\.pf-[a-z-]+\s*\{[^}]*!important/.test(css)); // sem !important
