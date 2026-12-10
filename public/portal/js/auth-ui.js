@@ -15,7 +15,7 @@ import { doCheckin, claimMissionReward } from './xp.js';
 import { showToast } from './toast.js';
 import { fetchPublicRanking } from './api.js';
 import { createLevelUpTracker } from './level-up.js';
-import { premiumAvatarByKey, premiumAvatarCanvasHtml, paintPremiumAvatarCanvases, activePremiumAvatarFor } from './premium-avatars.js';
+import { premiumAvatarByKey, premiumAvatarCanvasHtml, paintPremiumAvatarCanvases, startPremiumAvatarAnim, activePremiumAvatarFor } from './premium-avatars.js';
 
 const PROTECTED_NEXT = /^\/(?!\/)[A-Za-z0-9/_\-?=&%.]*$/;
 const ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
@@ -101,6 +101,7 @@ export async function refreshHeader() {
   el.innerHTML = avatarHtml({ level: buildProgress(xp || {}).level, size: 30, photoUrl: xp?.photoUrl, name: displayNameOf(xp, user), premiumAvatarId: pavKey(xp) });
   activateAuras(el);
   paintPremiumAvatarCanvases(el);
+  startPremiumAvatarAnim();
 }
 export async function initHeader() {
   // Sem porta de indício de sessão: a página pode abrir deslogada e o
@@ -435,7 +436,8 @@ async function viewProfile(host, user, initial) {
     ${accountActionsHtml()}</div>`;
   const live = document.getElementById('live');
   let rank = null, lastXp = -1, currentD = initial, approvalStatus = null;
-  const paint = (d) => { if (d) { currentD = d; live.innerHTML = liveProfileHtml(d, user, rank, approvalStatus); activateAuras(live); paintPetCanvases(live); paintNameCanvases(live); paintPremiumAvatarCanvases(live); } };
+  const paint = (d) => { if (d) { currentD = d; live.innerHTML = liveProfileHtml(d, user, rank, approvalStatus); activateAuras(live); paintPetCanvases(live); paintNameCanvases(live); paintPremiumAvatarCanvases(live);
+  startPremiumAvatarAnim(); } };
   // Selo "aguardando aprovação": lido uma vez por montagem (e de novo após
   // enviar/remover a foto). Leitura permitida ao dono (avatarApprovals).
   const refreshApproval = async () => {
@@ -800,6 +802,7 @@ async function viewRanking(host, user, myXp, { refresh = false } = {}) {
     paintPetCanvases($app);
     paintNameCanvases($app);
     paintPremiumAvatarCanvases($app);
+  startPremiumAvatarAnim();
     return;
   }
   let list;
@@ -818,4 +821,5 @@ async function viewRanking(host, user, myXp, { refresh = false } = {}) {
   paintPetCanvases($app);
   paintNameCanvases($app);
   paintPremiumAvatarCanvases($app);
+  startPremiumAvatarAnim();
 }

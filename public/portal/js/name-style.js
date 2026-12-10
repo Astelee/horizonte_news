@@ -304,6 +304,7 @@ function drawLightning(ctx, w, h, t, seed, f, secondary) {
 
 const live = new Map(); // wrapper -> { seed, factor, secondary, canvases: [{el, effect}] }
 let rafId = null;
+let retryId = null; // verificação lenta quando tudo está oculto (ver tick)
 let lastFrameAt = 0;
 let clockBase = 0;
 let clockStartedAt = 0;
@@ -348,13 +349,32 @@ function tick(now) {
   }
   if (live.size === 0 || !anyVisible) {
     clockBase = clockSeconds; // o tempo não volta ao zero
+    // Antes: o loop morria aqui sem agendar nada — e a seção de
+    // comentários nasce recolhida (.cm-body hidden), então os raios e
+    // as partículas nunca voltavam quando o usuário expandia. Agora
+    // reagenda uma verificação lenta: quando algum wrapper voltar a
+    // ficar visível, o desenho retoma sozinho.
+    if (live.size > 0 && retryId == null) {
+      retryId = setTimeout(() => {
+        retryId = null;
+        rafId = requestAnimationFrame(tick);
+      }, 250);
+    }
     return; // loop parado; paintNameCanvases recomeça quando preciso
   }
   rafId = requestAnimationFrame(tick);
 }
 
+function clearRetry() {
+  if (retryId != null) {
+    clearTimeout(retryId);
+    retryId = null;
+  }
+}
+
 function startLoop() {
   if (rafId != null || live.size === 0) return;
+  clearRetry();
   clockStartedAt = performance.now();
   lastFrameAt = 0;
   rafId = requestAnimationFrame(tick);
@@ -388,6 +408,7 @@ export function stopNameCanvases() {
     cancelAnimationFrame(rafId);
     rafId = null;
   }
+  clearRetry();
   clockBase = clockSeconds;
   live.clear();
 }

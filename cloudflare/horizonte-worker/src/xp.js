@@ -298,6 +298,17 @@ function withCounters(user, { countField, idsField, id, missionField }) {
   return { stats, dailyMissions };
 }
 
+/** Contadores de uma ação (read/share/comment) com o reset diário
+ *  preguiçoso aplicado ANTES do incremento, na mesma transação.
+ *  Sem isso o reset — feito depois pelo app ou por outro endpoint —
+ *  apagaria o contador do dia (a missão "ler a matéria" nunca
+ *  completava). Devolve { stats, dailyMissions, lastMissionReset }. */
+function withCountersAndReset(fresh, today, countersArgs) {
+  const { dailyMissions, lastMissionReset } = lazyDailyReset(fresh, today);
+  const counters = withCounters({ ...fresh, dailyMissions }, countersArgs);
+  return { ...counters, lastMissionReset };
+}
+
 function xpUpdate(user, newXp, nowMs, extra = {}) {
   const data = { totalXp: newXp, lastActivity: new Date(nowMs), ...extra };
   // Com "override de nível" do admin ativo o nível não acompanha o XP.
@@ -433,7 +444,7 @@ export function createXpHandlers({ fs, now = () => Date.now() }) {
         ledgerKind: 'article_read',
         ledgerData: { postId },
         xp,
-        buildExtra: (fresh) => withCounters(fresh, { countField: 'articlesRead', idsField: 'articlesReadIds', id: postId, missionField: 'articlesRead' }),
+        buildExtra: (fresh) => withCountersAndReset(fresh, fortalezaParts(now()).dateKey, { countField: 'articlesRead', idsField: 'articlesReadIds', id: postId, missionField: 'articlesRead' }),
       });
     },
 
@@ -467,7 +478,7 @@ export function createXpHandlers({ fs, now = () => Date.now() }) {
           if (!alreadyPaid) {
             const newXp = (Number(fresh.totalXp) || 0) + xp;
             writes.push(
-              xpUpdate(fresh, newXp, nowMs, withCounters(fresh, { countField: 'articlesShared', idsField: 'articlesSharedIds', id: postId, missionField: 'articlesShared' })),
+              xpUpdate(fresh, newXp, nowMs, withCountersAndReset(fresh, fortalezaParts(nowMs).dateKey, { countField: 'articlesShared', idsField: 'articlesSharedIds', id: postId, missionField: 'articlesShared' })),
               { type: 'create', path: ledgerPath, data: { kind: 'article_share', uid: caller.uid, postId, xp, createdAt: new Date(nowMs) } },
             );
           }
@@ -525,7 +536,7 @@ export function createXpHandlers({ fs, now = () => Date.now() }) {
         ledgerKind: 'comment',
         ledgerData: { postId, commentId, replyId: replyId ?? null },
         xp,
-        buildExtra: (fresh) => withCounters(fresh, { countField: 'commentsPosted', idsField: null, id: null, missionField: 'commentsPosted' }),
+        buildExtra: (fresh) => withCountersAndReset(fresh, fortalezaParts(now()).dateKey, { countField: 'commentsPosted', idsField: null, id: null, missionField: 'commentsPosted' }),
       });
     },
 
@@ -573,9 +584,15 @@ export function createXpHandlers({ fs, now = () => Date.now() }) {
             achievements.push(CHECKIN_MONTH_COMPLETE_ACHIEVEMENT);
           }
           const lastCheckinDate = fresh.lastCheckinDate;
+          // O check-in também é uma escrita em users_xp: aplica o reset
+          // diário preguiçoso para não deixar contadores de ontem vivos
+          // (mesmo defeito das missões de leitura/compartilhar/comentar).
+          const { dailyMissions, lastMissionReset } = lazyDailyReset(fresh, fortalezaParts(nowMs).dateKey);
           const update = {
             totalXp: newTotalXp,
             lastActivity: new Date(nowMs),
+            dailyMissions,
+            lastMissionReset,
             checkinStreak: newStreak,
             longestCheckinStreak: Math.max(Number(fresh.longestCheckinStreak) || 0, calc.longest, newStreak),
             lastCheckinDate: !lastCheckinDate || date.key >= lastCheckinDate ? date.key : lastCheckinDate,
@@ -638,9 +655,13 @@ export function createXpHandlers({ fs, now = () => Date.now() }) {
           }
           const lastCheckinDate = fresh.lastCheckinDate;
           const firstCheckinDate = fresh.checkinFirstDate;
+          // Mesmo reset diário preguiçoso do check-in (ver acima).
+          const { dailyMissions, lastMissionReset } = lazyDailyReset(fresh, fortalezaParts(nowMs).dateKey);
           const update = {
             totalXp: newTotalXp,
             lastActivity: new Date(nowMs),
+            dailyMissions,
+            lastMissionReset,
             checkinStreak: calc.current,
             longestCheckinStreak: Math.max(Number(fresh.longestCheckinStreak) || 0, calc.longest),
             // lastCheckinDate só avança; checkinFirstDate só recua.

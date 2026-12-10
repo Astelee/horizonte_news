@@ -152,3 +152,141 @@ test('paintPremiumAvatarCanvases: pinta os canvas marcados e ignora chave descon
   paintPremiumAvatarCanvases(null); // sem root: não lança
   paintPremiumAvatarCanvases({}); // sem querySelectorAll: não lança
 });
+
+// ── Bug 3: fundo escuro, animação, selo dourado e pílula EQUIPAR ───────────
+import fs from 'node:fs';
+import {
+  PREMIUM_AVATARS_CSS, pillHtml,
+  startPremiumAvatarAnim, stopPremiumAvatarAnim,
+} from '../../public/portal/js/premium-avatars.js';
+
+const pavSrc = fs.readFileSync(new URL('../../public/portal/js/premium-avatars.js', import.meta.url), 'utf8');
+
+test('catálogo: todo avatar tem bg escuro (disco do app), 2 hex válidos', () => {
+  for (const a of PREMIUM_AVATARS) {
+    assert.equal(Array.isArray(a.bg) && a.bg.length, 2, a.key);
+    for (const c of a.bg) assert.match(c, /^#[0-9A-Fa-f]{6}$/, a.key);
+  }
+  assert.deepEqual(premiumAvatarByKey('premium_orquidea_lunar').bg, ['#2A1A38', '#0F0A14']);
+  assert.deepEqual(premiumAvatarByKey('premium_nova_aurora').bg, ['#2A0F00', '#000000']);
+  assert.deepEqual(premiumAvatarByKey('premium_fenix_ouro_rosa').bg, ['#2E1A22', '#120A0D']);
+  assert.deepEqual(premiumAvatarByKey('premium_deusa_estelar').bg, ['#1A237E', '#05061A']);
+});
+
+test('renderPremiumAvatarCanvas: fundo é o bg escuro, não o gradiente claro', () => {
+  for (const def of PREMIUM_AVATARS) {
+    const ctx = fakeCtx();
+    renderPremiumAvatarCanvas(fakeCanvas(ctx), def, { size: 96, time: 0 });
+    const stops = ctx.calls.filter(([m]) => m === 'addColorStop').map(([, , color]) => color);
+    assert.ok(stops.length >= 2, `${def.key}: esperava stops de gradiente`);
+    assert.equal(stops[0], def.bg[0], `${def.key}: stop 0 deve ser o bg escuro`);
+    assert.equal(stops[1], def.bg[1], `${def.key}: stop 1 deve ser o bg escuro`);
+  }
+  // Orquídea: o gradiente claro (#CE93D8) NÃO pode ser o fundo.
+  const ctx = fakeCtx();
+  renderPremiumAvatarCanvas(fakeCanvas(ctx), premiumAvatarByKey('premium_orquidea_lunar'), { size: 96, time: 0 });
+  const stops = ctx.calls.filter(([m]) => m === 'addColorStop').map(([, , color]) => color);
+  assert.equal(stops[0], '#2A1A38');
+  assert.notEqual(stops[0], '#CE93D8');
+});
+
+test('drawPremiumAvatarMotif: quadro 0 ≠ quadro 0.5 para TODOS os 22 motivos', () => {
+  for (const def of PREMIUM_AVATARS) {
+    const g0 = fakeCtx();
+    drawPremiumAvatarMotif(g0, def, 0);
+    const g1 = fakeCtx();
+    drawPremiumAvatarMotif(g1, def, 0.5);
+    assert.notDeepEqual(g1.calls, g0.calls, `${def.key}: motivo não usa t (travado)`);
+  }
+});
+
+function stubRaf() {
+  const saved = { raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame };
+  const queue = [];
+  const cancelled = [];
+  let seq = 0;
+  globalThis.requestAnimationFrame = (cb) => { const id = ++seq; queue.push({ id, cb }); return id; };
+  globalThis.cancelAnimationFrame = (id) => {
+    cancelled.push(id);
+    const i = queue.findIndex((x) => x.id === id);
+    if (i >= 0) queue.splice(i, 1);
+  };
+  return { queue, cancelled, restore: () => { globalThis.requestAnimationFrame = saved.raf; globalThis.cancelAnimationFrame = saved.caf; } };
+}
+
+test('startPremiumAvatarAnim: agenda rAF e redesenha com t crescente; stop cancela', () => {
+  const { queue, cancelled, restore } = stubRaf();
+  try {
+    const ctx = fakeCtx();
+    const cv = { ...fakeCanvas(ctx), dataset: { premiumAvatar: 'premium_orquidea_lunar', premiumSize: '96' } };
+    const root = { querySelectorAll: (sel) => (sel === 'canvas[data-premium-avatar]' ? [cv] : []) };
+    startPremiumAvatarAnim(root);
+    const afterStatic = ctx.calls.length;
+    assert.ok(afterStatic > 10, 'quadro inicial 0.12 desenhado');
+    assert.equal(queue.length, 1, 'loop agendado');
+    queue.shift().cb(1000); // t = 0.2
+    assert.ok(ctx.calls.length > afterStatic, 'redesenhou no quadro 0.2');
+    const afterFirst = ctx.calls.length;
+    assert.equal(queue.length, 1, 'loop reagendado');
+    queue.shift().cb(2000); // t = 0.4
+    assert.ok(ctx.calls.length > afterFirst, 'redesenhou no quadro 0.4');
+    stopPremiumAvatarAnim();
+    assert.ok(cancelled.length >= 1, 'cancelAnimationFrame chamado');
+    assert.equal(queue.length, 0);
+  } finally {
+    restore();
+    stopPremiumAvatarAnim();
+  }
+});
+
+test('startPremiumAvatarAnim: com prefers-reduced-motion, quadro estático e sem loop', () => {
+  const { queue, restore } = stubRaf();
+  const savedMm = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true });
+  try {
+    const ctx = fakeCtx();
+    const cv = { ...fakeCanvas(ctx), dataset: { premiumAvatar: 'premium_nova_aurora', premiumSize: '96' } };
+    const root = { querySelectorAll: () => [cv] };
+    startPremiumAvatarAnim(root);
+    assert.ok(ctx.calls.length > 10, 'quadro estático desenhado');
+    assert.equal(queue.length, 0, 'nenhum rAF com movimento reduzido');
+  } finally {
+    globalThis.matchMedia = savedMm;
+    restore();
+    stopPremiumAvatarAnim();
+  }
+});
+
+test('selo ULTRA: dourado com coroa no canto superior esquerdo, sem roxo', () => {
+  assert.ok(PREMIUM_AVATARS_CSS.includes('#F2B705'), 'dourado #F2B705');
+  assert.ok(PREMIUM_AVATARS_CSS.includes('#E08E00'), 'dourado #E08E00');
+  assert.match(PREMIUM_AVATARS_CSS, /\.pav__seal\{[^}]*top:8px;left:8px/, 'selo no canto superior esquerdo');
+  assert.match(PREMIUM_AVATARS_CSS, /\.pav__seal\{[^}]*border:1\.4px solid #000/, 'borda preta 1.4px');
+  assert.equal(PREMIUM_AVATARS_CSS.includes('#7b1fa2'), false, 'roxo antigo removido');
+  assert.equal(PREMIUM_AVATARS_CSS.includes('pav__seal--pro'), false, '.pav__seal--pro removido');
+  assert.match(pavSrc, /CROWN_SVG\}ULTRA/, 'selo com coroa SVG inline');
+});
+
+test('pillHtml: EQUIPADO com check, EQUIPAR, ULTRA e PREMIUM com cadeado', () => {
+  assert.match(pillHtml({ isEquipped: true, canEquip: true, tier: 'ultra' }), /pav__check.*EQUIPADO/);
+  assert.equal(pillHtml({ isEquipped: false, canEquip: true, tier: 'pro' }), 'EQUIPAR');
+  assert.match(pillHtml({ isEquipped: false, canEquip: false, tier: 'pro' }), /ULTRA/);
+  assert.match(pillHtml({ isEquipped: false, canEquip: false, tier: 'none' }), /PREMIUM/);
+  assert.match(pillHtml({ isEquipped: false, canEquip: false, tier: 'pro' }), /<svg/, 'cadeado no bloqueado');
+});
+
+test('galeria: pílula EQUIPAR, sem o texto "Toque para equipar"; card bloqueado com cadeado e opacidade do app', () => {
+  assert.equal(pavSrc.includes('Toque para equipar'), false);
+  assert.ok(pavSrc.includes('EQUIPAR'));
+  assert.match(pavSrc, /pav__lock/, 'cadeado SVG no card bloqueado');
+  assert.match(PREMIUM_AVATARS_CSS, /\.pav__card--locked\{opacity:\.55/, 'opacidade .55 como o app');
+  assert.ok(pavSrc.includes('startPremiumAvatarAnim($app)'), 'galeria liga o loop');
+  assert.ok(pavSrc.includes('stopPremiumAvatarAnim()'), 'cleanup da galeria para o loop');
+});
+
+test('avatar equipado: auth-ui e comentários ligam o loop global após repintar', () => {
+  const authSrc = fs.readFileSync(new URL('../../public/portal/js/auth-ui.js', import.meta.url), 'utf8');
+  const commentsSrc = fs.readFileSync(new URL('../../public/portal/js/comments.js', import.meta.url), 'utf8');
+  assert.equal((authSrc.match(/startPremiumAvatarAnim\(\);/g) || []).length, 4, 'auth-ui: 4 pontos (cabeçalho, perfil, ranking x2)');
+  assert.equal((commentsSrc.match(/startPremiumAvatarAnim\(\);/g) || []).length, 2, 'comments: lista e perfil');
+});
