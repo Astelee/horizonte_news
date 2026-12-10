@@ -148,11 +148,17 @@ export function createFirestore({ projectId, getToken, fetchImpl = fetch }) {
     },
 
     /** Consulta de igualdade ordenada (mais recente primeiro), com projeção de campos.
-     *  Usada pelo sitemap para ler só título/datas, sem baixar o texto das matérias. */
-    async queryRecent(collectionId, { where = [], orderBy, limit = 50, select = [] } = {}) {
+     *  Usada pelo sitemap para ler só título/datas, sem baixar o texto das matérias.
+     *  `before` (Date) é o cursor de paginação: só documentos mais antigos que
+     *  ele, no campo da ordenação. Sem esse filtro o feed ignorava o cursor e
+     *  o "Carregar mais" do portal repetia as notícias do topo. */
+    async queryRecent(collectionId, { where = [], orderBy, limit = 50, select = [], before = null } = {}) {
       const filters = where.map(([field, value]) => ({
         fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: encodeValue(value) },
       }));
+      if (before instanceof Date && !Number.isNaN(before.getTime()) && orderBy) {
+        filters.push({ fieldFilter: { field: { fieldPath: orderBy }, op: 'LESS_THAN', value: encodeValue(before) } });
+      }
       const structuredQuery = {
         from: [{ collectionId }],
         limit,

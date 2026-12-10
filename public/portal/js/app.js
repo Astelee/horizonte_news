@@ -4,6 +4,7 @@ import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd, fetchVideos,
 import { esc, imgUrl, postUrl, postPath, categoryPath, fmtFull, picture, coverFigure, adHtml, heroSlide, card, row, rankItem,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
 import { PAGES } from './pages.js';
+import { loadMore, nextPage } from './paging.js';
 import { awardRead, awardShare } from './xp.js';
 import { recordViewOnce } from './views.js';
 import { hasSessionHint } from './firebase.js';
@@ -106,20 +107,6 @@ function setupCarousel(root) {
   }
 }
 
-function loadMore(btn, listEl, fetcher, render) {
-  let busy = false;
-  btn.addEventListener('click', async () => {
-    if (busy) return; busy = true; btn.disabled = true; btn.textContent = 'Carregando…';
-    try {
-      const more = await fetcher();
-      listEl.insertAdjacentHTML('beforeend', more.map(render).join(''));
-      if (more.length < CONFIG.pageSize) btn.remove();
-      else { btn.disabled = false; btn.textContent = 'Carregar mais'; }
-    } catch { btn.disabled = false; btn.textContent = 'Tentar novamente'; }
-    busy = false;
-  });
-}
-
 // ── Telas ───────────────────────────────────────────────────────────────────
 async function viewHome(id) {
   $app.innerHTML = `<div class="wrap"><div class="skel skel--hero" aria-hidden="true"></div>${skeletonList(5)}</div>`;
@@ -127,11 +114,16 @@ async function viewHome(id) {
     { '@type': 'WebSite', name: CONFIG.siteName, url: CONFIG.siteUrl + '/', inLanguage: 'pt-BR',
       potentialAction: { '@type': 'SearchAction', target: `${CONFIG.siteUrl}/busca?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
     { '@type': 'NewsMediaOrganization', name: CONFIG.siteName, url: CONFIG.siteUrl + '/', logo: { '@type': 'ImageObject', url: CONFIG.siteUrl + CONFIG.logo } }] } });
-  const [feedR, readR, adR] = await Promise.allSettled([fetchFeed({ limit: CONFIG.feedSize }), fetchMostRead(6), fetchAd()]);
+  // Um item a mais que a página inicial: sem ele, não dá para saber se há
+  // mais notícias — e o botão "Carregar mais" apareceria para um clique vazio
+  // quando o total fosse exatamente o tamanho da página (bug B1).
+  const [feedR, readR, adR] = await Promise.allSettled([fetchFeed({ limit: CONFIG.feedSize + 1 }), fetchMostRead(6), fetchAd()]);
   if (id !== navId) return;
   if (feedR.status === 'rejected') { $app.innerHTML = `<div class="wrap">${errorState()}</div>`; return; }
-  const feed = feedR.value, mostRead = readR.value || [], ad = adR.value || null;
-  if (!feed.length) { $app.innerHTML = `<div class="wrap">${emptyState('Ainda não há notícias publicadas', 'Volte em instantes.')}</div>`; return; }
+  const feedAll = feedR.value, mostRead = readR.value || [], ad = adR.value || null;
+  if (!feedAll.length) { $app.innerHTML = `<div class="wrap">${emptyState('Ainda não há notícias publicadas', 'Volte em instantes.')}</div>`; return; }
+  const hasMore = feedAll.length > CONFIG.feedSize;
+  const feed = feedAll.slice(0, CONFIG.feedSize);
 
   const hero = feed.slice(0, 5), side = feed.slice(5, 8), rest = feed.slice(8);
   const heroHtml = `<section class="hero" aria-label="Destaques">
@@ -152,15 +144,18 @@ async function viewHome(id) {
   $app.innerHTML = `<div class="wrap">${adHtml(ad, 'top')}${heroHtml}
     <div class="layout"><div class="main">
       ${rest.length ? `<section class="block">${sectionHead('Últimas notícias')}<div class="list" id="latest">${latest}</div>
-        ${feed.length >= CONFIG.feedSize ? '<button class="btn btn--ghost more" id="more">Carregar mais</button>' : ''}</section>` : ''}
+        ${hasMore ? '<button class="btn btn--ghost more" id="more">Carregar mais</button>' : ''}</section>` : ''}
       ${sections}${videoHtml}</div>${sidebar(mostRead, ad)}</div></div>`;
   setupCarousel($app);
   const more = document.getElementById('more');
   if (more) {
     let cursor = feed[feed.length - 1].publishedAt;
-    loadMore(more, document.getElementById('latest'), async () => {
-      const items = await fetchFeed({ before: cursor, limit: CONFIG.pageSize });
-      if (items.length) cursor = items[items.length - 1].publishedAt;
+    loadMore(more, document.getElementById('latest'), async (limit) => {
+      const items = await fetchFeed({ before: cursor, limit });
+      // O cursor avança até o último item exibido — o item extra (peek) volta
+      // a ser buscado na próxima página, sem pular nem duplicar.
+      const { page } = nextPage(items);
+      if (page.length) cursor = page[page.length - 1].publishedAt;
       return items;
     }, row);
   }
@@ -171,21 +166,25 @@ async function viewCategory(id, cat) {
   setMeta({ title: cat.name, description: `Últimas notícias de ${cat.name} no ${CONFIG.siteName}.`, path,
     jsonld: { '@context': 'https://schema.org', ...breadcrumbLd([{ name: 'Início', path: '/' }, { name: cat.name, path }]) } });
   $app.innerHTML = `<div class="wrap"><h1 class="page-title">${esc(cat.name)}</h1>${skeletonList(5)}</div>`;
-  const [r, adR] = await Promise.allSettled([fetchFeed({ category: cat.name, limit: CONFIG.pageSize }), fetchAd()]);
+  // Um item a mais que a página (mesmo motivo do bug B1 na home).
+  const [r, adR] = await Promise.allSettled([fetchFeed({ category: cat.name, limit: CONFIG.pageSize + 1 }), fetchAd()]);
   if (id !== navId) return;
   if (r.status === 'rejected') { $app.innerHTML = `<div class="wrap">${errorState()}</div>`; return; }
-  const items = r.value, ad = adR.value || null;
-  if (!items.length) { $app.innerHTML = `<div class="wrap"><h1 class="page-title">${esc(cat.name)}</h1>${emptyState('Nenhuma notícia nesta categoria', 'Veja as últimas notícias do portal.', '<a class="btn" href="/" data-link>Ir para o início</a>')}</div>`; return; }
+  const all = r.value, ad = adR.value || null;
+  if (!all.length) { $app.innerHTML = `<div class="wrap"><h1 class="page-title">${esc(cat.name)}</h1>${emptyState('Nenhuma notícia nesta categoria', 'Veja as últimas notícias do portal.', '<a class="btn" href="/" data-link>Ir para o início</a>')}</div>`; return; }
+  const hasMore = all.length > CONFIG.pageSize;
+  const items = all.slice(0, CONFIG.pageSize);
   $app.innerHTML = `<div class="wrap">${adHtml(ad, 'top')}<nav class="crumbs" aria-label="Você está em"><a href="/" data-link>Início</a><span>${esc(cat.name)}</span></nav>
     <h1 class="page-title">${esc(cat.name)}</h1>
     <div class="grid grid--3" id="catlist">${items.map((p, i) => card(p, { eager: i < 2 })).join('')}</div>
-    ${items.length >= CONFIG.pageSize ? '<button class="btn btn--ghost more" id="more">Carregar mais</button>' : ''}</div>`;
+    ${hasMore ? '<button class="btn btn--ghost more" id="more">Carregar mais</button>' : ''}</div>`;
   const more = document.getElementById('more');
   if (more) {
     let cursor = items[items.length - 1].publishedAt;
-    loadMore(more, document.getElementById('catlist'), async () => {
-      const next = await fetchFeed({ category: cat.name, before: cursor, limit: CONFIG.pageSize });
-      if (next.length) cursor = next[next.length - 1].publishedAt;
+    loadMore(more, document.getElementById('catlist'), async (limit) => {
+      const next = await fetchFeed({ category: cat.name, before: cursor, limit });
+      const { page } = nextPage(next);
+      if (page.length) cursor = page[page.length - 1].publishedAt;
       return next;
     }, (p) => card(p));
   }

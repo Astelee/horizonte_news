@@ -72,3 +72,18 @@ jobs:
       - name: Testes do backend
         working-directory: cloudflare/horizonte-worker
         run: npm test
+
+  portal:
+    name: Testes do portal
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Testes do portal
+        env:
+          TZ: America/Fortaleza
+        run: node --test tests/portal/*.test.mjs

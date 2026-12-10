@@ -488,3 +488,65 @@ Defeitos encontrados na verificação visual final no navegador (Etapa 6):
 - **Testes**: novo `tests/portal/video-web.test.mjs` (4 testes) + teste de
   unicidade do subtítulo em `premium.test.mjs`. Portal 284/284, Worker
   174/174. Sem alteração no Worker — nenhum deploy manual necessário.
+
+## Itens pendentes (código) — 09/12/2026
+
+Escolha do Diego ("Segue os itens pendentes", 22:15 -03). Nada do app foi
+tocado.
+
+### Job `portal` no CI — FEITO
+- `.github/workflows/ci.yml` ganhou o job `portal` com o snippet exato da
+  descrição da PR #15 (`node --test tests/portal/*.test.mjs`,
+  `TZ=America/Fortaleza`). O job novo só passa a valer após o merge desta PR
+  (o `ci.yml` que roda é o da main) — verificar o CI na main depois do merge.
+
+### Bug B1 (clique extra vazio no "Carregar mais") — FEITO (causa maior que a descrita)
+- **Sintoma descrito**: com o total em múltiplo exato de 12, a última página
+  cheia mantinha o botão e exigia um clique extra vazio.
+- **Causa no portal** (`app.js`, `loadMore`): o botão só sumia quando a
+  página voltava com menos que `pageSize`. Correção: novo módulo
+  `public/portal/js/paging.js` (`nextPage` + `loadMore`) — o portal pede um
+  item a mais (peek); sem o item extra, a página era a última e o botão some
+  já neste clique. O cursor avança até o último item exibido (o peek volta a
+  ser buscado na próxima página). A carga inicial da home (40) e da categoria
+  (12) também pede um item a mais, para o botão não aparecer quando o total
+  for exatamente o tamanho da página.
+- **Causa maior, no Worker**: `queryRecent` (`firestore.js`) descartava a
+  opção `before` — nunca montava o filtro `publicadoEm < before`. Verificado
+  ao vivo: `/portal-feed.json?tipo=feed&limit=2&before=2026-12-09T17:00:00Z`
+  devolvia as 2 notícias mais novas (20:16 e 17:37), e com
+  `before=2026-12-01` ainda vinha a mais nova. Ou seja, o "Carregar mais"
+  via Worker repetia as notícias do topo (duplicadas), não só o clique vazio.
+  Correção: `queryRecent` agora acrescenta `LESS_THAN` no campo da ordenação
+  quando recebe `before` válido. O mock dos testes do Worker já aplicava o
+  filtro — por isso os testes passavam e o bug não aparecia no CI.
+- **Deploy manual do Worker necessário** após o merge (o `before` só passa a
+  valer no Worker publicado).
+- **Testes**: novo `tests/portal/paging.test.mjs` (5 testes: `nextPage` e o
+  comportamento do `loadMore` com DOM mínimo) + 2 testes em
+  `test/firestore.test.js` (o `before` vira `LESS_THAN`; sem `before`, nada
+  muda). Portal 289/289, Worker 176/176.
+
+### Triagem dos itens diferidos
+- **Teto de +1000 XP/escrita em `firestore.rules` — NÃO FEITO (risco)**: o app
+  publicado ainda grava XP direto no Firestore em vários caminhos
+  (`xp_service.dart`: `totalXp` direto em transação, curtida "MODO ANTIGO
+  (sem backend configurado)", resgate de recompensa de missão com
+  `FieldValue.increment`; serviços de admin escrevem em `users_xp`). Sem
+  confirmar que a build publicada sempre usa o backend, um teto pode quebrar
+  o XP dos usuários do app. Só com a build publicada migrada para o backend.
+- **XP por tempo online (2 XP/min) no servidor — PRÓXIMA ETAPA**: o app soma
+  `totalSecondsOnline`/`minutesActive` no cliente (`xp_service.dart`);
+  migrar exige endpoint novo no Worker + heartbeat do portal; o app não pode
+  ser alterado.
+- **Resgate de recompensa de missão no portal — PRÓXIMA ETAPA**: exige
+  endpoint novo no Worker (resgate validado no servidor); o app resgata por
+  transação no cliente.
+- **Nome estilizado no ranking/comentários — JÁ FEITO**: `styledNameHtml` já
+  é usado no pódio, nas linhas e na barra "SUA POSIÇÃO" (`auth-ui.js`) e nos
+  comentários (`comments.js`). Nada a fazer.
+- **ViewsTab órfã — PENDÊNCIA DO APP**: confirmada sem referências fora do
+  próprio arquivo, mas fica em `lib/` — não pode ser removida pelo portal.
+- **Fora de escopo (não mexido)**: `widget_test.dart` (app), e-mail do leitor
+  em `post_views/viewers` (sem apagar/migrar dados), chave REST legada do
+  OneSignal em `build_apk.yml` (decisão de release do Diego).

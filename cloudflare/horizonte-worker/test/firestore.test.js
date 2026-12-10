@@ -33,6 +33,52 @@ test('patch envia updateMask só com os campos informados + campos apagados', as
   assert.equal(seen.init.headers.authorization, 'Bearer tok');
 });
 
+test('queryRecent: cursor `before` vira filtro LESS_THAN no campo da ordenação', async () => {
+  let seen;
+  const fs = createFirestore({
+    projectId: 'p',
+    getToken: async () => 'tok',
+    fetchImpl: async (url, init) => {
+      seen = { url, init };
+      return { ok: true, status: 200, json: async () => [] };
+    },
+  });
+  await fs.queryRecent('noticias', {
+    where: [['status', 'publicado']],
+    orderBy: 'publicadoEm',
+    limit: 12,
+    before: new Date('2026-12-05T19:30:00.000Z'),
+  });
+  const q = JSON.parse(seen.init.body).structuredQuery;
+  assert.equal(q.from[0].collectionId, 'noticias');
+  assert.equal(q.limit, 12);
+  // Igualdade (status) + cursor (publicadoEm) viram um AND com 2 filtros.
+  const filters = q.where.compositeFilter.filters;
+  assert.equal(filters.length, 2);
+  assert.equal(filters[0].fieldFilter.op, 'EQUAL');
+  const cursor = filters[1].fieldFilter;
+  assert.equal(cursor.field.fieldPath, 'publicadoEm');
+  assert.equal(cursor.op, 'LESS_THAN');
+  assert.equal(cursor.value.timestampValue, '2026-12-05T19:30:00.000Z');
+  assert.deepEqual(q.orderBy, [{ field: { fieldPath: 'publicadoEm' }, direction: 'DESCENDING' }]);
+});
+
+test('queryRecent: sem `before`, nenhum filtro de cursor (caminho do sitemap)', async () => {
+  let seen;
+  const fs = createFirestore({
+    projectId: 'p',
+    getToken: async () => 'tok',
+    fetchImpl: async (url, init) => {
+      seen = { url, init };
+      return { ok: true, status: 200, json: async () => [] };
+    },
+  });
+  await fs.queryRecent('noticias', { where: [['status', 'publicado']], orderBy: 'publicadoEm', limit: 5 });
+  const q = JSON.parse(seen.init.body).structuredQuery;
+  assert.equal(q.where.fieldFilter.op, 'EQUAL'); // filtro único, sem composite
+  assert.equal(JSON.stringify(q).includes('LESS_THAN'), false);
+});
+
 test('get devolve null em 404 e create converte 409', async () => {
   const fs404 = createFirestore({ projectId: 'p', getToken: async () => 't', fetchImpl: async () => ({ ok: false, status: 404 }) });
   assert.equal(await fs404.get('a/b'), null);
