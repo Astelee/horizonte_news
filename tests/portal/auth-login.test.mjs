@@ -180,3 +180,60 @@ test('googleFlow: erro do Google mostra o código do Firebase na tela', () => {
   assert.equal(M.errorMessage({ code: 'auth/unauthorized-domain' }), 'Este endereço do site ainda não está autorizado no Firebase.');
   assert.equal(M.errorMessage({ code: 'auth/popup-blocked' }), 'O navegador bloqueou a janela do Google. Permita pop-ups e tente de novo.');
 });
+
+// ── Login com Google por redirecionamento (sem popup) ─────────────────────
+test('google: login usa signInWithRedirect, sem popup; e-mail não muda', () => {
+  // O popup falha em todo lugar com auth/internal-error, sem abrir a janela
+  // do Google, mesmo com domínio autorizado, provedor ativado e origens JS
+  // do cliente OAuth conferidas (2026-12-10). O fluxo passa a ser o
+  // redirecionamento, recomendado pelo Firebase para celular.
+  const login = sliceFn(firebase, 'export async function loginWithGoogle()', 'export async function sendReset(');
+  assert.match(login, /await persist\(true\)/);
+  assert.match(login, /new authM\.GoogleAuthProvider\(\)/);
+  assert.match(login, /provider\.setCustomParameters\(\{ prompt: 'select_account' \}\)/);
+  assert.match(login, /await authM\.signInWithRedirect\(auth, provider\)/);
+  assert.equal(login.includes('signInWithPopup'), false);
+  // O login por e-mail não muda: não usa o fluxo de redirecionamento.
+  const email = sliceFn(firebase, 'export async function loginWithEmail(', 'export async function loginWithGoogle()');
+  assert.match(email, /await authM\.signInWithEmailAndPassword\(auth, M\.normalizeEmail\(email\), password\)/);
+  assert.equal(email.includes('signInWithRedirect'), false);
+  assert.equal(email.includes('getRedirectResult'), false);
+});
+
+test('google: completeGoogleRedirect devolve o usuário, null sem retorno, e guarda o vínculo', () => {
+  const fn = sliceFn(firebase, 'export async function completeGoogleRedirect()', 'export async function sendReset(');
+  assert.match(fn, /export async function completeGoogleRedirect\(\) \{/);
+  assert.match(fn, /await authM\.getRedirectResult\(auth\)/);
+  assert.match(fn, /if \(!res\?\.user\) return null;/);
+  assert.match(fn, /setHint\(true\)/);
+  assert.match(fn, /return \{ user: res\.user, isNew: !!authM\.getAdditionalUserInfo\(res\)\?\.isNewUser \};/);
+  // Conta existente com outra credencial: mesma guarda do popup, para o
+  // login por senha vincular o Google à mesma conta.
+  assert.match(fn, /if \(e\?\.code === 'auth\/account-exists-with-different-credential'\) \{/);
+  assert.match(fn, /pendingLink = \{ credential: authM\.GoogleAuthProvider\.credentialFromError\(e\), email: e\.customData\?\.email \|\| '' \};/);
+  assert.match(fn, /throw e;/);
+});
+
+test('google: retorno do redirecionamento roteia como afterAuth e erro aparece com o código', () => {
+  // O retorno é processado no renderAuthRoute, nas telas com botão do
+  // Google e sem usuário; sucesso usa o mesmo destino do afterAuth
+  // (perfil ou completar-perfil) e o erro vai para a tela com o código.
+  const route = sliceFn(authUi, 'export async function renderAuthRoute(', 'function titleFor(');
+  assert.match(route, /if \(!user && \(path === '\/entrar' \|\| path === '\/cadastro'\)\) \{/);
+  assert.match(route, /const redir = await F\.completeGoogleRedirect\(\)/);
+  assert.match(route, /if \(redir\?\.user\) \{/);
+  assert.match(route, /user = redir\.user;/);
+  assert.match(route, /catch \(e\) \{ redirectError = e; \}/);
+  assert.match(route, /case '\/entrar': if \(user\) return go\(safeNext\(host\) \|\| \(complete \? '\/perfil' : '\/completar-perfil'\)\); viewLogin\(host\); return showRedirectError\(redirectError\);/);
+  assert.match(route, /case '\/cadastro': if \(user\) return go\(complete \? '\/perfil' : '\/completar-perfil'\); viewRegister\(host\); return showRedirectError\(redirectError\);/);
+  const helper = sliceFn(authUi, 'function showRedirectError(', 'async function googleFlow(');
+  assert.ok(helper.includes("showMsg('err', M.errorMessage(e) + (e?.code ? ` (${e.code})` : ''))"));
+  assert.match(helper, /if \(e\?\.code === 'auth\/account-exists-with-different-credential'\) return;/);
+  assert.match(helper, /if \(!M\.isSilentError\(e\)\)/);
+  // googleFlow só inicia o redirecionamento — não espera usuário de volta.
+  const flow = sliceFn(authUi, 'async function googleFlow(', '// ── Entrar');
+  assert.match(flow, /await F\.loginWithGoogle\(\);/);
+  assert.equal(flow.includes('afterAuth(host, user)'), false);
+  assert.equal(flow.includes('const { user } = await F.loginWithGoogle()'), false);
+  assert.match(flow, /busy\(form, true, 'Abrindo o Google…'\)/);
+});

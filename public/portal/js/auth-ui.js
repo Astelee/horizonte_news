@@ -113,8 +113,9 @@ export async function refreshHeader() {
 }
 export async function initHeader() {
   // Sem porta de indício de sessão: a página pode abrir deslogada e o
-  // usuário entrar nela (popup do Google, sem recarregar) — o botão do
-  // cabeçalho precisa virar o avatar na hora, e voltar a "Entrar" ao sair.
+  // usuário entrar nela (o Google devolve o login por redirecionamento,
+  // com a página recarregada) — o botão do cabeçalho precisa virar o
+  // avatar na hora, e voltar a "Entrar" ao sair.
   try { await F.onUserChange(() => refreshHeader()); } catch { /* sem SDK: mantém "Entrar" */ }
 }
 
@@ -132,11 +133,30 @@ export async function renderAuthRoute(path, host) {
   const go = (to) => host.navigate(to);
   let xp = null;
   if (user) { try { xp = await F.getXpProfile(user.uid); } catch { /* segue sem perfil */ } if (!current()) return; }
+
+  // Retorno do login com Google por redirecionamento (2026-12-10: o popup
+  // falha em todo lugar com auth/internal-error; o fluxo agora é redirect).
+  // Se o Google concluiu, a sessão já está em `user` e o roteamento abaixo
+  // faz exatamente o que afterAuth fazia; se o Google devolveu um erro, ele
+  // só aparece aqui — mostra na tela de login, com o código do Firebase.
+  // Só vale nas telas com botão do Google e sem usuário (com usuário, o
+  // retorno já foi processado e não há erro a mostrar).
+  let redirectError = null;
+  if (!user && (path === '/entrar' || path === '/cadastro')) {
+    try {
+      const redir = await F.completeGoogleRedirect();
+      if (redir?.user) {
+        user = redir.user;
+        try { xp = await F.getXpProfile(user.uid); } catch { /* segue sem perfil */ }
+        if (!current()) return;
+      }
+    } catch (e) { redirectError = e; }
+  }
   const complete = F.profileIsComplete(xp);
 
   switch (path) {
-    case '/entrar': if (user) return go(safeNext(host) || (complete ? '/perfil' : '/completar-perfil')); return viewLogin(host);
-    case '/cadastro': if (user) return go(complete ? '/perfil' : '/completar-perfil'); return viewRegister(host);
+    case '/entrar': if (user) return go(safeNext(host) || (complete ? '/perfil' : '/completar-perfil')); viewLogin(host); return showRedirectError(redirectError);
+    case '/cadastro': if (user) return go(complete ? '/perfil' : '/completar-perfil'); viewRegister(host); return showRedirectError(redirectError);
     case '/recuperar-senha': return viewReset(host);
     case '/completar-perfil': if (!user) return go('/entrar'); if (complete) return go('/perfil'); return viewComplete(host, user);
     case '/perfil': if (!user) return go('/entrar?next=/perfil'); if (!complete) return go('/completar-perfil'); return viewProfile(host, user, xp);
@@ -154,17 +174,27 @@ async function afterAuth(host, user) {
   host.navigate(F.profileIsComplete(xp) ? (safeNext(host) || '/perfil') : '/completar-perfil');
 }
 
+// Erro devolvido pelo Google no retorno do redirecionamento: mostra na
+// tela com o código do Firebase (mesmo formato do googleFlow); conta
+// existente com outra credencial vira o aviso de vínculo (pendingLink,
+// exibido pelo viewLogin), sem mensagem de erro.
+function showRedirectError(e) {
+  if (!e) return;
+  if (e?.code === 'auth/account-exists-with-different-credential') return;
+  if (!M.isSilentError(e)) showMsg('err', M.errorMessage(e) + (e?.code ? ` (${e.code})` : ''));
+}
+
 async function googleFlow(host, form) {
+  // Login com Google por redirecionamento (2026-12-10): o popup falhava em
+  // todo lugar com auth/internal-error. Aqui só se INICIA o fluxo — a página
+  // sai para o Google e volta para a mesma tela; o login se completa no
+  // renderAuthRoute (completeGoogleRedirect). Se o redirecionamento nem
+  // começar (erro antes de sair), mostra o erro com o código, como antes.
   busy(form, true, 'Abrindo o Google…'); showMsg('info', '');
   try {
-    const { user } = await F.loginWithGoogle();
-    await afterAuth(host, user);
+    await F.loginWithGoogle();
   } catch (e) {
     if (e?.code === 'auth/account-exists-with-different-credential') { viewLogin(host); return; } // mostra o aviso de vínculo
-    // Diagnóstico (2026-12-10): o botão do Google falha em todo lugar com a
-    // mensagem genérica — o código exato do Firebase nunca aparecia na tela.
-    // Exibe o código junto da mensagem (só no fluxo Google) até a causa real
-    // ser encontrada e corrigida; errorMessage() não muda.
     if (!M.isSilentError(e)) showMsg('err', M.errorMessage(e) + (e?.code ? ` (${e.code})` : ''));
     busy(form, false);
   }

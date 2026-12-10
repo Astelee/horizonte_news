@@ -280,21 +280,43 @@ export async function loginWithEmail({ email, password, remember }) {
   return cred.user;
 }
 
+// Login com Google por REDIRECIONAMENTO (2026-12-10). O popup
+// (signInWithPopup) falha em todo lugar com auth/internal-error, sem abrir
+// a janela do Google, mesmo com domínio autorizado, provedor ativado,
+// origens JS do cliente OAuth conferidas e backend acessível (o login por
+// e-mail funciona). O redirecionamento é o fluxo recomendado pelo Firebase
+// para celular: não usa popup nenhum e, se falhar, o Google mostra a
+// página real do erro em vez da mensagem genérica. A página sai daqui
+// para o Google e volta para a mesma tela; o login se completa em
+// completeGoogleRedirect(), chamado pelo roteador de conta.
 export async function loginWithGoogle() {
   const { auth, authM } = await sdk();
   await persist(true);
   const provider = new authM.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
+  await authM.signInWithRedirect(auth, provider);
+}
+
+/** Completa o login com Google no retorno do redirecionamento: devolve
+ *  { user, isNew } quando o redirecionamento acabou de concluir, null
+ *  quando não houve redirecionamento. Se o Google devolveu um erro,
+ *  rejeita com ele — e, no caso de conta existente com outra credencial,
+ *  guarda a credencial em pendingLink, como o popup fazia, para o login
+ *  por senha vincular o Google à mesma conta. */
+export async function completeGoogleRedirect() {
+  const { auth, authM } = await sdk();
+  let res;
   try {
-    const res = await authM.signInWithPopup(auth, provider);
-    setHint(true);
-    return { user: res.user, isNew: !!authM.getAdditionalUserInfo(res)?.isNewUser };
+    res = await authM.getRedirectResult(auth);
   } catch (e) {
     if (e?.code === 'auth/account-exists-with-different-credential') {
       pendingLink = { credential: authM.GoogleAuthProvider.credentialFromError(e), email: e.customData?.email || '' };
     }
     throw e;
   }
+  if (!res?.user) return null;
+  setHint(true);
+  return { user: res.user, isNew: !!authM.getAdditionalUserInfo(res)?.isNewUser };
 }
 
 export async function sendReset(email) {
