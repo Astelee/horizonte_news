@@ -37,6 +37,45 @@ export const COMMENT_LIST_LIMIT = 50;      // igual ao app (limit 50 na lista)
 export const COMMENT_TEXT_LIMIT = 1500;    // "ver mais" acima disso (igual ao app)
 export const COMMENT_MAX_LENGTH = 10000;   // igual às regras (text 1..10000)
 export const COMMENT_PREVIEW_CHARS = 120;  // prévia da notificação (igual ao app)
+export const SEND_TIMEOUT_MS = 15000;      // envio nunca trava a UI para sempre
+export const COMMENT_STALE_MS = 60000;     // sem snapshot há 60 s = listener travado
+export const COMMENT_RESUBSCRIBE_DELAYS = [2000, 5000, 15000]; // backoff 2s → 5s → 15s
+
+/** Promise que rejeita com { code: 'timeout' } se `p` não resolver em `ms`.
+ *  O Firestore não tem timeout interno em batch.commit()/getDoc — sem isso
+ *  o botão fica em "Enviando…" para sempre quando a conexão emperra
+ *  (a escrita vai para o cache local e o ack nunca chega). */
+export function withTimeout(promise, ms = SEND_TIMEOUT_MS, label = 'operação') {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const e = new Error(`timeout após ${ms}ms: ${label}`);
+      e.code = 'timeout';
+      reject(e);
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Próximo atraso de re-assinatura (backoff com teto de 15 s). */
+export function nextResubscribeDelay(attempt) {
+  const i = Math.max(0, Math.min(Math.trunc(attempt) || 0, COMMENT_RESUBSCRIBE_DELAYS.length - 1));
+  return COMMENT_RESUBSCRIBE_DELAYS[i];
+}
+
+/** Sem snapshot há mais de 60 s (e visível/online) = listener travado. */
+export function isSnapshotStale(lastSnapshotAt, nowMs = Date.now()) {
+  if (lastSnapshotAt == null) return false;
+  return nowMs - lastSnapshotAt > COMMENT_STALE_MS;
+}
+
+/** O envio pendente pode ser reutilizado quando é o mesmo texto e o mesmo
+ *  alvo de resposta — o retry usa o mesmo id de doc (idempotente). */
+export function pendingSendMatches(pending, text, replyTo) {
+  if (!pending || typeof pending.id !== 'string' || !pending.id) return false;
+  if (pending.text !== String(text ?? '').trim()) return false;
+  return (pending.replyTo?.commentId ?? null) === (replyTo?.commentId ?? null);
+}
 
 /** Motivos de denúncia (ids gravados; rótulos na UI). */
 export const REPORT_REASONS = [
@@ -77,6 +116,13 @@ export function timeAgo(ts, nowMs = Date.now()) {
  *  o app (soma repliesCount de cada raiz — não só docs.length). */
 export function totalCount(roots = []) {
   return roots.reduce((n, r) => n + 1 + (Number(r?.repliesCount) || 0), 0);
+}
+
+/** Mesmo contador, contando SÓ docs confirmados: escritas locais ainda
+ *  pendentes (hasPendingWrites) não entram — senão o botão diria "(2)"
+ *  por um comentário que nunca chegou ao servidor. */
+export function confirmedTotalCount(roots = []) {
+  return roots.filter((r) => !r?.pending).reduce((n, r) => n + 1 + (Number(r?.repliesCount) || 0), 0);
 }
 
 /** Comentários ocultos pela moderação (campo `hidden`) só aparecem para
@@ -232,31 +278,57 @@ export async function commentsEnabled() {
 /** Envia um comentário-raiz ou uma resposta, num ÚNICO batch (igual ao app):
  *  o item + (resposta: repliesCount +1 e lastReplyId no pai) +
  *  users_xp.lastCommentAt = agora. As regras recusam o batch sem a marca
- *  anti-spam ou com menos de 10 s desde o último envio. Devolve o id criado. */
-export async function sendComment({ postId, text, replyTo = null }) {
+ *  anti-spam ou com menos de 10 s desde o último envio. Devolve o id criado.
+ *  `id` opcional: o retry de um envio que estourou o timeout reutiliza o
+ *  MESMO id — o `set()` no mesmo doc é idempotente e não duplica. */
+export async function sendComment({ postId, text, replyTo = null, id = null }) {
   const { db, fsM, auth } = await sdk();
   const user = auth.currentUser;
   if (!user) { const e = new Error('login'); e.code = 'login-required'; throw e; }
   if (!commentTextOk(text)) { const e = new Error('text'); e.code = 'invalid-text'; throw e; }
   const xp = await F.getXpProfile(user.uid);
   const batch = fsM.writeBatch(db);
-  let id;
+  let docId;
   if (replyTo) {
-    const ref = fsM.doc(fsM.collection(db, 'comments', postId, 'postComments', replyTo.commentId, 'replies'));
-    id = ref.id;
+    const ref = id
+      ? fsM.doc(fsM.collection(db, 'comments', postId, 'postComments', replyTo.commentId, 'replies'), id)
+      : fsM.doc(fsM.collection(db, 'comments', postId, 'postComments', replyTo.commentId, 'replies'));
+    docId = ref.id;
     batch.set(ref, realPayload(buildReplyPayload({ user, xp, text, replyToUsername: replyTo.username }), fsM));
     batch.update(rootRef(fsM, db, postId, replyTo.commentId), {
       repliesCount: fsM.increment(1),
       lastReplyId: ref.id,
     });
   } else {
-    const ref = fsM.doc(colRef(fsM, db, postId));
-    id = ref.id;
+    const ref = id ? fsM.doc(db, 'comments', postId, 'postComments', id) : fsM.doc(colRef(fsM, db, postId));
+    docId = ref.id;
     batch.set(ref, realPayload(buildRootPayload({ user, xp, text }), fsM));
   }
   batch.update(fsM.doc(db, 'users_xp', user.uid), { lastCommentAt: fsM.serverTimestamp() });
   await batch.commit();
-  return { id, parentId: replyTo?.commentId ?? null };
+  return { id: docId, parentId: replyTo?.commentId ?? null };
+}
+
+/** Gera o id do doc ANTES de enviar, para o retry reutilizar o mesmo id.
+ *  O doc só existe depois do batch.commit() — o id em si é só um nome. */
+async function newPendingId({ postId, replyTo = null }) {
+  const { db, fsM } = await sdk();
+  const ref = replyTo
+    ? fsM.doc(fsM.collection(db, 'comments', postId, 'postComments', replyTo.commentId, 'replies'))
+    : fsM.doc(colRef(fsM, db, postId));
+  return ref.id;
+}
+
+/** Verdadeiro quando o doc já existe NO SERVIDOR (getDocFromServer quando
+ *  disponível — o getDoc comum pode devolver o cache e dizer que não existe
+ *  uma escrita que já chegou). Usado antes do retry: se a primeira tentativa
+ *  chegou sem o ack, o retry vira sucesso sem segunda escrita. */
+export async function commentExists({ postId, commentId, parentId = null }) {
+  const { db, fsM } = await sdk();
+  const ref = itemRef(fsM, db, postId, commentId, parentId);
+  const get = typeof fsM.getDocFromServer === 'function' ? fsM.getDocFromServer : fsM.getDoc;
+  const snap = await get(ref);
+  return snap.exists();
 }
 
 /** Troca os marcadores 'serverTimestamp' do payload puro pelo valor real do SDK. */
@@ -405,19 +477,11 @@ export async function notifyLike({ recipientUserId, postId, postTitle, commentId
 
 // ── UI ──────────────────────────────────────────────────────────────────────
 
-function docSnap(d) { return { id: d.id, data: d.data() || {} }; }
-
-/** Linha de identidade do autor: @id · Nível · título + PetInline (o app
- *  mostra o PetInline no tile; o portal acrescenta @ e nível, como no
- *  ranking, para cumprir o briefing). */
-function authorMetaHtml({ doc, live }) {
-  const d = doc.data;
-  const level = clampLevel(live?.level ?? d.userLevel ?? 1);
-  const username = live?.username ?? d.username;
-  const petId = live?.equippedPetId ?? d.userEquippedPetId;
-  return `<div class="cm-meta">${username ? `<span>@${esc(username)}</span><span aria-hidden="true"> · </span>` : ''}`
-    + `<span>Nível ${level} · ${esc(levelTitle(level))}</span>${petInlineHtml({ level, petId })}</div>`;
-}
+/** Snapshot de doc com a marca de escrita pendente: `pending` é true quando
+ *  o doc só existe no cache local (hasPendingWrites) — a escrita ainda não
+ *  foi confirmada pelo servidor. Sem isso a UI finge que o comentário foi
+ *  publicado quando ele só existe no aparelho. */
+function docSnap(d) { return { id: d.id, data: d.data() || {}, pending: d.metadata?.hasPendingWrites === true }; }
 
 /** Nome do autor com efeitos (nome personalizado Premium) + selo de
  *  assinante, como no perfil. Sem assinatura vigente, nome padrão. */
@@ -482,12 +546,16 @@ function tileHtml(state, doc, parentId) {
   // O menu (⋮) só aparece quando há pelo menos uma ação — igual ao app.
   // Deslogado vendo comentário alheio não tem ação nenhuma: sem menu.
   const menuItems = state.user ? menuItemsHtml({ isOwn, canDelete, isAdmin: state.isAdmin, hidden }) : '';
-  return `<article class="cm-tile${hidden ? ' cm-hidden-tile' : ''}${state.highlight?.commentId === doc.id && !parentId ? ' cm-highlight' : ''}" data-comment-id="${esc(doc.id)}" data-parent-id="${esc(parentId || '')}"${parentId ? ` data-reply-id="${esc(doc.id)}"` : ''}>
-    <button type="button" class="cm-avatar" data-action="open-profile" data-user-id="${esc(d.userId)}" aria-label="Ver perfil de ${esc(d.userName || 'Anônimo')}">${avatarHtml({ level, size: 36, photoUrl, name: d.userName })}</button>
+  // Escrita ainda não confirmada pelo servidor: o tile mostra o selo
+  // "Enviando…" (nunca finge que foi publicado — ver docSnap).
+  const pending = doc.pending === true;
+  return `<article class="cm-tile${hidden ? ' cm-hidden-tile' : ''}${parentId ? ' cm-tile--reply' : ''}${pending ? ' cm-pending' : ''}${state.highlight?.commentId === doc.id && !parentId ? ' cm-highlight' : ''}" data-comment-id="${esc(doc.id)}" data-parent-id="${esc(parentId || '')}"${parentId ? ` data-reply-id="${esc(doc.id)}"` : ''}>
+    <button type="button" class="cm-avatar" data-action="open-profile" data-user-id="${esc(d.userId)}" aria-label="Ver perfil de ${esc(d.userName || 'Anônimo')}">${avatarHtml({ level, size: parentId ? 28 : 36, photoUrl, name: d.userName })}</button>
     <div class="cm-tile-body">
       <div class="cm-head">
-        <div class="cm-head-id">${authorNameHtml({ doc, live, isOwn })}${authorMetaHtml({ doc, live })}</div>
+        <div class="cm-head-id">${authorNameHtml({ doc, live, isOwn })}</div>
         <div class="cm-head-side"><span class="cm-time">${timeAgo(d.createdAt)}</span>
+          ${pending ? '<span class="cm-pending-badge">Enviando…</span>' : ''}
           ${d.edited ? '<span class="cm-edited">· editado</span>' : ''}
           ${hidden && state.isAdmin ? '<span class="cm-hidden-badge">Oculto</span>' : ''}
           ${menuItems ? `<div class="cm-menu-wrap"><button type="button" class="cm-menu-btn" data-action="menu" data-key="${esc(key)}" aria-label="Opções" aria-haspopup="true">⋮</button>${menuOpen ? `<div class="cm-menu" role="menu">${menuItems}</div>` : ''}</div>` : ''}
@@ -605,6 +673,10 @@ export function mountComments({ postId, postTitle, mountEl }) {
     editing: null, editDraft: '', replyingTo: null, composerDraft: '',
     sending: false, status: '', openMenu: null,
     authors: new Map(), likeState: new Map(),
+    pendingSend: null, // envio que estourou o timeout: { id, parentId, text, replyTo }
+    fromCache: false, // último snapshot veio do cache (offline)
+    stale: false, // listener sem snapshot recente
+    lastSnapshotAt: null, // ms do último snapshot (lista ou contador)
     highlight: params.get('c') ? { commentId: params.get('c'), replyId: params.get('r') || null } : null,
     highlightDone: false,
     unsubs: [], replySubs: new Map(), likeSubs: new Map(), authorSubs: new Map(),
@@ -630,7 +702,7 @@ export function mountComments({ postId, postTitle, mountEl }) {
       renderComposer();
       renderList();
     }
-    const count = totalCount(state.roots);
+    const count = confirmedTotalCount(state.roots);
     const toggle = $('.cm-toggle');
     if (toggle) {
       toggle.setAttribute('aria-expanded', String(state.expanded));
@@ -658,9 +730,14 @@ export function mountComments({ postId, postTitle, mountEl }) {
     const active = document.activeElement;
     const editFocus = active?.dataset?.editId ? { id: active.dataset.editId, start: active.selectionStart, end: active.selectionEnd } : null;
     const docs = visibleDocs(state.list, state.isAdmin);
-    el.innerHTML = !state.list.length
+    const notice = state.fromCache
+      ? '<p class="cm-stale">Você está offline — mostrando os comentários salvos.</p>'
+      : state.stale
+        ? '<p class="cm-stale">Atualizando comentários…</p>'
+        : '';
+    el.innerHTML = notice + (!state.list.length
       ? '<p class="cm-empty">Ainda não há comentários. Seja o primeiro!</p>'
-      : docs.length ? docs.map((doc) => tileHtml(state, doc, null)).join('') : '<p class="cm-empty">Nenhum comentário visível.</p>';
+      : docs.length ? docs.map((doc) => tileHtml(state, doc, null)).join('') : '<p class="cm-empty">Nenhum comentário visível.</p>');
     activateAuras(el);
     paintPetCanvases(el);
     paintNameCanvases(el);
@@ -674,20 +751,83 @@ export function mountComments({ postId, postTitle, mountEl }) {
   }
 
   // ── Assinaturas ──────────────────────────────────────────────────────────
+  // Os listeners do Firestore podem morrer (erro) ou travar em silêncio
+  // (stream emperrado sem erro nem dados) — nos dois casos a lista congela
+  // e o comentário postado no app nunca aparece no site. Por isso: erro →
+  // re-assinatura com backoff; watchdog → re-assinatura quando não há
+  // snapshot há 60 s; volta de rede/aba visível → re-assinatura se velho.
+  let listUnsub = null, countUnsub = null;
+  let subAttempts = 0;
+  let resubTimer = null;
+
+  function noteSnapshot() {
+    state.lastSnapshotAt = Date.now();
+    state.stale = false;
+  }
+
+  function markStale() {
+    if (!state.stale) { state.stale = true; renderList(); }
+  }
+
+  function scheduleResubscribe() {
+    if (state.destroyed || resubTimer) return;
+    const delay = nextResubscribeDelay(subAttempts);
+    subAttempts += 1;
+    resubTimer = setTimeout(() => {
+      resubTimer = null;
+      if (!state.destroyed) subscribe().catch(() => {});
+    }, delay);
+  }
+
+  function onSubError() {
+    // Erro do listener: marca a UI como desatualizada e tenta de novo.
+    markStale();
+    scheduleResubscribe();
+  }
+
   async function subscribe() {
-    const { db, fsM } = await sdk();
+    let db, fsM;
+    try { ({ db, fsM } = await sdk()); } catch { scheduleResubscribe(); return; }
     if (state.destroyed) return;
-    const base = colRef(fsM, db, postId);
-    state.unsubs.push(fsM.onSnapshot(
-      fsM.query(base, fsM.orderBy('createdAt', 'desc')),
-      (snap) => { state.roots = snap.docs.map(docSnap); renderShell(); },
-      () => {},
-    ));
-    state.unsubs.push(fsM.onSnapshot(
-      fsM.query(base, fsM.orderBy('createdAt', 'desc'), fsM.limit(COMMENT_LIST_LIMIT)),
-      (snap) => { state.list = sortCommentsDesc(snap.docs.map(docSnap)); renderList(); },
-      () => {},
-    ));
+    try {
+      if (listUnsub) { try { listUnsub(); } catch { /* ignora */ } listUnsub = null; }
+      if (countUnsub) { try { countUnsub(); } catch { /* ignora */ } countUnsub = null; }
+      const base = colRef(fsM, db, postId);
+      state.lastSnapshotAt = Date.now();
+      countUnsub = fsM.onSnapshot(
+        fsM.query(base, fsM.orderBy('createdAt', 'desc')),
+        (snap) => { noteSnapshot(); state.roots = snap.docs.map(docSnap); renderShell(); },
+        onSubError,
+      );
+      listUnsub = fsM.onSnapshot(
+        fsM.query(base, fsM.orderBy('createdAt', 'desc'), fsM.limit(COMMENT_LIST_LIMIT)),
+        (snap) => {
+          noteSnapshot();
+          state.fromCache = snap.metadata?.fromCache === true;
+          state.list = sortCommentsDesc(snap.docs.map(docSnap));
+          renderList();
+        },
+        onSubError,
+      );
+      state.unsubs.push(countUnsub, listUnsub);
+    } catch { onSubError(); }
+  }
+
+  /** Recuperação pontual via getDocs (sem depender do listener): usada
+   *  pelo watchdog quando o stream trava. Falha silenciosa — o listener
+   *  continua tentando por conta própria. */
+  async function refreshListOnce() {
+    try {
+      const { db, fsM } = await sdk();
+      if (state.destroyed) return;
+      const snap = await withTimeout(
+        fsM.getDocs(fsM.query(colRef(fsM, db, postId), fsM.orderBy('createdAt', 'desc'), fsM.limit(COMMENT_LIST_LIMIT))),
+        SEND_TIMEOUT_MS, 'atualização da lista');
+      noteSnapshot();
+      state.fromCache = snap.metadata?.fromCache === true;
+      state.list = sortCommentsDesc(snap.docs.map(docSnap));
+      renderList();
+    } catch { /* o listener continua tentando */ }
   }
 
   function watchAuthor(uid) {
@@ -699,7 +839,7 @@ export function mountComments({ postId, postTitle, mountEl }) {
       const unsub = fsM.onSnapshot(fsM.doc(db, 'users_xp', uid), (s) => {
         entry.data = s.exists() ? s.data() : null;
         renderList();
-      }, () => {});
+      }, () => { state.authorSubs.delete(uid); }); // recriado no próximo syncAuthors
       state.authorSubs.set(uid, unsub);
     }).catch(() => {});
   }
@@ -724,7 +864,13 @@ export function mountComments({ postId, postTitle, mountEl }) {
       const unsub = fsM.onSnapshot(q, (snap) => {
         state.replies.set(parentId, sortRepliesAsc(snap.docs.map(docSnap)));
         renderList();
-      }, () => {});
+      }, () => {
+        state.replySubs.delete(parentId);
+        // Thread ainda aberta: tenta assinar de novo em 5 s.
+        if (!state.destroyed && state.expandedReplies.has(parentId)) {
+          setTimeout(() => { if (!state.destroyed && state.expandedReplies.has(parentId)) ensureReplySub(parentId); }, 5000);
+        }
+      });
       state.replySubs.set(parentId, unsub);
     }).catch(() => {});
   }
@@ -759,7 +905,7 @@ export function mountComments({ postId, postTitle, mountEl }) {
             btn.setAttribute('aria-pressed', String(s.exists()));
             btn.querySelector('span[aria-hidden]') && (btn.querySelector('span[aria-hidden]').textContent = s.exists() ? '♥' : '♡');
           }
-        }, () => {});
+        }, () => { state.likeSubs.delete(path); state.likeState.delete(path); }); // recriado no próximo syncLikeSubs
         state.likeSubs.set(path, unsub);
       }
     }).catch(() => {});
@@ -790,17 +936,38 @@ export function mountComments({ postId, postTitle, mountEl }) {
   // ── Ações da UI ──────────────────────────────────────────────────────────
   function setStatus(msg) { state.status = msg; renderComposer(); }
 
+  // Conclui um envio confirmado: limpa o compositor, credita o XP (uma vez)
+  // e notifica o autor da resposta — igual ao fluxo do app.
+  function finishSend({ id, parentId, replyTo, text }) {
+    state.composerDraft = '';
+    state.replyingTo = null;
+    state.pendingSend = null;
+    state.status = '';
+    // XP uma única vez por envio (igual ao _xpAwarded do app).
+    awardComment(postId, parentId ?? id, parentId ? id : null);
+    toast('+XP Por comentar!');
+    if (replyTo && replyTo.userId !== state.user.uid) {
+      notifyReply({
+        recipientUserId: replyTo.userId, postId, postTitle,
+        commentId: replyTo.commentId, replyId: id, preview: previewText(text),
+        actor: { uid: state.user.uid, name: displayNameOf(state.user, state.myXp), photoUrl: state.myXp?.photoUrl },
+      });
+    }
+  }
+
   async function onSend() {
     if (state.sending) return;
     const text = state.composerDraft.trim();
     if (!commentTextOk(text)) { setStatus('Escreva um comentário (até 10.000 caracteres).'); return; }
     if (!state.user) { setStatus('Faça login para comentar.'); return; }
+    const replyTo = state.replyingTo;
+    const isRetry = pendingSendMatches(state.pendingSend, text, replyTo);
     state.sending = true;
     setStatus('');
     renderComposer();
     try {
-      if (!(await commentsEnabled())) { setStatus('Os comentários estão temporariamente desativados.'); return; }
-      const susp = await checkSuspension(state.user.uid);
+      if (!(await withTimeout(commentsEnabled(), SEND_TIMEOUT_MS, 'configuração de comentários'))) { setStatus('Os comentários estão temporariamente desativados.'); return; }
+      const susp = await withTimeout(checkSuspension(state.user.uid), SEND_TIMEOUT_MS, 'verificação de suspensão');
       if (susp.active) {
         const reason = susp.reason ? `\nMotivo: ${susp.reason}` : '';
         const until = susp.untilMs ? new Date(susp.untilMs) : null;
@@ -809,26 +976,45 @@ export function mountComments({ postId, postTitle, mountEl }) {
           : `Você está suspenso até ${until.getDate()}/${until.getMonth() + 1}/${until.getFullYear()}.${reason}`);
         return;
       }
-      const lastMs = state.myXp?.lastCommentAt ? tsToMs(state.myXp.lastCommentAt) : null;
-      const wait = cooldownWaitMs(lastMs);
-      if (wait > 0) { setStatus(`Aguarde ${Math.ceil(wait / 1000)}s antes de enviar outro comentário.`); return; }
-      const replyTo = state.replyingTo;
-      const { id, parentId } = await sendComment({ postId, text, replyTo });
-      state.composerDraft = '';
-      state.replyingTo = null;
-      state.status = '';
-      // XP uma única vez por envio (igual ao _xpAwarded do app).
-      awardComment(postId, parentId ?? id, parentId ? id : null);
-      toast('+XP Por comentar!');
-      if (replyTo && replyTo.userId !== state.user.uid) {
-        notifyReply({
-          recipientUserId: replyTo.userId, postId, postTitle,
-          commentId: replyTo.commentId, replyId: id, preview: previewText(text),
-          actor: { uid: state.user.uid, name: displayNameOf(state.user, state.myXp), photoUrl: state.myXp?.photoUrl },
-        });
+      // Retry de um envio que estourou o timeout: a primeira tentativa pode
+      // ter chegado ao servidor sem o ack — confira antes de escrever de novo.
+      if (isRetry) {
+        let exists = false;
+        try {
+          exists = await withTimeout(
+            commentExists({ postId, commentId: state.pendingSend.id, parentId: state.pendingSend.parentId }),
+            SEND_TIMEOUT_MS, 'confirmação do envio');
+        } catch { exists = false; }
+        if (exists) {
+          finishSend({ id: state.pendingSend.id, parentId: state.pendingSend.parentId, replyTo, text });
+          return;
+        }
+      } else {
+        const lastMs = state.myXp?.lastCommentAt ? tsToMs(state.myXp.lastCommentAt) : null;
+        const wait = cooldownWaitMs(lastMs);
+        if (wait > 0) { setStatus(`Aguarde ${Math.ceil(wait / 1000)}s antes de enviar outro comentário.`); return; }
       }
+      const pendingId = isRetry
+        ? state.pendingSend.id
+        : await withTimeout(newPendingId({ postId, replyTo }), SEND_TIMEOUT_MS, 'preparar envio');
+      let result;
+      try {
+        result = await withTimeout(sendComment({ postId, text, replyTo, id: pendingId }), SEND_TIMEOUT_MS, 'envio do comentário');
+      } catch (e) {
+        if (e?.code === 'timeout') {
+          // O doc pode já existir no servidor (só o ack se perdeu): guarde o
+          // id para o retry conferir antes de escrever de novo — e NÃO limpe
+          // o rascunho, para o usuário reenviar o mesmo texto.
+          state.pendingSend = { id: pendingId, parentId: replyTo?.commentId ?? null, text, replyTo };
+          setStatus('Não foi possível confirmar o envio. Verifique a conexão e toque em ENVIAR novamente — se o comentário já tiver sido publicado, ele não será duplicado.');
+          return;
+        }
+        throw e;
+      }
+      finishSend({ ...result, replyTo, text });
     } catch (e) {
-      if (e?.code === 'permission-denied') setStatus('Aguarde alguns segundos antes de enviar outro comentário.');
+      if (e?.code === 'timeout') setStatus('Conexão lenta — não foi possível confirmar agora. Tente novamente.');
+      else if (e?.code === 'permission-denied') setStatus(state.pendingSend ? 'Parece que seu comentário já foi enviado — confira na lista abaixo.' : 'Aguarde alguns segundos antes de enviar outro comentário.');
       else if (e?.code === 'login-required') setStatus('Faça login para comentar.');
       else setStatus('Erro ao enviar comentário. Tente novamente.');
     } finally {
@@ -1028,6 +1214,37 @@ export function mountComments({ postId, postTitle, mountEl }) {
     state.enabled = await commentsEnabled();
     renderShell();
     await subscribe();
+    // Watchdog de staleness: se a aba está visível, online e sem snapshot há
+    // 60 s, o stream travou em silêncio — re-assina e tenta uma leitura
+    // pontual para recuperar a lista sem esperar o próximo snapshot.
+    const watchdog = setInterval(() => {
+      if (state.destroyed) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (isSnapshotStale(state.lastSnapshotAt)) {
+        markStale();
+        subscribe().catch(() => {});
+        refreshListOnce();
+      }
+    }, 15000);
+    state.unsubs.push(() => clearInterval(watchdog));
+    // Volta de rede / aba visível com lista velha: re-assina na hora.
+    const onNet = () => {
+      if (state.destroyed) return;
+      if (state.stale || isSnapshotStale(state.lastSnapshotAt)) {
+        markStale();
+        subscribe().catch(() => {});
+      }
+    };
+    const onVisible = () => { if (typeof document !== 'undefined' && document.visibilityState === 'visible') onNet(); };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onNet);
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+      state.unsubs.push(() => {
+        window.removeEventListener('online', onNet);
+        if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+      });
+    }
     const offAuth = await F.onUserChange(async (u) => {
       if (state.destroyed) return;
       state.user = u;
@@ -1050,6 +1267,7 @@ export function mountComments({ postId, postTitle, mountEl }) {
 
   return () => {
     state.destroyed = true;
+    if (resubTimer) { clearTimeout(resubTimer); resubTimer = null; }
     state.unsubs.forEach((f) => { try { f(); } catch { /* ignora */ } });
     state.replySubs.forEach((f) => { try { f(); } catch { /* ignora */ } });
     state.likeSubs.forEach((f) => { try { f(); } catch { /* ignora */ } });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeFields, encodeFields, createFirestore } from '../src/firestore.js';
-import { deterministicUuid, sha256Hex, timingSafeEqual, truncate, requireDocId } from '../src/util.js';
+import { deterministicUuid, sha256Hex, timingSafeEqual, truncate, requireDocId, fetchWithTimeout } from '../src/util.js';
 
 test('codifica e decodifica tipos do Firestore (ida e volta)', () => {
   const original = {
@@ -99,4 +99,45 @@ test('utilitários: uuid determinístico, hash, comparação segura, truncar e i
   assert.throws(() => requireDocId('a/b', 'x'));
   assert.throws(() => requireDocId('..', 'x'));
   assert.equal(requireDocId('abc_123', 'x'), 'abc_123');
+});
+// ── Timeout dos fetches (defesa em profundidade: nenhum fetch do Worker pode
+// travar o handler para sempre) ─────────────────────────────────────────────
+test('fetchWithTimeout: resolve rápido passa; fetch travado rejeita 504', async () => {
+  assert.equal(await fetchWithTimeout(async () => 'ok', 'https://x', undefined, 100), 'ok');
+  const start = Date.now();
+  await assert.rejects(
+    () => fetchWithTimeout(() => new Promise(() => {}), 'https://x', undefined, 50),
+    (e) => e.status === 504 && e.code === 'upstream_timeout');
+  assert.ok(Date.now() - start < 5000, 'não esperou o fetch travado');
+});
+
+test('firestore: get() com Firestore travado rejeita 504 dentro do limite', async () => {
+  const fs = createFirestore({
+    projectId: 'p',
+    getToken: async () => 'tok',
+    fetchImpl: () => new Promise(() => {}), // nunca resolve
+    fetchTimeoutMs: 50,
+  });
+  const start = Date.now();
+  await assert.rejects(() => fs.get('a/b'), (e) => e.status === 504 && e.code === 'upstream_timeout');
+  assert.ok(Date.now() - start < 5000, 'não esperou o fetch travado');
+});
+
+test('firestore: transação em ABORTED continua repetindo (regressão do timeout)', async () => {
+  let calls = 0;
+  const fs = createFirestore({
+    projectId: 'p',
+    getToken: async () => 'tok',
+    fetchImpl: async (url) => {
+      calls += 1;
+      if (url.endsWith(':beginTransaction')) return { ok: true, json: async () => ({ transaction: 'tx' }) };
+      if (url.endsWith(':batchGet')) return { ok: true, json: async () => [] };
+      // commit aborta 2x e depois confirma
+      if (calls <= 8) return { ok: false, status: 409, json: async () => ({ error: { status: 'ABORTED', message: 'x' } }) };
+      return { ok: true, json: async () => ({}) };
+    },
+  });
+  const r = await fs.runTransaction(['a/b'], () => [{ type: 'update', path: 'a/b', data: { n: 1 } }]);
+  assert.equal(r.committed, true);
+  assert.ok(calls >= 9, 'repetiu após ABORTED');
 });

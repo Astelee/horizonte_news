@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import {
   COMMENT_COOLDOWN_MS, COMMENT_LIST_LIMIT, COMMENT_TEXT_LIMIT,
   COMMENT_MAX_LENGTH, REPORT_REASONS,
-  tsToMs, timeAgo, totalCount, visibleDocs, commentTextOk, cooldownWaitMs,
+  SEND_TIMEOUT_MS, COMMENT_STALE_MS, COMMENT_RESUBSCRIBE_DELAYS,
+  withTimeout, nextResubscribeDelay, isSnapshotStale, pendingSendMatches,
+  tsToMs, timeAgo, totalCount, confirmedTotalCount, visibleDocs, commentTextOk, cooldownWaitMs,
   previewText, sortCommentsDesc, sortRepliesAsc,
   buildRootPayload, buildReplyPayload, displayNameOf,
   notificationId, reportId, buildReportFields,
@@ -18,6 +20,7 @@ const css = fs.readFileSync(new URL('../../public/portal/css/portal.css', import
 const appJs = fs.readFileSync(new URL('../../public/portal/js/app.js', import.meta.url), 'utf8');
 const xpJs = fs.readFileSync(new URL('../../public/portal/js/xp.js', import.meta.url), 'utf8');
 const apiJs = fs.readFileSync(new URL('../../public/portal/js/api.js', import.meta.url), 'utf8');
+const indexHtml = fs.readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
 
 const NOW = Date.UTC(2026, 11, 9, 12, 0, 0); // 09/12/2026 12:00 UTC
 const tsLike = (ms) => ({ toDate: () => new Date(ms) });
@@ -213,4 +216,97 @@ test('CSS: classes da seção de comentários existem', () => {
   for (const c of ['.cm-toggle', '.cm-composer', '.cm-tile', '.cm-like', '.cm-menu', '.cm-toast', '.cm-highlight', '.cm-replies-toggle', '.cm-sheet-achs']) {
     assert.ok(css.includes(c), c);
   }
+});
+
+// ── Envio com timeout + retry (correção do "Enviando…" infinito) ───────────
+// O botão travava porque batch.commit() não tem timeout interno: se o ack do
+// servidor se perde, a promise nunca resolve e o finally nunca roda.
+test('withTimeout: resolve rápido passa; promessa que nunca resolve rejeita com code timeout', async () => {
+  assert.equal(await withTimeout(Promise.resolve('ok'), 100, 'x'), 'ok');
+  await assert.rejects(() => withTimeout(new Promise(() => {}), 20, 'envio'), (e) => e.code === 'timeout');
+  assert.equal(SEND_TIMEOUT_MS, 15000);
+});
+
+test('nextResubscribeDelay: backoff 2s → 5s → 15s com teto', () => {
+  assert.deepEqual(COMMENT_RESUBSCRIBE_DELAYS, [2000, 5000, 15000]);
+  assert.equal(nextResubscribeDelay(0), 2000);
+  assert.equal(nextResubscribeDelay(1), 5000);
+  assert.equal(nextResubscribeDelay(2), 15000);
+  assert.equal(nextResubscribeDelay(9), 15000);
+  assert.equal(nextResubscribeDelay(-1), 2000);
+});
+
+test('isSnapshotStale: sem snapshot há 60 s = listener travado', () => {
+  assert.equal(COMMENT_STALE_MS, 60000);
+  assert.equal(isSnapshotStale(null, NOW), false);
+  assert.equal(isSnapshotStale(NOW - 59_000, NOW), false);
+  assert.equal(isSnapshotStale(NOW - 61_000, NOW), true);
+});
+
+test('confirmedTotalCount: escrita pendente não entra no contador', () => {
+  assert.equal(confirmedTotalCount([]), 0);
+  assert.equal(confirmedTotalCount([{ repliesCount: 2 }, { repliesCount: 0, pending: true }, {}]), 4);
+  assert.equal(confirmedTotalCount([{ pending: true }]), 0);
+});
+
+test('pendingSendMatches: mesmo texto e mesmo alvo de resposta reutilizam o id', () => {
+  const pending = { id: 'c1', text: 'oi', replyTo: null };
+  assert.equal(pendingSendMatches(pending, 'oi', null), true);
+  assert.equal(pendingSendMatches(pending, '  oi  ', null), true); // texto aparado
+  assert.equal(pendingSendMatches(pending, 'outro', null), false);
+  assert.equal(pendingSendMatches(pending, 'oi', { commentId: 'x' }), false);
+  assert.equal(pendingSendMatches({ id: 'c1', text: 'oi', replyTo: { commentId: 'x' } }, 'oi', { commentId: 'x' }), true);
+  assert.equal(pendingSendMatches(null, 'oi', null), false);
+  assert.equal(pendingSendMatches({ text: 'oi' }, 'oi', null), false); // sem id
+});
+
+test('sendComment aceita id opcional e o envio usa withTimeout (fonte)', () => {
+  assert.match(src, /export async function sendComment\(\{ postId, text, replyTo = null, id = null \}\)/);
+  assert.match(src, /fsM\.doc\(db, 'comments', postId, 'postComments', id\)/);
+  assert.match(src, /withTimeout\(sendComment\(/);
+  assert.match(src, /withTimeout\(commentsEnabled\(\)/);
+  assert.match(src, /withTimeout\(checkSuspension\(/);
+  assert.match(src, /commentExists\(\{ postId, commentId: state\.pendingSend\.id/);
+  assert.match(src, /state\.pendingSend = \{ id: pendingId/);
+  assert.match(src, /Não foi possível confirmar o envio/);
+});
+
+test('listener resiliente: erro re-assina com backoff; watchdog e online/visibility (fonte)', () => {
+  assert.match(src, /scheduleResubscribe\(\)/);
+  assert.match(src, /nextResubscribeDelay\(subAttempts\)/);
+  assert.match(src, /isSnapshotStale\(state\.lastSnapshotAt\)/);
+  assert.match(src, /window\.addEventListener\('online', onNet\)/);
+  assert.match(src, /document\.addEventListener\('visibilitychange', onVisible\)/);
+  assert.match(src, /refreshListOnce\(\)/);
+  assert.match(src, /markStale\(\)/);
+  assert.match(src, /noteSnapshot\(\)/);
+  // Nenhum onSnapshot engole erro com () => {}: erro de autor/resposta/curtida
+  // remove a assinatura para recriar, e o erro da lista/contador re-assina.
+  assert.match(src, /state\.authorSubs\.delete\(uid\)/);
+  assert.match(src, /state\.replySubs\.delete\(parentId\)/);
+  assert.match(src, /state\.likeSubs\.delete\(path\)/);
+  assert.equal(/onSnapshot\([\s\S]*?,\s*\(\) => \{\}\)/.test(src), false);
+});
+
+test('tile pendente: selo "Enviando…" e classe cm-pending; sem linha de metadados (fonte + CSS)', () => {
+  assert.match(src, /cm-pending-badge/);
+  assert.match(src, /const pending = doc\.pending === true/);
+  assert.match(src, /size: parentId \? 28 : 36/);
+  assert.match(src, /cm-tile--reply/);
+  assert.equal(src.includes('authorMetaHtml'), false);
+  assert.ok(css.includes('.cm-pending'));
+  assert.ok(css.includes('.cm-pending-badge'));
+  assert.ok(css.includes('.cm-tile--reply'));
+  assert.ok(css.includes('.cm-stale'));
+  assert.equal(css.includes('.cm-meta'), false);
+  assert.match(css, /\.cm-tile\{display:flex;gap:22px/);
+  assert.match(css, /\.cm-text\{color:#b0b0b0/);
+  assert.match(css, /\.cm-replies\{margin-top:10px;padding-left:20px\}/);
+});
+
+test('fonte Roboto: --font com Roboto em primeiro e .prose sem serifa (CSS + shell)', () => {
+  assert.match(css, /--font:'Roboto',system-ui/);
+  assert.match(css, /\.prose\{font-family:var\(--font\);font-size:1rem;line-height:1\.5/);
+  assert.match(indexHtml, /fonts\.googleapis\.com\/css2\?family=Roboto:wght@400;500;700;800;900/);
+  assert.match(indexHtml, /fonts\.gstatic\.com/);
 });

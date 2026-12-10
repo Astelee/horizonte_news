@@ -35,6 +35,7 @@ export function postSnapshot(post) {
     cover: cleanStr(post.cover),
     publishedAt: cleanStr(post.publishedAt),
     author: cleanStr(post.author),
+    video: cleanStr(post.video),
   };
 }
 

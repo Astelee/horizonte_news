@@ -213,10 +213,11 @@ const logoUrl = (host) => `https://${host}/noticia/icon.png`;
 const dateShort = (isoDate) => String(isoDate || '').slice(0, 10);
 
 /** Item da lista de notícias, com a mesma marcação do portal (render.js `row`). */
+const hasVideo = (p) => typeof p?.videoUrl === 'string' && p.videoUrl.trim() !== '';
 function listRow(p) {
   const url = `/materia/${p.id}/${postSlug(p)}`;
   const img = p.capaUrl
-    ? `<div class="row__img"><img src="${escapeHtml(p.capaUrl)}" alt="${escapeHtml(plainText(p.titulo, 120))}" loading="lazy" decoding="async"></div>` : '';
+    ? `<div class="row__img"><img src="${escapeHtml(p.capaUrl)}" alt="${escapeHtml(plainText(p.titulo, 120))}" loading="lazy" decoding="async">${hasVideo(p) ? '<span class="play play--sm" aria-label="Vídeo"></span>' : ''}</div>` : '';
   return `<article class="row"><a href="${escapeHtml(url)}" data-link>${img}`
     + `<div class="row__body">${p.categoria ? `<span class="badge">${escapeHtml(p.categoria)}</span>` : ''}`
     + `<h3>${escapeHtml(plainText(p.titulo, 140))}</h3>`
@@ -228,7 +229,7 @@ function listRow(p) {
 function listCard(p) {
   const url = `/materia/${p.id}/${postSlug(p)}`;
   const img = p.capaUrl
-    ? `<div class="card__img"><img src="${escapeHtml(p.capaUrl)}" alt="${escapeHtml(plainText(p.titulo, 120))}" loading="lazy" decoding="async"></div>` : '';
+    ? `<div class="card__img"><img src="${escapeHtml(p.capaUrl)}" alt="${escapeHtml(plainText(p.titulo, 120))}" loading="lazy" decoding="async">${hasVideo(p) ? '<span class="play" aria-label="Vídeo"></span>' : ''}</div>` : '';
   return `<article class="card"><a href="${escapeHtml(url)}" data-link>${img}`
     + `<div class="card__body">${p.categoria ? `<span class="badge">${escapeHtml(p.categoria)}</span>` : ''}`
     + `<h3>${escapeHtml(plainText(p.titulo, 140))}</h3>`

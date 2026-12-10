@@ -2,7 +2,7 @@
 // usado para falar com Firestore e Google Play Developer API.
 // A chave privada vem do segredo GOOGLE_SERVICE_ACCOUNT_JSON — nunca do app.
 
-import { HttpError, base64ToBytes, jsonToBase64Url, bytesToBase64Url, utf8 } from './util.js';
+import { HttpError, base64ToBytes, jsonToBase64Url, bytesToBase64Url, utf8, fetchWithTimeout, FETCH_TIMEOUT_MS } from './util.js';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
@@ -15,7 +15,7 @@ function pemToPkcs8(pem) {
   return base64ToBytes(body);
 }
 
-export function createGoogleAuth({ serviceAccountJson, fetchImpl = fetch, now = () => Date.now() }) {
+export function createGoogleAuth({ serviceAccountJson, fetchImpl = fetch, now = () => Date.now(), fetchTimeoutMs = FETCH_TIMEOUT_MS }) {
   let account = null;
   let signingKey = null;
   const tokens = new Map(); // scope -> { token, expiresAt }
@@ -73,14 +73,14 @@ export function createGoogleAuth({ serviceAccountJson, fetchImpl = fetch, now = 
     );
     const assertion = `${header}.${claims}.${bytesToBase64Url(new Uint8Array(signature))}`;
 
-    const res = await fetchImpl(TOKEN_URL, {
+    const res = await fetchWithTimeout(fetchImpl, TOKEN_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
         assertion,
       }).toString(),
-    });
+    }, fetchTimeoutMs);
     if (!res.ok) {
       throw new HttpError(502, 'google_auth_failed', `OAuth do Google falhou (${res.status}).`);
     }

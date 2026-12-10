@@ -102,6 +102,36 @@ export function jsonResponse(body, status = 200) {
   });
 }
 
+/** Limite de tempo de uma chamada de rede do Worker (padrão 10 s). Sem
+ *  isso um fetch emperrado (JWKS, OAuth, Firestore) trava o handler para
+ *  sempre — e no app, que aguarda o POST /v1/xp/comment, travaria o botão.
+ *  O AbortController cancela o fetch de verdade; o Promise.race garante o
+ *  erro mesmo quando o fetch ignora o sinal. Em timeout, HttpError 504. */
+export const FETCH_TIMEOUT_MS = 10000;
+export function fetchWithTimeout(fetchImpl, url, options, ms = FETCH_TIMEOUT_MS) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new HttpError(504, 'upstream_timeout', 'Tempo esgotado ao falar com o servidor.'));
+    }, ms);
+  });
+  const ctrl = new AbortController();
+  const abortTimer = setTimeout(() => { try { ctrl.abort(); } catch { /* ignora */ } }, ms);
+  const attempt = (async () => {
+    try {
+      return await fetchImpl(url, { ...(options || {}), signal: ctrl.signal });
+    } catch (e) {
+      if (e?.name === 'AbortError' || ctrl.signal.aborted) {
+        throw new HttpError(504, 'upstream_timeout', 'Tempo esgotado ao falar com o servidor.');
+      }
+      throw e;
+    } finally {
+      clearTimeout(abortTimer);
+    }
+  })();
+  return Promise.race([attempt, timeout]).finally(() => clearTimeout(timer));
+}
+
 // ── Cabeçalhos de segurança (Etapa 8) ──────────────────────────────────────
 // HSTS: o site é só HTTPS (Cloudflare); 1 ano, sem includeSubDomains/preload.
 // CSP do portal: o portal não tem scripts inline nem handlers inline
@@ -115,5 +145,5 @@ export function jsonResponse(body, status = 200) {
 // usa CSP_SHARE, que libera 'unsafe-inline' só em script-src.
 export const HSTS = 'max-age=31536000';
 export const SECURITY_HEADERS = { 'strict-transport-security': HSTS };
-export const CSP_PORTAL = 'default-src \'self\'; script-src \'self\' https://www.gstatic.com https://www.googletagmanager.com; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: https:; media-src \'self\' https://res.cloudinary.com; connect-src \'self\' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://*.firebaseapp.com; font-src \'self\'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; object-src \'none\'; base-uri \'self\'; form-action \'self\'; frame-ancestors \'self\'; upgrade-insecure-requests';
+export const CSP_PORTAL = 'default-src \'self\'; script-src \'self\' https://www.gstatic.com https://www.googletagmanager.com; style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; img-src \'self\' data: https:; media-src \'self\' https://res.cloudinary.com; connect-src \'self\' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://*.firebaseapp.com; font-src \'self\' https://fonts.googleapis.com https://fonts.gstatic.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; object-src \'none\'; base-uri \'self\'; form-action \'self\'; frame-ancestors \'self\'; upgrade-insecure-requests';
 export const CSP_SHARE = 'default-src \'self\'; script-src \'self\' \'unsafe-inline\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: https:; media-src \'self\' https://res.cloudinary.com; connect-src \'self\' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://*.firebaseapp.com; font-src \'self\'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; object-src \'none\'; base-uri \'self\'; form-action \'self\'; frame-ancestors \'self\'; upgrade-insecure-requests';
