@@ -57,7 +57,7 @@ export function getOneSignal(win = globalThis, { timeoutMs = 8000 } = {}) {
       const finish = (os) => { if (!done) { done = true; resolve(os || null); } };
       q.push((os) => finish(os));
       const t = setTimeout(() => finish(null), timeoutMs);
-      if (typeof t === 'object' && typeof t.unref === 'function') t.unref();
+      // Sem unref(): o timer precisa manter o event loop vivo para promise resolver em Node.
     });
   }
   return osPromise;
