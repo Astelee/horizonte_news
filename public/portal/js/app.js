@@ -582,8 +582,6 @@ boot();
 import('./auth-ui.js').then((m) => m.initHeader()).catch(() => { /* sem conta: mantém "Entrar" */ });
 // Sino de notificações no cabeçalho (badge de não-lidas, como no app).
 import('./notifications.js').then((m) => { const b = document.getElementById('nbell'); if (b) m.initNotificationBell(b); }).catch(() => { /* sem sino */ });
-// Botão flutuante "Fale Conosco" (só nas rotas com FAB, só logado).
-import('./support-fab.js').then((m) => m.initSupportFab()).catch(() => { /* sem FAB */ });
 // Push no navegador (OneSignal Web): inicializa o SDK e associa a
 // assinatura web à conta (external_id = uid) a cada mudança de login —
 // como o app faz. Ao sair, desassocia (OneSignal.logout()).

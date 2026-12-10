@@ -59,7 +59,7 @@ async function boot() {
       try { state.xp = await F.getXpProfile(u.uid); } catch { state.xp = null; }
       paint();
       try { unwatch = await F.watchXpProfile(u.uid, (d) => { state.xp = d; paint(); }); } catch { /* sem tempo real */ }
-      // Selo do atendimento: mesmas não-lidas do sino e do FAB.
+      // Selo do atendimento: mesmas não-lidas do sino.
       try {
         const N = await import('./notifications.js');
         unwatchSupport = N.watchSupportUnread(u.uid, (n) => { state.supportUnread = n; paint(); });
