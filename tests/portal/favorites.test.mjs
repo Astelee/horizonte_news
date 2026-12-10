@@ -43,12 +43,12 @@ test('postSnapshot: recorta só os campos do snapshot, apara strings e limita o 
     status: 'publicado',
   }));
   assert.deepEqual(Object.keys(snap).sort(),
-    ['author', 'category', 'cover', 'id', 'publishedAt', 'summary', 'title']);
+    ['author', 'category', 'cover', 'id', 'publishedAt', 'summary', 'title', 'video']);
   assert.equal(snap.title, 'Chuva forte em Horizonte');
   assert.equal(snap.summary.length, SUMMARY_MAX);
   assert.equal(SUMMARY_MAX, 200);
   assert.equal('content' in snap, false);
-  assert.equal('video' in snap, false);
+  assert.equal(snap.video, 'https://exemplo.com/v.mp4');
   assert.equal('words' in snap, false);
 });
 
@@ -57,7 +57,7 @@ test('postSnapshot: sem id devolve null; campos ausentes viram string vazia', ()
   assert.equal(postSnapshot(null), null);
   assert.equal(postSnapshot({}), null);
   assert.deepEqual(postSnapshot({ id: '  n9 ' }),
-    { id: 'n9', title: '', summary: '', category: '', cover: '', publishedAt: '', author: '' });
+    { id: 'n9', title: '', summary: '', category: '', cover: '', publishedAt: '', author: '', video: '' });
 });
 
 // ── Carga e gravação ────────────────────────────────────────────────────────

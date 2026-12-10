@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeTokenIssuer } from './helpers.js';
+import { createIdTokenVerifier } from '../src/firebaseAuth.js';
 
 const unauthorized = (msg) => (e) => e.status === 401 && e.code === 'unauthorized' && e.message === msg;
 
@@ -58,4 +59,15 @@ test('assinado por outra chave, alg diferente, lixo e ausência são recusados',
 test('kid desconhecido é recusado', async () => {
   const { issue, verifier } = await makeTokenIssuer();
   await assert.rejects(async () => verifier(await issue({}, { kid: 'nao-existe' })), unauthorized('Chave desconhecida.'));
+});
+test('JWKS travado rejeita 504 dentro do limite (não trava o handler)', async () => {
+  const verifier = createIdTokenVerifier({
+    projectId: 'horizontenews-6b48f',
+    fetchImpl: () => new Promise(() => {}), // nunca resolve
+    fetchTimeoutMs: 50,
+  });
+  const { issue } = await makeTokenIssuer();
+  const start = Date.now();
+  await assert.rejects(async () => verifier(await issue({})), (e) => e.status === 504 && e.code === 'upstream_timeout');
+  assert.ok(Date.now() - start < 5000, 'não esperou o JWKS travado');
 });

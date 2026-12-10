@@ -566,3 +566,17 @@ test('home/categoria/matéria pré-renderizada: CSP + HSTS nos cabeçalhos', asy
   assert.match(resPost.headers.get('content-security-policy') || '', /script-src 'self'/);
   assert.equal(resPost.headers.get('strict-transport-security'), 'max-age=31536000');
 });
+
+test('pré-render da home: selo de play só no item com vídeo e com capa', async () => {
+  const { get } = makeList(FEED_DOCS);
+  const html = await (await get('')).text();
+  // 'b' tem videoUrl + capa → 1 selo play--sm; 'a' e 'd' não têm vídeo.
+  assert.equal((html.match(/class="play play--sm"/g) || []).length, 1);
+  assert.match(html, /\/materia\/b\//);
+});
+
+test('pré-render da categoria: selo de play só no card com vídeo e com capa', async () => {
+  const { get } = makeList(FEED_DOCS);
+  const html = await (await get('/categoria/ceara')).text();
+  assert.equal((html.match(/class="play"/g) || []).length, 1);
+});

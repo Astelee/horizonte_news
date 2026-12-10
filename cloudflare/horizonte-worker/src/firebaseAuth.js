@@ -4,19 +4,19 @@
 //  • aud = ID do projeto; iss = https://securetoken.google.com/<projeto>;
 //  • exp no futuro, iat/auth_time no passado; sub (uid) não vazio.
 
-import { HttpError, base64UrlToBytes, base64UrlToJson, utf8 } from './util.js';
+import { HttpError, base64UrlToBytes, base64UrlToJson, utf8, fetchWithTimeout, FETCH_TIMEOUT_MS } from './util.js';
 
 const JWKS_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const CLOCK_SKEW_SECONDS = 60;
 
-export function createIdTokenVerifier({ projectId, fetchImpl = fetch, now = () => Date.now() }) {
+export function createIdTokenVerifier({ projectId, fetchImpl = fetch, now = () => Date.now(), fetchTimeoutMs = FETCH_TIMEOUT_MS }) {
   let cache = { keys: null, expiresAt: 0 };
   const importedKeys = new Map();
 
   async function loadKeys(force = false) {
     if (!force && cache.keys && now() < cache.expiresAt) return cache.keys;
-    const res = await fetchImpl(JWKS_URL);
+    const res = await fetchWithTimeout(fetchImpl, JWKS_URL, undefined, fetchTimeoutMs);
     if (!res.ok) throw new HttpError(502, 'auth_keys_unavailable', 'Falha ao obter chaves do Firebase Auth.');
     const body = await res.json();
     const cacheControl = res.headers?.get?.('cache-control') || '';

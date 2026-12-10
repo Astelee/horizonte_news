@@ -46,6 +46,14 @@ test('Worker usa as constantes: portal CSP_PORTAL, share CSP_SHARE com unsafe-in
   assert.equal(cspFromUtil('CSP_SHARE').includes('www.gstatic.com'), false);
 });
 
+test('CSP libera o Google Fonts (Roboto do app) no Hosting e no Worker', () => {
+  const csp = byKey('Content-Security-Policy');
+  assert.match(csp, /font-src 'self' https:\/\/fonts\.googleapis\.com https:\/\/fonts\.gstatic\.com/);
+  assert.match(csp, /style-src 'self' 'unsafe-inline' https:\/\/fonts\.googleapis\.com/);
+  assert.match(indexHtml, /fonts\.googleapis\.com\/css2\?family=Roboto:wght@400;500;700;800;900/);
+  assert.match(indexHtml, /fonts\.gstatic\.com/);
+});
+
 test('index.html não tem script inline e os módulos do portal têm ?v= (cache)', () => {
   assert.equal(/<script(?![^>]*src=)/.test(indexHtml), false);
   const scripts = [...indexHtml.matchAll(/<script type="module" src="([^"]+)"><\/script>/g)].map((m) => m[1]);

@@ -2,7 +2,7 @@
 // A conta de serviço ignora as regras de segurança — por isso TODA
 // checagem de permissão é feita no código dos handlers (notify/billing).
 
-import { HttpError } from './util.js';
+import { HttpError, fetchWithTimeout, FETCH_TIMEOUT_MS } from './util.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/datastore';
 
@@ -54,19 +54,19 @@ function decodeDoc(doc) {
   return { id, ...decodeFields(doc.fields), __updateTime: doc.updateTime };
 }
 
-export function createFirestore({ projectId, getToken, fetchImpl = fetch }) {
+export function createFirestore({ projectId, getToken, fetchImpl = fetch, fetchTimeoutMs = FETCH_TIMEOUT_MS }) {
   const base = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`;
 
   async function call(method, url, body) {
     const token = await getToken([SCOPE]);
-    const res = await fetchImpl(url, {
+    const res = await fetchWithTimeout(fetchImpl, url, {
       method,
       headers: {
         authorization: `Bearer ${token}`,
         'content-type': 'application/json',
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    }, fetchTimeoutMs);
     return res;
   }
 

@@ -87,6 +87,7 @@ export function heroSlide(p, i) {
   return `<article class="slide" aria-roledescription="slide" aria-label="${i + 1}">
     <a href="${postPath(p)}" data-link class="slide__link">
       ${picture(p.cover, p.title, { w: 1200, sizes: '(min-width:1024px) 66vw, 100vw', eager: i === 0 })}
+      ${p.video ? '<span class="play play--hero" aria-label="Vídeo"></span>' : ''}
       <div class="slide__body">${badge(p.category)}<h2>${esc(p.title)}</h2>${meta(p)}</div>
     </a></article>`;
 }
@@ -97,7 +98,7 @@ export function card(p, { eager = false } = {}) {
 }
 export function row(p) {
   return `<article class="row"><a href="${postPath(p)}" data-link>
-    <div class="row__img">${picture(p.cover, p.title, { w: 400, sizes: '(min-width:640px) 220px, 112px' })}</div>
+    <div class="row__img">${picture(p.cover, p.title, { w: 400, sizes: '(min-width:640px) 220px, 112px' })}${p.video ? '<span class="play play--sm" aria-label="Vídeo"></span>' : ''}</div>
     <div class="row__body">${badge(p.category)}<h3>${esc(p.title)}</h3>${meta(p)}</div></a></article>`;
 }
 export function rankItem(p, n) {

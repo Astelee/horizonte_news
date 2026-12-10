@@ -47,7 +47,7 @@ export function mostReadTileHtml({ post, views, comments }, position) {
   return `<li class="mr__item${pos <= 3 ? ' is-top3' : ''}" data-post-id="${esc(post.id)}"${medal ? ` style="--medal:${medal}"` : ''}>
     <a href="${postPath(post)}" data-link>
       ${badge}
-      <span class="mr__thumb">${post.cover ? picture(post.cover, post.title, { w: 200, sizes: '76px' }) : '<span class="mr__thumb--empty" aria-hidden="true">HN</span>'}</span>
+      <span class="mr__thumb">${post.cover ? picture(post.cover, post.title, { w: 200, sizes: '76px' }) : '<span class="mr__thumb--empty" aria-hidden="true">HN</span>'}${post.video ? '<span class="play play--sm" aria-label="Vídeo"></span>' : ''}</span>
       <span class="mr__txt">
         ${post.category ? `<span class="badge">${esc(post.category)}</span>` : ''}
         <span class="mr__title">${esc(post.title)}</span>
@@ -93,7 +93,7 @@ export const MOSTREAD_CSS = `
 .mr__badge{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:15px;color:#fff;background:var(--medal,#ff8a00)}
 .mr__badge svg{width:18px;height:16px;color:#fff}
 .mr__item:not(.is-top3) .mr__badge{background:#222;color:#ccc}
-.mr__thumb{flex:none;width:76px;height:76px;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.04)}
+.mr__thumb{position:relative;flex:none;width:76px;height:76px;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.04)}
 .mr__thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .mr__thumb--empty{display:grid;place-items:center;width:100%;height:100%;color:#555;font-weight:800;font-size:13px}
 .mr__txt{flex:1;min-width:0;display:grid;gap:6px;align-content:start}
