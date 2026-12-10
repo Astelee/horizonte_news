@@ -219,6 +219,24 @@ export async function fetchMostRead(limit = 6) {
   });
 }
 
+/** Mais acessadas com a contagem real de views (página dedicada /mais-lidas).
+ *  O Worker /portal-feed.json?tipo=mais devolve no máximo 6 posts e sem
+ *  contagem — aqui vai direto ao REST, como o fallback de fetchMostRead:
+ *  post_views ordenado por totalViews + batchGet em noticias. Devolve
+ *  [{post, views}] ordenado por views desc, só publicados. Sem cache: a
+ *  página dedicada sempre mostra o ranking atual. */
+export async function fetchMostReadWithViews(limit = 20) {
+  const views = await runQuery({ collection: 'post_views', filters: [], orderBy: 'totalViews', limit: limit + 4 });
+  if (!views.length) return [];
+  const names = views.map((v) => `projects/${projectId}/databases/(default)/documents/noticias/${v.id}`);
+  const rows = await http(`${ROOT}:batchGet?${KEY}`, { documents: names, mask: { fieldPaths: LIST_FIELDS } });
+  const byId = new Map((rows || []).filter((r) => r.found).map((r) => { const d = fromDoc(r.found); return [d.id, toPost(d)]; }));
+  return views
+    .map((v) => ({ post: byId.get(v.id), views: Number(v.totalViews) || 0 }))
+    .filter((x) => x.post && x.post.status === PUBLISHED)
+    .slice(0, limit);
+}
+
 /** Top 10 público do ranking (via Worker; sem login). null se indisponível.
  *  Não há fallback para o Firestore direto: `users_xp` exige autenticação
  *  (só o Worker, com a conta de serviço, lê o ranking sem login).

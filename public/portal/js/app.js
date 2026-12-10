@@ -90,7 +90,14 @@ function setupCarousel(root) {
   dots.forEach((d, i) => d.addEventListener('click', () => go(i)));
   root.querySelector('.prev')?.addEventListener('click', () => go((idx() - 1 + slides.length) % slides.length));
   root.querySelector('.next')?.addEventListener('click', () => go((idx() + 1) % slides.length));
+  // Reprodução automática do carrossel, conforme a preferência do usuário
+  // (Configurações — igual ao app: 'always' | 'wifi' | 'never', padrão
+  // 'wifi'; sem a API de conexão, trata como Wi-Fi).
   if (!reduceMotion.matches && slides.length > 1) {
+    const pref = (() => { try { return localStorage.getItem('hn:autoplay') || 'wifi'; } catch { return 'wifi'; } })();
+    const wifiOk = () => { const c = navigator.connection; if (!c || !c.type) return true; return c.type === 'wifi'; };
+    const autoplayOk = pref === 'always' || (pref === 'wifi' && wifiOk());
+    if (!autoplayOk) return;
     const start = () => { stopCarousel(); carouselTimer = setInterval(() => go((idx() + 1) % slides.length), 6000); };
     root.addEventListener('pointerenter', stopCarousel);
     root.addEventListener('focusin', stopCarousel);
@@ -212,6 +219,63 @@ async function viewPets(id) {
   await mountPetsPage(hostFor(id));
 }
 
+// ── Telas da Etapa 5 (paridade site↔app) ────────────────────────────────────
+// Mesmo padrão do viewPets: import tardio, a página trata o deslogado e o
+// cleanup do roteador desmonta os listeners ao trocar de tela.
+async function viewNotifications(id) {
+  setMeta({ title: 'Notificações', description: `Suas notificações do ${CONFIG.siteName}: respostas e curtidas nos seus comentários.`, path: '/notificacoes', robots: 'noindex,follow' });
+  $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Notificações</h1>${skeletonList(4)}</div>`;
+  const { mountNotificationsPage } = await import('./notifications.js');
+  if (id !== navId) return;
+  cleanup.push(mountNotificationsPage($app));
+}
+
+async function viewFavorites(id) {
+  setMeta({ title: 'Notícias Salvas', description: `Suas notícias salvas no ${CONFIG.siteName}.`, path: '/favoritos' });
+  $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Notícias Salvas</h1>${skeletonList(4)}</div>`;
+  const { mountFavoritesPage } = await import('./favorites.js');
+  if (id !== navId) return;
+  cleanup.push(mountFavoritesPage($app));
+}
+
+async function viewCheckin(id) {
+  const { mountCheckinPage } = await import('./checkin.js');
+  if (id !== navId) return;
+  await mountCheckinPage(hostFor(id));
+}
+
+async function viewSupport(id) {
+  setMeta({ title: 'Atendimento', description: `Fale com a equipe do ${CONFIG.siteName}.`, path: '/atendimento', robots: 'noindex,follow' });
+  $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Atendimento</h1>${skeletonList(3)}</div>`;
+  const { mountSupportPage } = await import('./support.js');
+  if (id !== navId) return;
+  cleanup.push(mountSupportPage($app));
+}
+
+async function viewPremium(id) {
+  const { mountPremiumPage } = await import('./premium.js');
+  if (id !== navId) return;
+  await mountPremiumPage(hostFor(id));
+}
+
+async function viewSubscription(id) {
+  const { mountSubscriptionPage } = await import('./premium.js');
+  if (id !== navId) return;
+  await mountSubscriptionPage(hostFor(id));
+}
+
+async function viewSettings(id) {
+  const { mountSettingsPage } = await import('./settings.js');
+  if (id !== navId) return;
+  cleanup.push(mountSettingsPage(hostFor(id)));
+}
+
+async function viewMostRead(id) {
+  const { mountMostReadPage } = await import('./mostread.js');
+  if (id !== navId) return;
+  cleanup.push(mountMostReadPage(hostFor(id)));
+}
+
 async function viewSearch(id) {
   const q = (new URLSearchParams(location.search).get('q') || '').trim().slice(0, 80);
   setMeta({ title: q ? `Busca: ${q}` : 'Busca', path: '/busca', robots: 'noindex,follow' });
@@ -278,7 +342,7 @@ async function viewPost(id, postId) {
       <h1 class="article__title">${esc(p.title)}</h1>
       ${p.summary ? `<p class="article__sub">${esc(p.summary)}</p>` : ''}
       <p class="byline">${p.author ? `Por <strong>${esc(p.author)}</strong> · ` : ''}<time datetime="${esc(p.publishedAt)}">${fmtFull(p.publishedAt)}</time></p>
-      ${shareBar(p)}${media}
+      ${shareBar(p)}<div class="favslot" id="favslot"></div>${media}
       <div class="prose">${renderContent(p.content, adHtml(ad, 'inline'))}</div>
       ${gallery}
       <div class="share share--end"><strong>Gostou? Compartilhe</strong>${shareBar(p)}</div>
@@ -302,6 +366,21 @@ async function viewPost(id, postId) {
   const onShare = (e) => { if (e.target.closest('.share a, .share button') && hasSessionHint()) awardShare(p.id); };
   $app.addEventListener('click', onShare);
   cleanup.push(() => $app.removeEventListener('click', onShare));
+
+  // Favoritar (só local, como no app): botão de marcador na matéria.
+  // Carregamento tardio — a matéria nunca espera os favoritos, e uma
+  // falha aqui nunca quebra a leitura.
+  import('./favorites.js').then((m) => {
+    if (id !== navId) return;
+    const slot = document.getElementById('favslot');
+    if (!slot) return;
+    m.ensureFavoritesCss(document);
+    slot.innerHTML = m.favoriteButtonHtml(p, m.isFavorite(m.loadFavorites(localStorage), p.id));
+    slot.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-fav]')) return;
+      m.toggleFavoriteForPost(p, localStorage);
+    });
+  }).catch(() => { /* sem favoritar: a matéria continua íntegra */ });
 
   // Comentários (mesmo sistema do app, comments/{postId}/postComments):
   // carregamento tardio — a matéria nunca espera os comentários, e uma
@@ -354,6 +433,14 @@ function route() {
     if ((m = /^\/categoria\/([a-z0-9-]+)$/.exec(path))) { const c = categoryBySlug(m[1]); return c ? viewCategory(id, c) : view404(); }
     if (path === '/videos') return viewVideos(id);
     if (path === '/pets') return viewPets(id);
+    if (path === '/notificacoes') return viewNotifications(id);
+    if (path === '/favoritos') return viewFavorites(id);
+    if (path === '/check-in') return viewCheckin(id);
+    if (path === '/atendimento') return viewSupport(id);
+    if (path === '/premium') return viewPremium(id);
+    if (path === '/minha-assinatura') return viewSubscription(id);
+    if (path === '/configuracoes') return viewSettings(id);
+    if (path === '/mais-lidas') return viewMostRead(id);
     if (path === '/busca') return viewSearch(id);
     if (AUTH_ROUTES.has(path)) { const ui = await import('./auth-ui.js'); return ui.renderAuthRoute(path, hostFor(id)); }
     if ((m = /^\/materia\/([A-Za-z0-9_-]+)(\/.*)?$/.exec(path))) return viewPost(id, m[1]);
@@ -442,6 +529,7 @@ function repaintStaticNavs() {
       + cats.map((c) => `<a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a>`).join('')
       + `<h2>Portal</h2>`
       + `<a href="/entrar" data-link>Entrar / Minha conta</a><a href="/videos" data-link>Vídeos</a><a href="/ranking" data-link>Ranking</a>`
+      + `<a href="/mais-lidas" data-link>Mais Lidas</a><a href="/favoritos" data-link>Notícias Salvas</a><a href="/premium" data-link>Premium</a>`
       + `<a href="/sobre" data-link>Sobre</a><a href="/contato" data-link>Contato</a><a href="/anuncie" data-link>Anuncie</a>`
       + `<a href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Baixar o app</a>`;
   }
@@ -463,3 +551,5 @@ boot();
 // O cabeçalho observa a conta em toda página: entrar ou sair repinta o
 // avatar na hora, sem recarregar — mesmo quando a página abriu deslogada.
 import('./auth-ui.js').then((m) => m.initHeader()).catch(() => { /* sem conta: mantém "Entrar" */ });
+// Sino de notificações no cabeçalho (badge de não-lidas, como no app).
+import('./notifications.js').then((m) => { const b = document.getElementById('nbell'); if (b) m.initNotificationBell(b); }).catch(() => { /* sem sino */ });

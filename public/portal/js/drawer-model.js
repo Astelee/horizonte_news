@@ -1,12 +1,12 @@
 // Modelo puro do menu lateral do portal (sem DOM): monta os itens do drawer
 // logado a partir de { user, xp, path }. Usado por drawer.js e pelos testes.
-// Regras de mapeamento (não há páginas novas no portal):
-// - Check-in Diário → /perfil (é onde fica o check-in no portal).
-// - Mais Lidas → / (a home mostra "Mais acessadas").
-// - Fale Conosco foi omitido: duplicaria Atendimento, que já aponta para /contato.
-// - Configurações omitida: o portal não tem página de configurações; a conta é gerenciada em /perfil.
-// - Pet → /pets (existe no portal desde a etapa "Pets no portal").
-// - Notícias Salvas omitida: não existe no portal (o drawer mantém "Baixar o app").
+// Regras de mapeamento (mesma ordem do app, app_drawer.dart):
+// - Check-in Diário → /check-in (tela dedicada, Etapa 5).
+// - Notícias Salvas → /favoritos (só local, como no app).
+// - Mais Lidas → /mais-lidas (página dedicada, Etapa 5).
+// - Atendimento → /atendimento (chat de suporte, Etapa 5).
+// - Fale Conosco → /contato (página institucional, como antes).
+// - Configurações → /configuracoes (Etapa 5).
 // - Administração omitida: o portal não tem detecção de admin nem painel admin web.
 import { buildProgress } from './levels.js';
 
@@ -24,13 +24,16 @@ const MAIN = [
   { id: 'inicio', label: 'Início', href: '/', icon: 'home' },
   { id: 'perfil', label: 'Meu Perfil', href: '/perfil', icon: 'user', badge: 'level' },
   { id: 'pet', label: 'Pet', href: '/pets', icon: 'paw' },
-  { id: 'checkin', label: 'Check-in Diário', href: '/perfil', icon: 'calendar', badge: 'streak' },
+  { id: 'checkin', label: 'Check-in Diário', href: '/check-in', icon: 'calendar', badge: 'streak' },
   { id: 'ranking', label: 'Ranking', href: '/ranking', icon: 'trophy' },
+  { id: 'favoritos', label: 'Notícias Salvas', href: '/favoritos', icon: 'bookmark' },
   { id: 'busca', label: 'Pesquisar', href: '/busca', icon: 'search' },
-  { id: 'mais-lidas', label: 'Mais Lidas', href: '/', icon: 'flame' },
+  { id: 'mais-lidas', label: 'Mais Lidas', href: '/mais-lidas', icon: 'flame' },
 ];
 const SUPPORT = [
-  { id: 'atendimento', label: 'Atendimento', href: '/contato', icon: 'chat' },
+  { id: 'atendimento', label: 'Atendimento', href: '/atendimento', icon: 'chat' },
+  { id: 'fale-conosco', label: 'Fale Conosco', href: '/contato', icon: 'mail' },
+  { id: 'configuracoes', label: 'Configurações', href: '/configuracoes', icon: 'gear' },
 ];
 
 export function buildDrawerModel({ user = null, xp = null, path = '/' } = {}) {

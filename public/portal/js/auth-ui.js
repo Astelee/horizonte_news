@@ -374,7 +374,8 @@ async function viewProfile(host, user, initial) {
     <section class="panel" id="checkin"><h2 class="panel__h">Check-in diário</h2>
       <p class="muted">Faça check-in todos os dias para ganhar XP e aumentar sua sequência.</p>
       <button class="btn" id="checkin-btn" type="button">Fazer check-in de hoje</button>
-      <p class="muted" id="checkin-msg" role="status" aria-live="polite"></p></section>
+      <p class="muted" id="checkin-msg" role="status" aria-live="polite"></p>
+      <p class="muted"><a href="/check-in" data-link>Ver calendário, marcos e recompensas →</a></p></section>
     ${user.emailVerified ? '' : `<div class="panel notice" id="verify"><p><strong>Confirme seu e-mail.</strong> Verifique ${esc(user.email || '')} e clique no link que enviamos.</p><button class="btn btn--ghost" id="resend">Reenviar e-mail</button></div>`}
     ${needsPw ? `<section class="panel" id="pwbox"><h2 class="panel__h">Definir senha para usar no app</h2>
       <p class="muted">Você entrou com o Google. O aplicativo usa e-mail e senha: defina uma senha para entrar nele com esta mesma conta.</p>
