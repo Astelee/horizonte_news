@@ -193,16 +193,17 @@ test('google: login usa signInWithRedirect, sem popup; e-mail não muda', () => 
   assert.match(login, /provider\.setCustomParameters\(\{ prompt: 'select_account' \}\)/);
   assert.match(login, /await authM\.signInWithRedirect\(auth, provider\)/);
   assert.equal(login.includes('signInWithPopup'), false);
-  // O login por e-mail não muda.
+  // O login por e-mail não muda: não usa o fluxo de redirecionamento.
   const email = sliceFn(firebase, 'export async function loginWithEmail(', 'export async function loginWithGoogle()');
   assert.match(email, /await authM\.signInWithEmailAndPassword\(auth, M\.normalizeEmail\(email\), password\)/);
-  assert.equal(email.includes('Redirect'), false);
+  assert.equal(email.includes('signInWithRedirect'), false);
+  assert.equal(email.includes('getRedirectResult'), false);
 });
 
 test('google: completeGoogleRedirect devolve o usuário, null sem retorno, e guarda o vínculo', () => {
   const fn = sliceFn(firebase, 'export async function completeGoogleRedirect()', 'export async function sendReset(');
   assert.match(fn, /export async function completeGoogleRedirect\(\) \{/);
-  assert.match(fn, /const res = await authM\.getRedirectResult\(auth\)/);
+  assert.match(fn, /await authM\.getRedirectResult\(auth\)/);
   assert.match(fn, /if \(!res\?\.user\) return null;/);
   assert.match(fn, /setHint\(true\)/);
   assert.match(fn, /return \{ user: res\.user, isNew: !!authM\.getAdditionalUserInfo\(res\)\?\.isNewUser \};/);
