@@ -466,3 +466,25 @@ mudança de regras — todos os endpoints e coleções já existiam.
   drawer, sino, favoritar na matéria, economia de dados, autoplay, guardas
   de segurança dos módulos novos) + `drawer.test.mjs` atualizado (ordem do
   app). Portal 279/279, Worker 174/174.
+
+## Correções pós-verificação final (2026-12-09, PR a abrir)
+
+Defeitos encontrados na verificação visual final no navegador (Etapa 6):
+
+- **Vídeo quebrado na matéria (defeito real)**: a matéria do Diadema
+  (`KDNBplW3NlOP0Fo4qsYH`) tem `videoUrl` no Cloudinary que existe e
+  responde 200, mas com codec HEVC (`video/mp4;codecs=hvc1`) — o Chrome
+  não decodifica HEVC e o player ficava em 0:00 com "Não foi possível
+  abrir a mídia". Correção no portal (`api.js`, função pura `webVideoUrl`,
+  aplicada em `toPost`): vídeos `.mp4` do Cloudinary passam a ser
+  reproduzidos com a transformação `vc_h264` (H.264, `avc1`), gerada na
+  hora pelo Cloudinary; a URL original continua intacta nos dados e no
+  app. O único `<video>` do portal é o da matéria (`app.js`, `viewPost`);
+  a página `/videos` só usa cartões (capa via `videoThumb`).
+- **Subtítulo duplicado em `/premium` (cosmético)**: "Suba de nível mais
+  rápido e navegue sem anúncios." aparecia no topo e novamente abaixo de
+  "Escolha seu plano" — a segunda ocorrência foi removida (o `h2` manteve
+  o espaçamento).
+- **Testes**: novo `tests/portal/video-web.test.mjs` (4 testes) + teste de
+  unicidade do subtítulo em `premium.test.mjs`. Portal 284/284, Worker
+  174/174. Sem alteração no Worker — nenhum deploy manual necessário.

@@ -20,6 +20,21 @@ export function videoThumb(url, second = 1) {
   return out.replace(/\.[A-Za-z0-9]+$/, '') + '.jpg';
 }
 
+// URL de reprodução do vídeo na web: o app grava vídeos em HEVC (hvc1) no
+// Cloudinary e o Chrome não decodifica HEVC — o player ficava em 0:00 com
+// "Não foi possível abrir a mídia". Na web pedimos a variante H.264
+// (transformação `vc_h264`), que o Cloudinary gera na hora; a URL original
+// continua intacta nos dados e no app. Só vídeos .mp4 do Cloudinary mudam.
+export function webVideoUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  if (!/^https:\/\/res\.cloudinary\.com\//i.test(url) || !url.includes('/video/upload/')) return url;
+  const [noQuery, ...rest] = url.split('?');
+  if (!/\.mp4$/i.test(noQuery)) return url;
+  if (/\/video\/upload\/[^/]*vc_h264/.test(noQuery)) return url;
+  const out = noQuery.replace('/video/upload/', '/video/upload/vc_h264/');
+  return rest.length ? out + '?' + rest.join('?') : out;
+}
+
 // ── Conversão de valores do Firestore ───────────────────────────────────────
 function fromValue(v) {
   if (!v) return null;
@@ -56,7 +71,7 @@ export function toPost(raw) {
     caption: (raw.capaLegenda || '').trim(),
     coverRatio: typeof raw.capaAspectRatio === 'number' ? raw.capaAspectRatio : null,
     gallery: Array.isArray(raw.galeria) ? raw.galeria.filter(Boolean) : [],
-    video: raw.videoUrl || '',
+    video: webVideoUrl(raw.videoUrl || ''),
     author: raw.autorNome || '',
     publishedAt: raw.publicadoEm || raw.criadoEm || null,
     updatedAt: raw.atualizadoEm || null,
