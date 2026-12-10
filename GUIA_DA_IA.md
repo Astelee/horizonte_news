@@ -817,8 +817,28 @@ Auditoria comparativa completa em `AUDITORIA_PARIDADE_2026-12-09.md`
   em `AUDITORIA_PARIDADE_2026-12-09.md`, seção Etapa 4; as regras de
   `comment_reports` precisam ser publicadas manualmente no Console),
   notificações, favoritos (só local, como o app), configurações,
-  atendimento, Premium, check-in dedicado (Etapa 5). "Horizonte Agora" e
-  "Eventos" são stubs ("Em breve") no próprio app — não criar equivalente web.
+  atendimento, Premium, check-in dedicado (Etapa 5 — entregue: central de
+  notificações com sino no cabeçalho, favoritos em `localStorage`,
+  check-in com calendário/marcos/cofre de recompensas, chat de suporte,
+  telas Premium e Minha assinatura, configurações e página `/mais-lidas` —
+  detalhes em `AUDITORIA_PARIDADE_2026-12-09.md`, seção Etapa 5).
+  "Horizonte Agora" e "Eventos" são stubs ("Em breve") no próprio app —
+  não criar equivalente web. Histórico de leitura não existe nem no app
+  (as estatísticas vivem no perfil) — não criar tela de histórico.
+- Cada tela nova da Etapa 5 vive num módulo próprio em
+  `public/portal/js/` (`notifications.js`, `favorites.js`, `checkin.js`,
+  `support.js`, `premium.js`, `settings.js`, `mostread.js`) com o CSS
+  exportado e injetado na primeira montagem (`<style id="<modulo>-css">`,
+  CSP permite `style-src 'unsafe-inline'`); as rotas ficam em `app.js`
+  (`viewNotifications`, `viewFavorites`, `viewCheckin`, `viewSupport`,
+  `viewPremium`, `viewSubscription`, `viewSettings`, `viewMostRead`) e os
+  itens do drawer voltaram à ordem do app em `drawer-model.js`.
+- Travas honestas da Etapa 5 (não contornar): recuperação de check-in de
+  não-Premium exige anúncio no app — o portal nunca chama
+  `/v1/xp/checkin/recover` para não-assinante; o portal não tem push web
+  (configurações não tem interruptor falso — os alertas chegam pelo app);
+  compra/cancelamento Premium só no app/Google Play (o portal só exibe e
+  redireciona); favoritos são só locais (`hn:favorites`).
 
 # 24. Segurança, backend e auditoria (nov/2026)
 

@@ -49,11 +49,16 @@ export function imgUrl(url, w) {
 }
 const isCdn = (u) => u.includes('res.cloudinary.com') && (u.includes(UP) || VTHUMB.test(u));
 
+// Economia de dados (Configurações — 'hn:data_saver'): imagens menores.
+// Lido a cada chamada para respeitar a preferência sem recarregar a página.
+const dataSaverOn = () => { try { return localStorage.getItem('hn:data_saver') === '1'; } catch { return false; } };
+
 export function picture(url, alt, { w = 800, sizes = '100vw', eager = false, ratio } = {}) {
   if (!url) return `<div class="ph" role="img" aria-label="${esc(alt)}"><img src="${CONFIG.logo}" alt="" width="64" height="64"></div>`;
-  const srcset = isCdn(url) ? [400, 800, 1200].map((n) => `${imgUrl(url, n)} ${n}w`).join(', ') : '';
+  const width = dataSaverOn() ? Math.min(w, 400) : w;
+  const srcset = isCdn(url) ? (dataSaverOn() ? [400] : [400, 800, 1200]).map((n) => `${imgUrl(url, n)} ${n}w`).join(', ') : '';
   const style = ratio ? ` style="aspect-ratio:${ratio}"` : '';
-  return `<img src="${esc(imgUrl(url, w))}"${srcset ? ` srcset="${esc(srcset)}" sizes="${sizes}"` : ''} alt="${esc(alt)}"`
+  return `<img src="${esc(imgUrl(url, width))}"${srcset ? ` srcset="${esc(srcset)}" sizes="${sizes}"` : ''} alt="${esc(alt)}"`
     + ` ${eager ? 'fetchpriority="high" loading="eager"' : 'loading="lazy"'} decoding="async"${style}>`;
 }
 

@@ -22,22 +22,28 @@ test('logado: selos Nv. e fogo, e "Entrar" some do menu', () => {
   assert.deepEqual(m.sections.map((s) => s.title), ['Menu Principal', 'Suporte']);
 });
 
-test('logado: rotas reais do portal (check-in e Mais Lidas mapeados)', () => {
+test('logado: rotas reais do portal, na ordem do app (Etapa 5)', () => {
   const m = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
-  assert.deepEqual(labels(m), ['Início', 'Meu Perfil', 'Pet', 'Check-in Diário', 'Ranking', 'Pesquisar', 'Mais Lidas', 'Atendimento']);
+  assert.deepEqual(labels(m), ['Início', 'Meu Perfil', 'Pet', 'Check-in Diário', 'Ranking', 'Notícias Salvas', 'Pesquisar', 'Mais Lidas', 'Atendimento', 'Fale Conosco', 'Configurações']);
   assert.equal(item(m, 'pet').href, '/pets'); // Pet existe no portal desde a etapa "Pets no portal"
   assert.equal(item(m, 'pet').icon, 'paw');
-  assert.equal(item(m, 'checkin').href, '/perfil'); // check-in fica em /perfil
-  assert.equal(item(m, 'mais-lidas').href, '/');   // home mostra "Mais acessadas"
-  assert.equal(item(m, 'atendimento').href, '/contato');
+  assert.equal(item(m, 'checkin').href, '/check-in'); // tela dedicada (Etapa 5)
+  assert.equal(item(m, 'favoritos').href, '/favoritos'); // só local, como no app
+  assert.equal(item(m, 'mais-lidas').href, '/mais-lidas'); // página dedicada (Etapa 5)
+  assert.equal(item(m, 'atendimento').href, '/atendimento'); // chat de suporte (Etapa 5)
+  assert.equal(item(m, 'fale-conosco').href, '/contato');
+  assert.equal(item(m, 'configuracoes').href, '/configuracoes');
   assert.equal(item(m, 'ranking').href, '/ranking');
   assert.equal(item(m, 'busca').href, '/busca');
 });
 
-test('omitidos: Notícias Salvas, Configurações, Fale Conosco e Administração', () => {
+test('omitidos: só Administração (Etapa 5 devolveu os demais itens)', () => {
   const m = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
-  for (const gone of ['Notícias Salvas', 'Configurações', 'Fale Conosco', 'Administração', 'Admin']) {
+  for (const gone of ['Administração', 'Admin']) {
     assert.ok(!labels(m).includes(gone), gone);
+  }
+  for (const back of ['Notícias Salvas', 'Configurações', 'Fale Conosco']) {
+    assert.ok(labels(m).includes(back), back); // telas da Etapa 5
   }
   assert.ok(labels(m).includes('Pet')); // Pet NÃO é mais omitido: existe em /pets
   assert.equal(m.sections.length, 2); // só Menu Principal e Suporte
@@ -61,12 +67,17 @@ test('item ativo corresponde ao caminho (empate de rota fica com o primeiro item
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/ranking' }).activeId, 'ranking');
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/pets' }).activeId, 'pet');
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/busca' }).activeId, 'busca');
-  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/contato' }).activeId, 'atendimento');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/atendimento' }).activeId, 'atendimento');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/contato' }).activeId, 'fale-conosco');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/check-in' }).activeId, 'checkin');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/favoritos' }).activeId, 'favoritos');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/mais-lidas' }).activeId, 'mais-lidas');
+  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/configuracoes' }).activeId, 'configuracoes');
   const perfil = buildDrawerModel({ user: USER, xp: XP30, path: '/perfil' });
-  assert.equal(perfil.activeId, 'perfil'); // Meu Perfil vence o empate com Check-in
+  assert.equal(perfil.activeId, 'perfil');
   assert.equal(item(perfil, 'checkin').active, false);
   const home = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
-  assert.equal(home.activeId, 'inicio'); // Início vence o empate com Mais Lidas
+  assert.equal(home.activeId, 'inicio');
   assert.equal(item(home, 'mais-lidas').active, false);
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/categoria/horizonte' }).activeId, null);
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/ranking/' }).activeId, 'ranking'); // barra final

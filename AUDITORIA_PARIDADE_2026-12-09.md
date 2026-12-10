@@ -377,3 +377,92 @@ existentes — nada de coleção paralela. Nada do que já existia foi removido.
 - **Testes**: `tests/portal/comments.test.mjs` (helpers puros + guardas de
   escrita) e `security.test.mjs` (comments.js); regras de denúncia em
   `tests/firestore_rules/rules_hardening.test.js` (emulador — ver CI).
+
+## Etapa 5 — demais telas (2026-12-09, PR a abrir)
+
+Fecha o §4 (demais telas): notificações, favoritos, check-in dedicado,
+atendimento, Premium, configurações e `/mais-lidas`. Nada do que já existia
+foi removido; o drawer logado voltou à ordem do app. Sem Worker novo e sem
+mudança de regras — todos os endpoints e coleções já existiam.
+
+- **Notificações** (`notifications.js`, `/notificacoes`): mesma coleção
+  `notifications` do app (query `recipientUserId`, ordem por `createdAt`
+  desc, limite 100), em tempo real; marca tudo como lido ao abrir (como o
+  app) + botão "Marcar tudo como lido"; linha do atendimento no topo quando
+  há não-lidas (`support_conversations/{uid}.unreadUser`); tocar abre a
+  matéria com o deep-link `?c=<comment>&r=<reply>` da Etapa 4. Sino no
+  cabeçalho (`#nbell`, `initNotificationBell`) com badge de não-lidas
+  (notificações + atendimento, como o `NotificationBell` do app). Adaptação:
+  o tile usa foto ou iniciais, sem aura/nome estilizado (o `avatarHtml` de
+  `auth-ui.js` não é importável em Node).
+- **Favoritos** (`favorites.js`, `/favoritos`): só locais, como o app
+  (`localStorage`, chave `hn:favorites`, snapshots `{id, title, summary,
+  category, cover, publishedAt, author}` — nunca conteúdo integral); botão
+  de marcador na matéria (`.favslot`, pintado via `favoriteButtonHtml` +
+  `toggleFavoriteForPost`); lista com `row()`, remover por item, estado
+  vazio com os textos do app. Sem backend, sem login.
+- **Check-in** (`checkin.js`, `/check-in`): herói (sequência, "DIAS
+  SEGUIDOS", recorde, progresso até o próximo marco), calendário mensal
+  (de `users_xp/{uid}/checkins/{yyyy-MM-dd}`, estados done/recovered/
+  today/missed/future/beforeStart, navegação de mês), botão de check-in
+  (`POST /v1/xp/checkin`, já existia), banner de recuperáveis e trilha de
+  progresso; cofre com as 8 recompensas do catálogo exato
+  (`checkin_rewards_config.dart`, marcos 3/5/7/10/14/18/24/último dia do
+  mês, último marco dinâmico por calendário real) com arte em canvas
+  simplificada e equipar via `users_xp.equippedCheckinRewardId` (campo
+  fora de `xpProtectedKeys()`, sem mudança de regras; trava de desbloqueio
+  client-side igual à do app). Recuperação: Premium recupera na hora via
+  `POST /v1/xp/checkin/recover` (só dia passado do mês atual, +10 XP, sem
+  bônus); não-Premium NUNCA chama o endpoint — o app exige anúncio
+  recompensado, que não existe na web, então o portal explica e aponta
+  para o app/Premium. O perfil ganhou o link "Ver calendário, marcos e
+  recompensas →".
+- **Atendimento** (`support.js`, `/atendimento`): mesma estrutura do app
+  (`support_conversations/{uid}` + `messages/{id}`), lado usuário apenas;
+  batch exato do `SupportChatService` (mensagem + resumo da conversa no
+  mesmo batch, `unreadAgent` +1, `status: open`, `awaitingReply: true`) e
+  push via `POST /v1/notify/support {conversationId, messageId}` (contrato
+  confirmado no Worker — `notify.js` lê a mensagem e monta o texto);
+  seletor de categoria na primeira mensagem (5 categorias do app);
+  boas-vindas e fora de horário de `support_config/public` (9h–18h seg–sex
+  por padrão); responder com citação, copiar, "Enviando"/"Falha ao enviar"
+  + tentar de novo, limpar conversa (só esconde para o usuário),
+  marcar lidas ao abrir. Mensagens imutáveis (regras): o portal só
+  atualiza o documento da conversa. Divergências registradas: a nota de
+  fora de horário aparece sempre que fora do horário (o app só mostra
+  após um envio, 1x a cada 6h); sem paginação de mensagens antigas e sem
+  rascunho persistido (o app tem); sem o toggle de prévia do push.
+- **Premium** (`premium.js`, `/premium` e `/minha-assinatura`): planos com
+  os dados exatos do app (PRO R$ 14,99/mês, 2x XP; ULTRA R$ 39,99/mês,
+  8x XP; features e tabela comparativa copiadas; preços apresentados como
+  preço da Google Play); banner de assinante ativo; CTA "Assinar pelo
+  aplicativo" (o portal não vende — compra/cancelamento só no app/Google
+  Play); `/minha-assinatura` lê `POST /v1/billing/status` (plano, estado,
+  início, vencimento, renovação, cancelamento, carência, espera, concessão
+  manual) com fallback para os campos de `users_xp` e botão "Gerenciar
+  assinatura" para a Play.
+- **Configurações** (`settings.js`, `/configuracoes`): seções do app —
+  Conta (nome/ID/idade linkam para `/perfil`, sem duplicar os editores),
+  Notificações (SEM interruptor falso: o portal não tem push web — linha
+  informativa + "Baixar o app"), Dados e armazenamento (Economia de dados
+  `hn:data_saver` — real: `picture()` limita a 400 px; Reprodução
+  automática `hn:autoplay` always/wifi/never — real: o carrossel respeita;
+  Limpar dados em cache — apaga só as `hn:*` do sessionStorage, nunca
+  favoritos nem login), Sobre (Termos, Privacidade, Versão 1.0.1), Sessão
+  (Sair com confirmação; Excluir conta linka para `/perfil`).
+- **Mais Lidas** (`mostread.js`, `/mais-lidas`): ranking dedicado com
+  `fetchMostReadWithViews(20)` (novo em `api.js`, caminho REST de
+  `post_views` orderBy `totalViews` + batchGet — o Worker `tipo=mais`
+  devolve no máximo 6 sem contagem); coroa no 1º, medalhas ouro/prata/
+  bronze no Top 3; comentários por post somados como no app (raízes + Σ
+  `repliesCount`), preenchidos de forma progressiva.
+- **Histórico/estatísticas**: sem tela dedicada — não existe nem no app
+  (as estatísticas vivem no perfil, já espelhado). Nada criado.
+- **Sem Worker novo**: `/v1/xp/checkin`, `/v1/xp/checkin/recover`,
+  `/v1/notify/support` e `/v1/billing/status` já existiam.
+- **Testes**: 7 módulos novos com testes próprios (notificações 13,
+  favoritos 16, check-in 20, suporte 18, Premium 15, configurações 11,
+  mais lidas 10) + `tests/portal/etapa5.test.mjs` (integração: rotas,
+  drawer, sino, favoritar na matéria, economia de dados, autoplay, guardas
+  de segurança dos módulos novos) + `drawer.test.mjs` atualizado (ordem do
+  app). Portal 279/279, Worker 174/174.

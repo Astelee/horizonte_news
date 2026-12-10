@@ -53,6 +53,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 .ibtn{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;transition:border-color .2s,box-shadow .2s}
 .ibtn:hover,.ibtn[aria-expanded="true"]{border-color:var(--or);box-shadow:0 0 14px var(--glow)}
 .ibtn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+/* Sino de notificações (Etapa 5): selo de não-lidas, como o NotificationBell do app. */
+#nbell{position:relative;overflow:visible}
+.nbell-badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--or);color:#fff;font-size:.68rem;font-weight:800;line-height:18px;text-align:center;box-shadow:0 0 8px var(--glow)}
+#nbell.has-unread{border-color:var(--or)}
+/* Botão de favoritar na matéria (Etapa 5 — o estilo do botão vive em favorites.js). */
+.favslot{display:flex;margin:10px 0 0}
 .searchbar{display:none;position:absolute;left:0;right:0;top:100%;background:rgba(0,0,0,.95);padding:10px var(--pad);border-bottom:1px solid var(--line)}
 .searchbar.open{display:block}
 .searchbox{display:flex;gap:8px;max-width:560px}
