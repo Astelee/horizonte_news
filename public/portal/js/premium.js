@@ -338,8 +338,7 @@ export async function mountPremiumPage(host) {
     </div>
     ${banner}
     ${courtesy}
-    ${tier === 'none' ? `<h2 class="premium__sub" style="font-size:22px;font-weight:900;color:#fff;margin-bottom:4px">Escolha seu plano</h2>
-    <p class="premium__sub" style="margin-bottom:18px">Suba de nível mais rápido e navegue sem anúncios.</p>` : ''}
+    ${tier === 'none' ? `<h2 class="premium__sub" style="font-size:22px;font-weight:900;color:#fff;margin-bottom:18px">Escolha seu plano</h2>` : ''}
     <div class="premium__grid">
       ${PREMIUM_PLANS.map((p) => planCardHtml(p, { current: p.id === tier })).join('')}
     </div>

@@ -230,3 +230,10 @@ test('premium.js: monta as duas páginas, injeta o CSS e não vende no portal', 
   assert.equal(premiumJs.includes('/v1/billing/purchase'), false);
   assert.equal(premiumJs.includes('/v1/billing/cancel'), false);
 });
+
+// Correção pós-verificação final: o subtítulo do cabeçalho aparecia duas
+// vezes na página (topo e abaixo de "Escolha seu plano") — só uma ocorrência.
+test('mountPremiumPage: subtítulo "Suba de nível mais rápido..." aparece uma única vez no fonte', () => {
+  const occurrences = premiumJs.split('Suba de nível mais rápido e navegue sem anúncios.').length - 1;
+  assert.equal(occurrences, 1);
+});
