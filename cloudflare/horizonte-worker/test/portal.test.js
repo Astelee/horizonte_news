@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/index.js';
-import { createPortalHandler, renderSitemap, renderNewsSitemap, contentToParagraphs, slugify, normalizeCategories, rankingItem } from '../src/portal.js';
+import { createPortalHandler, renderSitemap, renderNewsSitemap, contentToParagraphs, slugify, normalizeCategories, rankingItem, videoThumb } from '../src/portal.js';
 import { fakeFirestore } from './helpers.js';
 
 const TEMPLATE = `<!DOCTYPE html><html lang="pt-BR"><head>
@@ -579,4 +579,50 @@ test('pré-render da categoria: selo de play só no card com vídeo e com capa',
   const { get } = makeList(FEED_DOCS);
   const html = await (await get('/categoria/ceara')).text();
   assert.equal((html.match(/class="play"/g) || []).length, 1);
+});
+
+test('videoThumb: quadro do vídeo Cloudinary (so_1 + .jpg), resto vazio', () => {
+  assert.equal(videoThumb('https://res.cloudinary.com/d/video/upload/v1/e.mp4'), 'https://res.cloudinary.com/d/video/upload/so_1/v1/e.jpg');
+  assert.equal(videoThumb('https://res.cloudinary.com/d/video/upload/v1/e.mp4?x=1'), 'https://res.cloudinary.com/d/video/upload/so_1/v1/e.jpg');
+  assert.equal(videoThumb('https://res.cloudinary.com/d/video/upload/vc_h264/v1/e.mp4', 5), 'https://res.cloudinary.com/d/video/upload/so_5/vc_h264/v1/e.jpg');
+  assert.equal(videoThumb(''), '');
+  assert.equal(videoThumb('https://example.com/video/upload/v1/e.mp4'), '');
+  assert.equal(videoThumb('https://res.cloudinary.com/d/image/upload/v1/e.jpg'), '');
+  assert.equal(videoThumb('https://res.cloudinary.com/d/video/upload/v1/e'), 'https://res.cloudinary.com/d/video/upload/so_1/v1/e.jpg');
+});
+
+test('feed: post só com vídeo usa a thumb do vídeo como capa; sem vídeo e sem capa, capa vazia', async () => {
+  const docs = {
+    ...FEED_DOCS,
+    'noticias/e': { ...POST, titulo: 'E', publicadoEm: D(16), categoria: 'Ceará', capaUrl: '', videoUrl: 'https://res.cloudinary.com/d/video/upload/v1/e.mp4' },
+    'noticias/f': { ...POST, titulo: 'F', publicadoEm: D(15), capaUrl: '', videoUrl: '' },
+  };
+  const { get } = makeFeed(docs);
+  const { posts } = await (await get('?tipo=feed&limit=10')).json();
+  const e = posts.find((p) => p.titulo === 'E');
+  assert.equal(e.capaUrl, 'https://res.cloudinary.com/d/video/upload/so_1/v1/e.jpg');
+  assert.equal(e.videoUrl, 'https://res.cloudinary.com/d/video/upload/v1/e.mp4');
+  const f = posts.find((p) => p.titulo === 'F');
+  assert.equal(f.capaUrl, '');
+  assert.equal(f.videoUrl, '');
+  const b = posts.find((p) => p.titulo === 'B');
+  assert.equal(b.capaUrl, 'https://res.cloudinary.com/demo/image/upload/v1/pasta/capa.jpg'); // capa própria mantida
+});
+
+test('pré-render: post só com vídeo ganha thumb + selo de play; sem vídeo e sem capa, sem imagem e sem selo', async () => {
+  const docs = {
+    ...FEED_DOCS,
+    'noticias/e': { ...POST, titulo: 'E', publicadoEm: D(16), categoria: 'Ceará', capaUrl: '', videoUrl: 'https://res.cloudinary.com/d/video/upload/v1/e.mp4' },
+    'noticias/f': { ...POST, titulo: 'F', publicadoEm: D(15), capaUrl: '', videoUrl: '' },
+  };
+  const { get } = makeList(docs);
+  const home = await (await get('')).text();
+  // 'b' (vídeo + capa) e 'e' (só vídeo) têm selo; 'a' e 'd' têm capa sem vídeo.
+  assert.equal((home.match(/class="play play--sm"/g) || []).length, 2);
+  assert.match(home, /\/materia\/e\//);
+  assert.match(home, /src="https:\/\/res\.cloudinary\.com\/d\/video\/upload\/so_1\/v1\/e\.jpg"/);
+  assert.equal((home.match(/class="row__img"/g) || []).length, 4); // a, b, d, e — 'f' não tem imagem
+  const cat = await (await get('/categoria/ceara')).text();
+  assert.equal((cat.match(/class="play"/g) || []).length, 2); // 'b' e 'e'
+  assert.match(cat, /src="https:\/\/res\.cloudinary\.com\/d\/video\/upload\/so_1\/v1\/e\.jpg"/);
 });
