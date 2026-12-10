@@ -214,6 +214,16 @@ const dateShort = (isoDate) => String(isoDate || '').slice(0, 10);
 
 /** Item da lista de notícias, com a mesma marcação do portal (render.js `row`). */
 const hasVideo = (p) => typeof p?.videoUrl === 'string' && p.videoUrl.trim() !== '';
+
+/** Quadro do vídeo como imagem — mesmo método do app e do portal (api.js
+ *  `videoThumb`): .../video/upload/so_1/.../arq.jpg. Só vídeos do Cloudinary
+ *  geram thumb; qualquer outra URL devolve '' (sem inventar thumbnail). */
+export function videoThumb(url, second = 1) {
+  if (!url || !/^https:\/\/res\.cloudinary\.com\//i.test(url) || !url.includes('/video/upload/')) return '';
+  const noQuery = url.split('?')[0];
+  const out = noQuery.replace('/video/upload/', `/video/upload/so_${second}/`);
+  return out.replace(/\.[A-Za-z0-9]+$/, '') + '.jpg';
+}
 function listRow(p) {
   const url = `/materia/${p.id}/${postSlug(p)}`;
   const img = p.capaUrl
@@ -294,7 +304,7 @@ export function renderCategoryPage({ template, name, slug, posts, host }) {
 const FEED_FIELDS = ['titulo', 'resumo', 'categoria', 'capaUrl', 'capaLegenda', 'capaAspectRatio', 'videoUrl', 'publicadoEm', 'criadoEm', 'autorNome', 'patrocinado', 'patrocinador'];
 const feedItem = (d) => ({
   id: d.id, titulo: d.titulo || '', resumo: d.resumo || '', categoria: typeof d.categoria === 'string' ? d.categoria : '',
-  capaUrl: d.capaUrl || '', capaLegenda: typeof d.capaLegenda === 'string' ? d.capaLegenda : '',
+  capaUrl: d.capaUrl || videoThumb(d.videoUrl) || '', capaLegenda: typeof d.capaLegenda === 'string' ? d.capaLegenda : '',
   capaAspectRatio: typeof d.capaAspectRatio === 'number' ? d.capaAspectRatio : null,
   videoUrl: d.videoUrl || '', publicadoEm: iso(d.publicadoEm) || iso(d.criadoEm), autorNome: d.autorNome || '',
   patrocinado: d.patrocinado === true, patrocinador: d.patrocinado === true ? String(d.patrocinador || '') : '',
