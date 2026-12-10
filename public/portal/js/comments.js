@@ -29,6 +29,7 @@ import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases } f
 import { petInlineHtml, subscriberBadgeHtml, activePremiumTier } from './ranking.js';
 import { paintPetCanvases } from './pets.js';
 import { paintPremiumAvatarCanvases, startPremiumAvatarAnim, activePremiumAvatarFor } from './premium-avatars.js';
+import { startAvatarPhotoCycles } from './avatar-cycle.js';
 import { ACHIEVEMENTS } from './profile-sections.js';
 import { levelTitle, rarityLabel, clampLevel } from './levels.js';
 import { ageOn } from './user-model.js';
@@ -750,6 +751,7 @@ export function mountComments({ postId, postTitle, mountEl }) {
     paintNameCanvases(el);
     paintPremiumAvatarCanvases(el);
     startPremiumAvatarAnim();
+    startAvatarPhotoCycles();
     if (editFocus) {
       const ta = el.querySelector(`[data-edit-id="${CSS.escape(editFocus.id)}"]`);
       if (ta) { ta.focus(); try { ta.setSelectionRange(editFocus.start, editFocus.end); } catch { /* ignora */ } }
@@ -1112,6 +1114,7 @@ export function mountComments({ postId, postTitle, mountEl }) {
     paintNameCanvases(overlay);
     paintPremiumAvatarCanvases(overlay);
     startPremiumAvatarAnim();
+    startAvatarPhotoCycles();
   }
 
   // ── Eventos (delegação) ──────────────────────────────────────────────────
