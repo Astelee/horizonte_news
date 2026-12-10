@@ -57,6 +57,14 @@ export function timeAgo(date, now = new Date()) {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/** Texto do selo de não-lidas do atendimento (FAB + drawer): vermelho, some
+ *  em 0, teto "99+" — igual ao app (o sino do cabeçalho usa "9+", outro
+ *  componente). '' = sem selo. */
+export const formatUnreadBadge = (n) => {
+  const v = Math.max(0, Math.trunc(Number(n) || 0));
+  return v <= 0 ? '' : v > 99 ? '99+' : String(v);
+};
+
 /** Documento do Firestore → notificação (mesmos campos e fallbacks do
  *  AppNotificationModel.fromDoc: 'Alguém', read false, createdAt agora).
  *  Aceita DocumentSnapshot ({ id, data() }), { id, data: {...} } ou um

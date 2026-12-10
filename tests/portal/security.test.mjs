@@ -100,3 +100,25 @@ test('account-delete.js exige login recente ANTES de apagar qualquer coisa', () 
   assert.match(body, /FRESH_LOGIN_MS/);
   assert.match(del, /err\.code = 'requires-recent-login'/);
 });
+
+// Guarda da foto de perfil (item 1): avatar.js é o ÚNICO lugar do portal
+// que escreve em avatarApprovals, e só via sdkHandles (firebase.js continua
+// sem updateDoc/deleteDoc/addDoc — ver o primeiro teste). A foto em si
+// NUNCA é gravada pelo portal: o único photoUrl escrito é a REMOÇÃO
+// (deleteField), que as regras permitem ao dono; a definição de photoUrl
+// só acontece quando o admin aprova (avatarApprovals → users_xp).
+const av = fs.readFileSync(new URL('../../public/portal/js/avatar.js', import.meta.url), 'utf8');
+
+test('avatar.js só escreve em avatarApprovals (pendência) e users_xp (remoção da foto)', () => {
+  const cols = [...av.matchAll(/fsM\.setDoc\(fsM\.doc\(db, '([A-Za-z_]+)'/g)].map((m) => m[1]).sort();
+  assert.deepEqual([...new Set(cols)], ['avatarApprovals', 'users_xp']);
+  assert.equal(/updateDoc|deleteDoc|addDoc|runTransaction/.test(av), false);
+});
+
+test('avatar.js nunca define photoUrl: só remove (deleteField), e a pendência é sempre pending', () => {
+  const photoLines = av.split('\n').filter((l) => l.includes('photoUrl:') && /(set|update)Doc|batch\./.test(l));
+  assert.ok(photoLines.length >= 1, 'a remoção da foto existe');
+  for (const l of photoLines) assert.match(l, /deleteField\(\)/, l);
+  assert.match(av, /status: 'pending'/);
+  assert.match(av, /buildApprovalData\(/);
+});

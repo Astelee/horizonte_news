@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/index.js';
-import { createPortalHandler, renderSitemap, renderNewsSitemap, contentToParagraphs, slugify, normalizeCategories, rankingItem, videoThumb } from '../src/portal.js';
+import { createPortalHandler, renderHomePage, findUrgentPost, isXpEventActive, xpEventConfig, renderSitemap, renderNewsSitemap, contentToParagraphs, slugify, normalizeCategories, rankingItem, videoThumb } from '../src/portal.js';
 import { fakeFirestore } from './helpers.js';
 
 const TEMPLATE = `<!DOCTYPE html><html lang="pt-BR"><head>
@@ -385,11 +385,22 @@ const RANK_DOCS = {
 
 test('rankingItem: projeta só os campos públicos, com fallback de nível e XP', () => {
   assert.deepEqual(rankingItem(RANK_DOCS['users_xp/u1'], 1),
-    { pos: 1, displayName: 'Ana', username: 'ana', level: 12, totalXp: 5000, photoUrl: 'https://img.x/a.jpg', equippedPetId: 'pet_12' });
+    { pos: 1, displayName: 'Ana', username: 'ana', level: 12, totalXp: 5000, photoUrl: 'https://img.x/a.jpg', equippedPetId: 'pet_12', equippedPremiumAvatarId: '' });
   assert.deepEqual(rankingItem(RANK_DOCS['users_xp/u4'], 4),
-    { pos: 4, displayName: 'Davi', username: 'davi', level: null, totalXp: 2000, photoUrl: 'https://img.x/d.jpg', equippedPetId: '' });
+    { pos: 4, displayName: 'Davi', username: 'davi', level: null, totalXp: 2000, photoUrl: 'https://img.x/d.jpg', equippedPetId: '', equippedPremiumAvatarId: '' });
   assert.deepEqual(rankingItem({ displayName: '  ', username: 'x', totalXp: 'muito' }, 2),
-    { pos: 2, displayName: '', username: 'x', level: null, totalXp: 0, photoUrl: '', equippedPetId: '' });
+    { pos: 2, displayName: '', username: 'x', level: null, totalXp: 0, photoUrl: '', equippedPetId: '', equippedPremiumAvatarId: '' });
+});
+
+test('rankingItem: avatar Premium só com assinatura ativa (tier + validade)', () => {
+  const now = Date.now();
+  const base = { displayName: 'P', username: 'p', totalXp: 100, equippedPremiumAvatarId: 'premium_nova_aurora' };
+  assert.equal(rankingItem({ ...base, premiumTier: 'ultra' }, 1, now).equippedPremiumAvatarId, 'premium_nova_aurora');
+  assert.equal(rankingItem({ ...base, premiumTier: 'pro', premiumExpiresAt: new Date(now + 86400000) }, 1, now).equippedPremiumAvatarId, 'premium_nova_aurora');
+  assert.equal(rankingItem({ ...base, premiumTier: 'ultra', premiumExpiresAt: new Date(now - 1000) }, 1, now).equippedPremiumAvatarId, '');
+  assert.equal(rankingItem({ ...base, premiumTier: 'ultra', premiumExpiresAt: { seconds: Math.floor((now - 1000) / 1000) } }, 1, now).equippedPremiumAvatarId, '');
+  assert.equal(rankingItem({ ...base }, 1, now).equippedPremiumAvatarId, '');
+  assert.equal(rankingItem({ ...base, premiumTier: 'none' }, 1, now).equippedPremiumAvatarId, '');
 });
 
 test('ranking: Top 10 por XP desc, ocultos fora, sem vazar uid/e-mail/stats/Premium', async () => {
@@ -409,7 +420,7 @@ test('ranking: Top 10 por XP desc, ocultos fora, sem vazar uid/e-mail/stats/Prem
   assert.equal(JSON.stringify(ranking).includes('achievements'), false);
   assert.equal(JSON.stringify(ranking).includes('ultra'), false);
   assert.equal(JSON.stringify(ranking).includes('u1'), false); // uid não vaza
-  assert.deepEqual(Object.keys(ranking[0]).sort(), ['displayName', 'equippedPetId', 'level', 'photoUrl', 'pos', 'totalXp', 'username']);
+  assert.deepEqual(Object.keys(ranking[0]).sort(), ['displayName', 'equippedPetId', 'equippedPremiumAvatarId', 'level', 'photoUrl', 'pos', 'totalXp', 'username']);
   assert.deepEqual(queries.at(-1), ['users_xp', { orderBy: 'totalXp', limit: 120 }]);
 });
 
@@ -573,6 +584,50 @@ test('pré-render da home: selo de play só no item com vídeo e com capa', asyn
   // 'b' tem videoUrl + capa → 1 selo play--sm; 'a' e 'd' não têm vídeo.
   assert.equal((html.match(/class="play play--sm"/g) || []).length, 1);
   assert.match(html, /\/materia\/b\//);
+});
+
+test('pré-render da home: banner de plantão quando há notícia urgente entre as 12', async () => {
+  const docs = {
+    ...FEED_DOCS,
+    'noticias/u': { ...POST, titulo: 'Urgente agora', publicadoEm: D(21), categoria: 'Urgente' },
+  };
+  const { get } = makeList(docs);
+  const html = await (await get('')).text();
+  assert.match(html, /class="breaking-banner"/);
+  assert.match(html, /PLANTÃO · URGENTE/);
+  assert.match(html, /Urgente agora/);
+  assert.match(html, /\/materia\/u\//);
+});
+
+test('pré-render da home: sem notícia urgente, sem banner de plantão', async () => {
+  const { get } = makeList(FEED_DOCS);
+  const html = await (await get('')).text();
+  assert.equal(html.includes('breaking-banner'), false);
+});
+
+test('findUrgentPost/isXpEventActive (Worker): mesmas regras do portal', () => {
+  const posts = [{ categoria: 'Horizonte' }, { categoria: 'Plantão' }, { categoria: 'Urgente' }];
+  assert.equal(findUrgentPost(posts).categoria, 'Plantão');
+  assert.equal(findUrgentPost([{ categoria: 'plantao' }]), null); // sem acento não casa
+  assert.equal(findUrgentPost([]), null);
+  const now = Date.parse('2026-12-06T12:00:00Z');
+  assert.equal(isXpEventActive({ xpEventEnabled: true, xpEventMultiplier: 3, xpEventStartsAt: new Date('2026-12-06T00:00:00Z'), xpEventEndsAt: new Date('2026-12-07T00:00:00Z') }, now), true);
+  assert.equal(isXpEventActive({ xpEventEnabled: false }, now), false);
+  assert.equal(isXpEventActive({ xpEventEnabled: true, xpEventEndsAt: new Date('2026-12-06T00:00:00Z') }, now), false);
+  assert.equal(xpEventConfig({ xpEventMultiplier: 9 }).multiplier, 3);
+});
+
+test('renderHomePage: banner de evento de XP quando ativo; some quando desligado', () => {
+  const posts = [{ id: 'a', titulo: 'A', categoria: 'Pacajus', publicadoEm: new Date('2026-12-05T20:00:00Z') }];
+  const nowMs = Date.parse('2026-12-06T12:00:00Z');
+  const active = renderHomePage({ template: TEMPLATE, posts, host: 'horizontenews.app.br', xpEvent: { xpEventEnabled: true, xpEventMultiplier: 2, xpEventStartsAt: new Date('2026-12-06T00:00:00Z'), xpEventEndsAt: new Date('2026-12-07T00:00:00Z') }, nowMs });
+  assert.match(active, /class="xp-event-banner"/);
+  assert.match(active, /XP EM DOBRO ATIVO!/);
+  assert.match(active, /ganhar 2x XP — até /); // texto do "até" depende do fuso local (hoje/amanhã/meia-noite)
+  const off = renderHomePage({ template: TEMPLATE, posts, host: 'horizontenews.app.br', xpEvent: { xpEventEnabled: false }, nowMs });
+  assert.equal(off.includes('xp-event-banner'), false);
+  const urgent = renderHomePage({ template: TEMPLATE, posts: [{ id: 'u', titulo: 'U', categoria: 'Urgente', publicadoEm: new Date('2026-12-06T10:00:00Z') }], host: 'horizontenews.app.br', nowMs });
+  assert.match(urgent, /class="breaking-banner"/);
 });
 
 test('pré-render da categoria: selo de play só no card com vídeo e com capa', async () => {

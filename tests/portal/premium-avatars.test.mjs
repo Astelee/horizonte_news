@@ -1,0 +1,154 @@
+// Testes dos avatares Premium do portal (item 1 — paridade site↔app).
+// Cobre o catálogo (22 defs, espelho de premium_avatars_config.dart), a
+// trava por tier, equipar/desequipar, o modelo da galeria e a arte em
+// canvas (contexto 2D falso, como tests/portal/pets-art.test.mjs).
+// Rodar:  TZ=America/Fortaleza node --test tests/portal/premium-avatars.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  PREMIUM_AVATARS, premiumAvatarByKey, premiumAvatarById, canEquipPremiumAvatar,
+  activePremiumAvatarFor, equipPremiumAvatar, buildPremiumAvatarsModel,
+  drawPremiumAvatarMotif, renderPremiumAvatarCanvas, premiumAvatarCanvasHtml,
+  paintPremiumAvatarCanvases,
+} from '../../public/portal/js/premium-avatars.js';
+
+const proXp = { premiumTier: 'pro' }; // sem expiração = ativo
+const ultraXp = { premiumTier: 'ultra', premiumExpiresAt: '2999-01-01T00:00:00Z' };
+const expiredXp = { premiumTier: 'pro', premiumExpiresAt: '2020-01-01T00:00:00Z' };
+const freeXp = { premiumTier: 'none' };
+
+// ── Catálogo ────────────────────────────────────────────────────────────────
+test('catálogo: 22 avatares (6 PRO + 16 ULTRA), chaves únicas, gradiente e motivo', () => {
+  assert.equal(PREMIUM_AVATARS.length, 22);
+  assert.equal(PREMIUM_AVATARS.filter((a) => a.minTier === 'pro').length, 6);
+  assert.equal(PREMIUM_AVATARS.filter((a) => a.minTier === 'ultra').length, 16);
+  const keys = PREMIUM_AVATARS.map((a) => a.key);
+  assert.equal(new Set(keys).size, 22);
+  for (const a of PREMIUM_AVATARS) {
+    assert.match(a.key, /^premium_/);
+    assert.equal(typeof a.id, 'string');
+    assert.ok(a.name.length > 0, a.key);
+    assert.ok(a.description.length > 0, a.key);
+    assert.equal(a.gradient.length, 2, a.key);
+    for (const c of a.gradient) assert.match(c, /^#[0-9A-Fa-f]{6}$/, a.key);
+    assert.match(a.accent, /^#[0-9A-Fa-f]{6}$/, a.key);
+    assert.equal(typeof a.motif, 'string');
+  }
+  assert.equal(premiumAvatarByKey('premium_nova_aurora')?.id, 'novaAurora');
+  assert.equal(premiumAvatarById('coroaImperial')?.key, 'premium_coroa_imperial');
+  assert.equal(premiumAvatarByKey('premium_inexistente'), null);
+});
+
+// ── Trava por tier ──────────────────────────────────────────────────────────
+test('canEquipPremiumAvatar: PRO equipa os 6 da coleção original; ULTRA, os 22', () => {
+  const pro = premiumAvatarByKey('premium_nova_aurora');
+  const ultra = premiumAvatarByKey('premium_coroa_imperial');
+  assert.equal(canEquipPremiumAvatar(pro, 'pro'), true);
+  assert.equal(canEquipPremiumAvatar(pro, 'ultra'), true);
+  assert.equal(canEquipPremiumAvatar(ultra, 'pro'), false);
+  assert.equal(canEquipPremiumAvatar(ultra, 'ultra'), true);
+  assert.equal(canEquipPremiumAvatar(pro, 'none'), false);
+  assert.equal(canEquipPremiumAvatar(ultra, 'none'), false);
+  assert.equal(canEquipPremiumAvatar(null, 'ultra'), false);
+  assert.equal(canEquipPremiumAvatar(pro, 'invalido'), false);
+});
+
+test('activePremiumAvatarFor: só equipado + assinatura ativa + tier suficiente', () => {
+  assert.equal(activePremiumAvatarFor({ equippedKey: 'premium_nova_aurora', xp: proXp })?.id, 'novaAurora');
+  assert.equal(activePremiumAvatarFor({ equippedKey: 'premium_coroa_imperial', xp: ultraXp })?.id, 'coroaImperial');
+  assert.equal(activePremiumAvatarFor({ equippedKey: 'premium_coroa_imperial', xp: proXp }), null); // ULTRA com PRO
+  assert.equal(activePremiumAvatarFor({ equippedKey: 'premium_nova_aurora', xp: expiredXp }), null); // expirado
+  assert.equal(activePremiumAvatarFor({ equippedKey: 'premium_nova_aurora', xp: freeXp }), null);
+  assert.equal(activePremiumAvatarFor({ equippedKey: 'premium_inexistente', xp: ultraXp }), null);
+  assert.equal(activePremiumAvatarFor({ equippedKey: null, xp: ultraXp }), null);
+  assert.equal(activePremiumAvatarFor({ equippedKey: 'premium_nova_aurora', tier: 'pro' })?.id, 'novaAurora');
+  assert.equal(activePremiumAvatarFor({ equippedKey: 'premium_nova_aurora', tier: 'none' }), null);
+});
+
+// ── Equipar / desequipar ────────────────────────────────────────────────────
+test('equipPremiumAvatar: grava a chave; desequipar grava null; bloqueado e desconhecido lançam', async () => {
+  const saved = [];
+  const save = async (uid, key) => saved.push([uid, key]);
+  assert.equal(await equipPremiumAvatar({ key: 'premium_nova_aurora', tier: 'pro', uid: 'u1', save }), 'premium_nova_aurora');
+  assert.deepEqual(saved, [['u1', 'premium_nova_aurora']]);
+  assert.equal(await equipPremiumAvatar({ key: null, tier: 'pro', uid: 'u1', save }), null);
+  assert.deepEqual(saved.at(-1), ['u1', null]);
+  await assert.rejects(() => equipPremiumAvatar({ key: 'premium_coroa_imperial', tier: 'pro', uid: 'u1', save }), /avatar-locked/);
+  await assert.rejects(() => equipPremiumAvatar({ key: 'premium_inexistente', tier: 'ultra', uid: 'u1', save }), /avatar-unknown/);
+  await assert.rejects(() => equipPremiumAvatar({ key: 'premium_nova_aurora', tier: 'ultra', uid: '', save }), /no-user/);
+});
+
+// ── Modelo da galeria ───────────────────────────────────────────────────────
+test('buildPremiumAvatarsModel: 22 itens, trava e equipado por item, banner por tier', () => {
+  const free = buildPremiumAvatarsModel({ tier: 'none', equippedKey: null });
+  assert.equal(free.items.length, 22);
+  assert.equal(free.items.every((i) => i.canEquip === false), true);
+  assert.match(free.banner.title, /Exclusivo/);
+  const pro = buildPremiumAvatarsModel({ tier: 'pro', equippedKey: 'premium_nova_aurora' });
+  assert.equal(pro.items.filter((i) => i.canEquip).length, 6);
+  assert.equal(pro.items.find((i) => i.def.key === 'premium_nova_aurora').isEquipped, true);
+  assert.match(pro.banner.subtitle, /ULTRA/);
+  const ultra = buildPremiumAvatarsModel({ tier: 'ultra', equippedKey: 'premium_coroa_imperial' });
+  assert.equal(ultra.items.filter((i) => i.canEquip).length, 22);
+  assert.equal(ultra.items.find((i) => i.def.key === 'premium_coroa_imperial').isEquipped, true);
+  assert.match(ultra.banner.title, /ULTRA/);
+});
+
+// ── Arte em canvas ──────────────────────────────────────────────────────────
+function fakeCtx() {
+  const calls = [];
+  const gradient = { addColorStop(...args) { calls.push(['addColorStop', ...args]); } };
+  const methods = ['save', 'restore', 'translate', 'scale', 'rotate',
+    'beginPath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo',
+    'arc', 'closePath', 'fill', 'stroke', 'clip', 'clearRect', 'setTransform',
+    'fillRect', 'strokeRect', 'ellipse'];
+  const g = { calls };
+  for (const m of methods) g[m] = (...args) => { calls.push([m, ...args]); };
+  g.createLinearGradient = (...args) => { calls.push(['createLinearGradient', ...args]); return gradient; };
+  g.createRadialGradient = (...args) => { calls.push(['createRadialGradient', ...args]); return gradient; };
+  return g;
+}
+const fakeCanvas = (ctx) => ({ width: 0, height: 0, style: {}, getContext: (k) => (k === '2d' ? ctx : null) });
+
+test('drawPremiumAvatarMotif: não lança para os 22 motivos e desenha algo', () => {
+  for (const def of PREMIUM_AVATARS) {
+    const g = fakeCtx();
+    assert.doesNotThrow(() => drawPremiumAvatarMotif(g, def, 0.3), def.key);
+    assert.ok(g.calls.length > 3, `${def.key}: esperava chamadas de desenho`);
+  }
+  assert.doesNotThrow(() => drawPremiumAvatarMotif(fakeCtx(), { gradient: ['#000000', '#FFFFFF'], accent: '#FF0000', motif: 'inexistente' }, 0));
+});
+
+test('renderPremiumAvatarCanvas: dimensiona o canvas e desenha fundo + motivo', () => {
+  const ctx = fakeCtx();
+  const cv = fakeCanvas(ctx);
+  const def = premiumAvatarByKey('premium_fenix_eletrica');
+  renderPremiumAvatarCanvas(cv, def, { size: 96, time: 0 });
+  assert.equal(cv.width, 96);
+  assert.equal(cv.height, 96);
+  assert.equal(cv.style.width, '96px');
+  assert.ok(ctx.calls.some(([m]) => m === 'createRadialGradient'));
+  assert.ok(ctx.calls.length > 10);
+  renderPremiumAvatarCanvas(null, def); // sem canvas: não lança
+  renderPremiumAvatarCanvas(cv, null); // sem def: não lança
+});
+
+test('premiumAvatarCanvasHtml: marca o canvas com a chave e o tamanho', () => {
+  const def = premiumAvatarByKey('premium_lobo_espectral');
+  const html = premiumAvatarCanvasHtml(def, 60);
+  assert.match(html, /data-premium-avatar="premium_lobo_espectral"/);
+  assert.match(html, /data-premium-size="60"/);
+  assert.equal(premiumAvatarCanvasHtml(null), '');
+});
+
+test('paintPremiumAvatarCanvases: pinta os canvas marcados e ignora chave desconhecida', () => {
+  const ctxA = fakeCtx(), ctxB = fakeCtx();
+  const cvA = { ...fakeCanvas(ctxA), dataset: { premiumAvatar: 'premium_nova_aurora', premiumSize: '96' } };
+  const cvB = { ...fakeCanvas(ctxB), dataset: { premiumAvatar: 'premium_inexistente', premiumSize: '96' } };
+  const root = { querySelectorAll: (sel) => (sel === 'canvas[data-premium-avatar]' ? [cvA, cvB] : []) };
+  paintPremiumAvatarCanvases(root);
+  assert.ok(ctxA.calls.length > 10);
+  assert.equal(ctxB.calls.length, 0);
+  paintPremiumAvatarCanvases(null); // sem root: não lança
+  paintPremiumAvatarCanvases({}); // sem querySelectorAll: não lança
+});

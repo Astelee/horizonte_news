@@ -28,9 +28,16 @@ import { activateAuras } from './aura.js';
 import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases } from './name-style.js';
 import { petInlineHtml, subscriberBadgeHtml, activePremiumTier } from './ranking.js';
 import { paintPetCanvases } from './pets.js';
+import { paintPremiumAvatarCanvases, activePremiumAvatarFor } from './premium-avatars.js';
 import { ACHIEVEMENTS } from './profile-sections.js';
 import { levelTitle, rarityLabel, clampLevel } from './levels.js';
 import { ageOn } from './user-model.js';
+
+// Chave do avatar Premium vigente de um doc users_xp. Nos comentários, o
+// doc do comentário só guarda a chave gravada na publicação
+// (userEquippedPremiumAvatarId) — sem tier/expiração: aí ela é exibida
+// direto (o app faz igual), validada só contra o catálogo em avatarHtml.
+const pavKey = (d) => activePremiumAvatarFor({ equippedKey: d?.equippedPremiumAvatarId, xp: d })?.key || null;
 
 export const COMMENT_COOLDOWN_MS = 10000; // igual às regras (10 s entre envios)
 export const COMMENT_LIST_LIMIT = 50;      // igual ao app (limit 50 na lista)
@@ -550,7 +557,7 @@ function tileHtml(state, doc, parentId) {
   // "Enviando…" (nunca finge que foi publicado — ver docSnap).
   const pending = doc.pending === true;
   return `<article class="cm-tile${hidden ? ' cm-hidden-tile' : ''}${parentId ? ' cm-tile--reply' : ''}${pending ? ' cm-pending' : ''}${state.highlight?.commentId === doc.id && !parentId ? ' cm-highlight' : ''}" data-comment-id="${esc(doc.id)}" data-parent-id="${esc(parentId || '')}"${parentId ? ` data-reply-id="${esc(doc.id)}"` : ''}>
-    <button type="button" class="cm-avatar" data-action="open-profile" data-user-id="${esc(d.userId)}" aria-label="Ver perfil de ${esc(d.userName || 'Anônimo')}">${avatarHtml({ level, size: parentId ? 28 : 36, photoUrl, name: d.userName })}</button>
+    <button type="button" class="cm-avatar" data-action="open-profile" data-user-id="${esc(d.userId)}" aria-label="Ver perfil de ${esc(d.userName || 'Anônimo')}">${avatarHtml({ level, size: parentId ? 28 : 36, photoUrl, name: d.userName, premiumAvatarId: d.userEquippedPremiumAvatarId || null })}</button>
     <div class="cm-tile-body">
       <div class="cm-head">
         <div class="cm-head-id">${authorNameHtml({ doc, live, isOwn })}</div>
@@ -586,7 +593,7 @@ function composerHtml(state) {
   const mine = state.myXp || {};
   const level = clampLevel(mine.level ?? 1);
   return `${state.replyingTo ? `<div class="cm-replying"><span aria-hidden="true">↩</span><span>Respondendo a @${esc(state.replyingTo.username || state.replyingTo.userName)}</span><button type="button" data-action="cancel-reply" aria-label="Cancelar resposta">×</button></div>` : ''}
-  <div class="cm-input-row">${avatarHtml({ level, size: 36, photoUrl: mine.photoUrl, name: displayNameOf(state.user, mine) })}
+  <div class="cm-input-row">${avatarHtml({ level, size: 36, photoUrl: mine.photoUrl, name: displayNameOf(state.user, mine), premiumAvatarId: pavKey(mine) })}
     <textarea rows="2" placeholder="O que achou desta notícia?" aria-label="Escrever comentário" ${state.sending ? 'disabled' : ''}>${esc(state.composerDraft)}</textarea></div>
   <div class="cm-input-foot"><span><span aria-hidden="true">★</span> Ganhe XP ao comentar</span>
     <button type="button" class="btn" data-action="send" ${state.sending ? 'disabled' : ''}>${state.sending ? 'Enviando…' : 'ENVIAR'}</button></div>
@@ -609,7 +616,7 @@ function profileSheetHtml({ doc, live, uid }) {
   const byId = new Map(ACHIEVEMENTS.map((a) => [a.id, a]));
   const achs = Array.isArray(xp.achievements) ? xp.achievements : (d.userAchievements || []);
   return `<div class="cm-sheet">
-    <div class="cm-sheet-head">${avatarHtml({ level, size: 60, photoUrl, name })}
+    <div class="cm-sheet-head">${avatarHtml({ level, size: 60, photoUrl, name, premiumAvatarId: pavKey(live) })}
       <div><div class="cm-sheet-name">${styledNameHtml(name, style)}${premium ? subscriberBadgeHtml(16) : ''}</div>
       ${username ? `<p class="cm-sheet-user">@${esc(username)}</p>` : ''}
       ${age != null ? `<p class="muted">${age} anos</p>` : ''}
@@ -741,6 +748,7 @@ export function mountComments({ postId, postTitle, mountEl }) {
     activateAuras(el);
     paintPetCanvases(el);
     paintNameCanvases(el);
+    paintPremiumAvatarCanvases(el);
     if (editFocus) {
       const ta = el.querySelector(`[data-edit-id="${CSS.escape(editFocus.id)}"]`);
       if (ta) { ta.focus(); try { ta.setSelectionRange(editFocus.start, editFocus.end); } catch { /* ignora */ } }
@@ -1101,6 +1109,7 @@ export function mountComments({ postId, postTitle, mountEl }) {
     activateAuras(overlay);
     paintPetCanvases(overlay);
     paintNameCanvases(overlay);
+    paintPremiumAvatarCanvases(overlay);
   }
 
   // ── Eventos (delegação) ──────────────────────────────────────────────────

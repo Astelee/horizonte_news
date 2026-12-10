@@ -120,6 +120,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .drawer a.drawer__item.is-active .drawer__dot{opacity:1}
 .drawer__badge{flex:0 0 auto;padding:3px 10px;border-radius:999px;background:var(--glow-s);border:1px solid rgba(255,107,0,.55);color:var(--or-l);font-size:.72rem;font-weight:800;white-space:nowrap}
 .drawer__badge--fire{background:linear-gradient(90deg,var(--or),var(--or-l));border-color:transparent;color:#fff;box-shadow:0 0 12px var(--glow)}
+.drawer__badge--red{background:#e53935;border-color:transparent;color:#fff}
 .drawer__app{display:block;margin-top:20px;padding:12px 4px;border-top:1px solid var(--line2);font-weight:600;color:var(--tx2);text-align:center}
 .drawer__app:hover{color:var(--or-l)}
 .drawer__foot{margin-top:6px;text-align:center;font-size:.78rem;color:var(--mute)}
@@ -130,6 +131,33 @@ button{font:inherit;color:inherit;cursor:pointer}
 main{flex:1;display:block}
 .layout{display:grid;gap:28px}
 .block{margin-top:28px}
+/* ── Banners da home (paridade site↔app) ────────────────────────────────────
+   BreakingNewsBanner (lib/widgets/breaking_news_banner.dart): fundo
+   #1A0000, borda 1.5 vermelha pulsante (0.4→0.8, 800 ms), barra esquerda
+   4 px em gradiente vermelho, bolinha pulsante + label "PLANTÃO ·
+   URGENTE" (10 px, w900), título branco 13 px w700 em no máximo 2
+   linhas, entrada deslizando de cima (500 ms). XpEventBanner
+   (lib/widgets/xp_event_banner.dart): gradiente laranja 0.22→0.08,
+   borda laranja 1.2 px, ícone de raio. O pré-render do Worker usa as
+   mesmas classes — por isso o CSS vive aqui, e não injetado por JS. */
+.breaking-banner{display:flex;align-items:stretch;gap:0;margin:0 0 14px;background:#1a0000;border:1.5px solid rgba(229,57,53,.8);border-radius:14px;color:#fff;text-decoration:none;overflow:hidden;animation:breaking-in .5s ease-out,breaking-pulse .8s ease-in-out infinite alternate}
+@keyframes breaking-in{from{opacity:0;transform:translateY(-50%)}to{opacity:1;transform:none}}
+@keyframes breaking-pulse{from{border-color:rgba(229,57,53,.4);box-shadow:0 4px 16px rgba(229,57,53,.15)}to{border-color:rgba(229,57,53,.8);box-shadow:0 4px 16px rgba(229,57,53,.3)}}
+.breaking-banner__bar{flex:none;width:4px;background:linear-gradient(180deg,#e53935,#ff5252);animation:breaking-bar .8s ease-in-out infinite alternate}
+@keyframes breaking-bar{from{opacity:.5}to{opacity:1}}
+.breaking-banner__icon{flex:none;display:grid;place-items:center;width:36px;height:36px;margin:12px 0 12px 12px;border-radius:50%;color:#e53935;background:rgba(229,57,53,.15);border:1px solid rgba(229,57,53,.5)}
+.breaking-banner__body{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:3px;padding:12px 8px 12px 12px}
+.breaking-banner__label{display:flex;align-items:center;gap:6px;color:#e53935;font-size:10px;font-weight:900;letter-spacing:1.5px}
+.breaking-banner__dot{flex:none;width:6px;height:6px;border-radius:50%;background:#e53935;box-shadow:0 0 6px #e53935;animation:breaking-dot .8s ease-in-out infinite alternate}
+@keyframes breaking-dot{from{opacity:.5}to{opacity:1}}
+.breaking-banner__title{color:#fff;font-size:13px;font-weight:700;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.breaking-banner__chev{flex:none;align-self:center;padding-right:12px;color:rgba(229,57,53,.7);font-size:22px;line-height:1}
+.xp-event-banner{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,rgba(255,107,0,.22),rgba(255,107,0,.08));border:1.2px solid rgba(255,107,0,.6);box-shadow:0 0 14px rgba(255,107,0,.18)}
+.xp-event-banner__icon{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;color:#ff6b00;background:rgba(255,107,0,.2)}
+.xp-event-banner__body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.xp-event-banner__title{color:#ff6b00;font-size:13px;font-weight:900;letter-spacing:.8px}
+.xp-event-banner__sub{color:#fff;font-size:12px;line-height:1.3}
+@media (prefers-reduced-motion:reduce){.breaking-banner,.breaking-banner__bar,.breaking-banner__dot{animation:none}.breaking-banner{transform:none;opacity:1}}
 .page-title{font-size:1.7rem;line-height:1.2;margin:8px 0 18px}
 .crumbs{display:flex;flex-wrap:wrap;gap:6px;font-size:.82rem;color:var(--mute);margin-bottom:10px}
 .crumbs a:hover{color:var(--or-l)}
@@ -328,10 +356,16 @@ video.cover{aspect-ratio:16/9;background:#000}
 .ibtn--acc{border-color:var(--or);box-shadow:0 0 14px var(--glow)}
 .ibtn--acc{overflow:visible}
 .av{position:relative;display:inline-grid;place-items:center;flex:0 0 auto;vertical-align:middle}
-.av canvas{position:absolute;inset:0;margin:auto;pointer-events:none}
+.av canvas[data-aura]{position:absolute;inset:0;margin:auto;pointer-events:none}
 .av__img{position:relative;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,#ff6b00,#cc4400);display:grid;place-items:center;border:2px solid rgba(255,255,255,.14)}
 .av__img img{width:100%;height:100%;object-fit:cover}
+.av__img canvas{width:100%;height:100%;display:block}
 .av__ini{font-weight:800;color:#fff;line-height:1}
+.badge--warn{background:rgba(255,176,0,.12);border-color:rgba(255,176,0,.5);color:#ffcf66}
+.profile__avatar-btn{position:relative;padding:0;background:none;border:0;cursor:pointer;border-radius:50%;line-height:0}
+.profile__avatar-btn:focus-visible{outline:2px solid var(--or);outline-offset:3px}
+.profile__avatar-cam{position:absolute;right:0;bottom:4px;width:30px;height:30px;border-radius:50%;background:#ff6b00;color:#fff;display:grid;place-items:center;border:2px solid #000;z-index:2}
+.profile__avatar-cam svg{width:16px;height:16px;fill:currentColor}
 #account.ibtn--acc{padding:0;width:auto;min-width:44px;background:transparent;border:0;box-shadow:none}
 .auth{background:linear-gradient(160deg,#0f0f0f,#080808);border:1px solid var(--line);border-radius:20px;padding:22px 18px;box-shadow:0 0 40px var(--glow-s);margin-top:8px}
 .auth__title{font-size:1.7rem;line-height:1.15}

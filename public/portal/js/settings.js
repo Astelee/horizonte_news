@@ -1,13 +1,15 @@
 // Configurações do portal — espelha lib/screens/settings_screen.dart.
-// Diferença central: o portal NÃO tem push web. A seção de notificações é
-// só informativa ("Os alertas chegam pelo aplicativo") — nunca um
-// interruptor que não faz nada. As prefs reais (economia de dados e
-// reprodução automática) vivem no localStorage e são lidas pelo render na
-// integração; o histórico de leitura não existe nem no app e não há tela
-// dele aqui (as estatísticas já vivem no perfil).
+// O portal TEM push web (OneSignal Web, onesignal-web.js): o interruptor
+// "Notificações neste navegador" reflete permissão + optedIn do SDK —
+// desligar faz optOut() de verdade (diferente do app, onde desligar não
+// faz opt-out). As prefs reais (economia de dados e reprodução automática)
+// vivem no localStorage e são lidas pelo render na integração; o histórico
+// de leitura não existe nem no app e não há tela dele aqui (as estatísticas
+// já vivem no perfil).
 import { CONFIG } from './config.js';
 import * as F from './firebase.js';
 import { esc } from './render.js';
+import { soundEnabled, setSoundEnabled } from './sound.js';
 
 export const SETTINGS_VERSION = '1.0.1';
 
@@ -177,6 +179,7 @@ const ICON = {
   doc: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6Zm8 1.5V8h4.5ZM8 12h8v1.5H8Zm0 4h8v1.5H8Z"/></svg>',
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 15h-2v-6h2Zm0-8h-2V7h2Z"/></svg>',
   logout: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 13v-2H7V8l-5 4 5 4v-3Zm3-9H6a2 2 0 0 0-2 2v3h2V6h13v12H6v-3H4v3a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/></svg>',
+  sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9Zm12.5 3a3.5 3.5 0 0 0-2-3.2v6.4a3.5 3.5 0 0 0 2-3.2Zm-2-7.5v2.1a5.5 5.5 0 0 1 0 11.2v2.1a7.5 7.5 0 0 0 0-15.4Z"/></svg>',
   trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7Zm3-4h6l1 2h4v2H4V5h4Zm-2 6h2v8H7Zm4 0h2v8h-2Zm4 0h2v8h-2Z"/></svg>',
 };
 
@@ -212,10 +215,18 @@ export function mountSettingsPage(host) {
         ${row({ icon: ICON.age, title: 'Mostrar minha idade', sub: 'Exibe sua idade no seu perfil público', href: '/perfil' })}
       </section>` : ''}
       <section class="stg__sec" aria-label="Notificações"><h2>NOTIFICAÇÕES</h2>
-        ${row({ icon: ICON.bell, title: 'Notificações de notícias', sub: 'Os alertas de notícias chegam pelo aplicativo. O portal não envia notificações.' })}
+        <div class="stg__row"><span class="stg__ic" aria-hidden="true">${ICON.bell}</span>
+          <span class="stg__txt"><strong>Notificações neste navegador</strong><small id="stg-push-sub">Verificando…</small></span>
+          <input type="checkbox" class="stg__switch" id="stg-push" role="switch" aria-label="Notificações neste navegador" disabled></div>
+        <p class="stg__msg" id="stg-push-msg" role="status" aria-live="polite" hidden></p>
         <div class="stg__row"><span class="stg__ic" aria-hidden="true">${ICON.bell}</span>
           <span class="stg__txt"><strong>Receber alertas no celular</strong><small>Baixe o app Horizonte News para receber os alertas.</small></span>
           <a class="btn btn--ghost" href="${esc(CONFIG.playStoreUrl)}" target="_blank" rel="noopener">Baixar o app</a></div>
+      </section>
+      <section class="stg__sec" aria-label="Som"><h2>SOM</h2>
+        <div class="stg__row"><span class="stg__ic" aria-hidden="true">${ICON.sound}</span>
+          <span class="stg__txt"><strong>Música ambiente</strong><small>Toca no perfil e no ranking</small></span>
+          <input type="checkbox" class="stg__switch" id="stg-sound" role="switch" aria-label="Música ambiente" ${soundEnabled(store) ? 'checked' : ''}></div>
       </section>
       <section class="stg__sec" aria-label="Dados e armazenamento"><h2>DADOS E ARMAZENAMENTO</h2>
         <div class="stg__row"><span class="stg__ic" aria-hidden="true">${ICON.saver}</span>
@@ -246,6 +257,10 @@ export function mountSettingsPage(host) {
     document.getElementById('stg-datasaver')?.addEventListener('change', (e) => {
       setDataSaver(store, e.target.checked);
     });
+    // Música ambiente: mudo persistido (o app não tem botão de mudo).
+    document.getElementById('stg-sound')?.addEventListener('change', (e) => {
+      setSoundEnabled(store, e.target.checked);
+    });
     document.getElementById('stg-autoplay')?.addEventListener('change', (e) => {
       const v = setAutoplay(store, e.target.value);
       e.target.value = v; // valor inválido volta ao atual
@@ -262,6 +277,59 @@ export function mountSettingsPage(host) {
       const msg = document.getElementById('stg-msg');
       if (msg) { msg.textContent = 'Cache limpo com sucesso!'; msg.hidden = false; }
     });
+    // Interruptor de push web (OneSignal): o estado reflete permissão +
+    // optedIn do SDK, nunca só localStorage. Ligar pede a permissão do
+    // navegador e faz optIn; desligar faz optOut() de verdade.
+    const pushSwitch = document.getElementById('stg-push');
+    const pushSub = document.getElementById('stg-push-sub');
+    const pushMsg = document.getElementById('stg-push-msg');
+    const sayPush = (text) => { if (pushMsg) { pushMsg.textContent = text || ''; pushMsg.hidden = !text; } };
+    if (pushSwitch) {
+      let pushOs = null, pushM = null;
+      const paintPush = (state) => {
+        if (!pushM) return;
+        pushSwitch.checked = pushM.pushSwitchChecked(state);
+        pushSwitch.disabled = !state.supported;
+        if (pushSub) pushSub.textContent = pushM.pushSwitchSubtitle(state);
+      };
+      import('./onesignal-web.js').then(async (m) => {
+        if (dead || !current()) return;
+        pushM = m;
+        // init (não só o carregamento): o switch só habilita com o SDK pronto.
+        pushOs = await m.initOneSignalWeb();
+        if (dead || !current()) return;
+        paintPush(m.pushStateFrom(pushOs));
+      }).catch(() => {
+        if (dead || !current()) return;
+        pushSwitch.disabled = true;
+        if (pushSub) pushSub.textContent = 'Este navegador não aceita notificações push.';
+      });
+      pushSwitch.addEventListener('change', async (e) => {
+        const want = e.target.checked;
+        if (!pushOs || !pushM) { e.target.checked = false; sayPush('Notificações indisponíveis neste navegador.'); return; }
+        pushSwitch.disabled = true;
+        sayPush('');
+        if (want) {
+          const granted = await pushM.requestPushPermission(pushOs);
+          if (!granted) {
+            e.target.checked = false;
+            pushSwitch.disabled = false;
+            paintPush(pushM.pushStateFrom(pushOs));
+            sayPush('Permissão negada. Libere as notificações nas configurações do navegador para ativar.');
+            return;
+          }
+          const ok = await pushM.setPushOptIn(pushOs, true);
+          pushSwitch.disabled = false;
+          if (ok) { paintPush(pushM.pushStateFrom(pushOs)); sayPush('Notificações ativadas neste navegador!'); }
+          else { e.target.checked = false; sayPush('Não foi possível ativar agora. Tente novamente.'); }
+        } else {
+          const ok = await pushM.setPushOptIn(pushOs, false);
+          pushSwitch.disabled = false;
+          if (ok) { paintPush(pushM.pushStateFrom(pushOs)); sayPush('Notificações desativadas neste navegador.'); }
+          else { e.target.checked = true; sayPush('Não foi possível desativar agora. Tente novamente.'); }
+        }
+      });
+    }
     document.getElementById('stg-logout')?.addEventListener('click', async () => {
       // Mesmo fluxo do perfil: confirmação, logout, volta ao início. O
       // cabeçalho se atualiza sozinho (initHeader escuta onUserChange).

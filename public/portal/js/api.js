@@ -335,6 +335,96 @@ export async function fetchAppConfig() {
   });
 }
 
+// ── Evento de XP (app_config/global, campos xpEvent*) ──────────────────────
+// Espelha XpEventConfig de lib/services/xp_event_service.dart: enabled
+// liga/desliga; multiplier clamp 2..3 (ausente = 2); startsAt ausente =
+// vale já; endsAt ausente = sem fim. Timestamps chegam como ISO string
+// pelo REST, como Date pelo Worker e como Timestamp/{seconds} pelo SDK —
+// todos viram ms aqui. Status: off/scheduled/active/ended, igual ao app.
+function xpEventMs(v) {
+  if (v == null) return null;
+  if (typeof v?.toDate === 'function') { const t = v.toDate().getTime(); return Number.isFinite(t) ? t : null; }
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? v.getTime() : null;
+  if (typeof v === 'number') return v;
+  if (typeof v === 'object' && typeof v.seconds === 'number') return v.seconds * 1000;
+  const t = Date.parse(String(v));
+  return Number.isFinite(t) ? t : null;
+}
+
+/** Normaliza os campos xpEvent* de app_config/global para um objeto único
+ *  ({enabled, multiplier, startsAt, endsAt} em ms ou null). */
+export function xpEventConfig(cfg = {}) {
+  const raw = Number(cfg?.xpEventMultiplier);
+  const multiplier = Number.isFinite(raw) ? Math.min(3, Math.max(2, Math.trunc(raw))) : 2;
+  return {
+    enabled: cfg?.xpEventEnabled === true,
+    multiplier,
+    startsAt: xpEventMs(cfg?.xpEventStartsAt),
+    endsAt: xpEventMs(cfg?.xpEventEndsAt),
+  };
+}
+
+export function xpEventStatus(cfg, now = Date.now()) {
+  const c = cfg && typeof cfg === 'object' && 'enabled' in cfg ? cfg : xpEventConfig(cfg);
+  if (!c.enabled) return 'off';
+  if (c.startsAt != null && now < c.startsAt) return 'scheduled';
+  if (c.endsAt != null && now >= c.endsAt) return 'ended';
+  return 'active';
+}
+
+/** true só durante o evento (o banner do app só aparece nesse estado). */
+export function isXpEventActive(cfg, now = Date.now()) {
+  return xpEventStatus(cfg, now) === 'active';
+}
+
+/** Multiplicador vigente neste instante: 2 ou 3 no evento, 1 fora dele. */
+export function xpEventMultiplierAt(cfg, now = Date.now()) {
+  const c = cfg && typeof cfg === 'object' && 'enabled' in cfg ? cfg : xpEventConfig(cfg);
+  return isXpEventActive(c, now) ? c.multiplier : 1;
+}
+
+/** Próximo instante em que o estado muda sozinho (início ou fim), ou null
+ *  se não há mudança futura. O banner agenda a reavaliação para esse
+ *  instante +300 ms, como o timer de fronteira do app. */
+export function xpEventNextChange(cfg, now = Date.now()) {
+  const c = cfg && typeof cfg === 'object' && 'enabled' in cfg ? cfg : xpEventConfig(cfg);
+  if (!c.enabled) return null;
+  if (c.startsAt != null && now < c.startsAt) return c.startsAt;
+  if (c.endsAt != null && now < c.endsAt) return c.endsAt;
+  return null;
+}
+
+const XP_WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const xpTwo = (n) => String(n).padStart(2, '0');
+
+/** "até domingo à meia-noite", "até hoje às 15:30", etc. — cópia exata de
+ *  _untilText em lib/widgets/xp_event_banner.dart. Hora LOCAL; fim à
+ *  00:00 = dia anterior à meia-noite. endsAt null = "por tempo limitado". */
+export function xpEventUntilText(cfg, now = Date.now()) {
+  const c = cfg && typeof cfg === 'object' && 'enabled' in cfg ? cfg : xpEventConfig(cfg);
+  const end = c.endsAt != null ? new Date(c.endsAt) : null;
+  if (!end) return 'por tempo limitado';
+  if (end.getHours() === 0 && end.getMinutes() === 0) {
+    const lastDay = new Date(end.getTime() - 60_000);
+    return `até ${XP_WEEKDAYS[lastDay.getDay()]} à meia-noite`;
+  }
+  const n = new Date(now);
+  const today = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+  const diffDays = Math.round((endDay - today) / 86_400_000);
+  const hour = `${xpTwo(end.getHours())}:${xpTwo(end.getMinutes())}`;
+  if (diffDays === 0) return `até hoje às ${hour}`;
+  if (diffDays === 1) return `até amanhã às ${hour}`;
+  return `até ${XP_WEEKDAYS[end.getDay()]} às ${hour}`;
+}
+
+/** Título do banner por multiplicador (2x = DOBRO, 3x = TRIPLO). */
+export function xpEventTitle(multiplier) {
+  if (multiplier === 2) return 'XP EM DOBRO ATIVO!';
+  if (multiplier === 3) return 'XP EM TRIPLO ATIVO!';
+  return `XP ${multiplier}x ATIVO!`;
+}
+
 // ── Anúncios por espaço (painel do app → app_config/portal_ads) ─────────────
 const AD_SLOTS = ['top', 'feed', 'side', 'article', 'footer'];
 

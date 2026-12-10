@@ -343,7 +343,7 @@ export async function mountPremiumPage(host) {
       ${PREMIUM_PLANS.map((p) => planCardHtml(p, { current: p.id === tier })).join('')}
     </div>
     ${comparisonTableHtml()}
-    ${tier === 'none' ? `<a class="premium__cta" href="${esc(CONFIG.playStoreUrl)}" target="_blank" rel="noopener">Assinar pelo aplicativo</a>` : ''}
+    ${tier === 'none' ? `<a class="premium__cta" href="${esc(CONFIG.playStoreUrl)}" target="_blank" rel="noopener">Assinar pelo aplicativo</a>` : `<p style="margin-top:16px"><a class="btn" href="/avatares-premium" data-link>Ver avatares Premium →</a></p>`}
     ${premiumFooterHtml}
   </div>`;
   return cleanup;

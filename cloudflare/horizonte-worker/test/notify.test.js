@@ -39,6 +39,7 @@ test('news: só notícia publicada; admin envia para o segmento All com título 
   assert.equal(p.contents.en, 'Obra na avenida');
   assert.equal(p.big_picture, 'https://img/x.jpg');
   assert.deepEqual(p.data, { postId: 'p1' });
+  assert.equal(p.web_url, 'https://horizontenews.app.br/materia/p1');
   // mesma publicação → mesma chave (OneSignal ignora o reenvio)
   await h.news(as('adminUid'), { postId: 'p1' });
   assert.equal(onesignal.sent[1].idempotency_key, p.idempotency_key);
@@ -73,6 +74,7 @@ test('resposta: só o autor da resposta notifica e o destinatário tem que confe
   assert.equal(p.headings.en, 'maria');
   assert.equal(p.contents.en, 'respondeu ao seu comentário: Concordo totalmente');
   assert.deepEqual(p.data, { kind: 'comment', postId: 'p1', commentId: 'c1', replyId: 'r1' });
+  assert.equal(p.web_url, 'https://horizontenews.app.br/materia/p1?c=c1&r=r1');
 });
 
 test('resposta a outra resposta: destinatário identificado por replyToUsername', async () => {
@@ -102,6 +104,7 @@ test('curtida: exige a curtida real, notifica o autor e ignora auto-curtida', as
   assert.deepEqual(onesignal.sent[0].include_aliases.external_id, ['autorC']);
   assert.equal(onesignal.sent[0].headings.en, 'Maria Silva');
   assert.equal(onesignal.sent[0].contents.en, 'curtiu seu comentário');
+  assert.equal(onesignal.sent[0].web_url, 'https://horizontenews.app.br/materia/p1?c=c1');
 
   fs.docs.set('comments/p1/postComments/c1/likes/autorC', {});
   const self = await h.comment(as('autorC'), base);
@@ -115,6 +118,7 @@ test('curtida em resposta usa o autor da resposta', async () => {
   await h.comment(as('autorC'), { kind: 'like', postId: 'p1', commentId: 'c1', replyId: 'r1' });
   assert.deepEqual(onesignal.sent[0].include_aliases.external_id, ['userA']);
   assert.equal(onesignal.sent[0].data.replyId, 'r1');
+  assert.equal(onesignal.sent[0].web_url, 'https://horizontenews.app.br/materia/p1?c=c1&r=r1');
 });
 
 const supportSeed = {
@@ -136,6 +140,7 @@ test('atendimento: mensagem do usuário vai SÓ para notifyUids (não por tag do
   assert.equal(p.contents.en, 'Preciso de ajuda com a assinatura');
   assert.deepEqual(p.data, { kind: 'support', conversationId: 'userA', messageId: 'm1' });
   assert.equal(p.collapse_id, 'support_userA');
+  assert.equal(p.web_url, 'https://horizontenews.app.br/atendimento');
 });
 
 test('atendimento: prévia oculta quando a equipe pede', async () => {
@@ -152,6 +157,7 @@ test('atendimento: resposta do atendente só por atendente e vai ao usuário da 
   await h.support(as('adminUid'), { conversationId: 'userA', messageId: 'm2' });
   assert.deepEqual(onesignal.sent[0].include_aliases.external_id, ['userA']);
   assert.equal(onesignal.sent[0].contents.en, 'Já resolvo!');
+  assert.equal(onesignal.sent[0].web_url, 'https://horizontenews.app.br/atendimento');
   // admin que NÃO está na lista de atendentes não envia
   const outro = setup({ ...supportSeed, 'support_config/agents': { agentUids: ['agent2'], notifyUids: [] }, 'support_conversations/userA/messages/m3': { senderId: 'adminUid', senderRole: 'agent', text: 'oi' } });
   await assert.rejects(() => outro.h.support(as('adminUid'), { conversationId: 'userA', messageId: 'm3' }), code('forbidden'));
@@ -164,6 +170,7 @@ test('solicitação de assinatura: só o dono, só pendente, avisa os admins', a
   assert.equal(r.ok, true);
   assert.deepEqual(onesignal.sent[0].include_aliases.external_id.sort(), ['adminUid', 'agent2']);
   assert.equal(onesignal.sent[0].contents.en, 'Maria solicitou o plano ULTRA.');
+  assert.equal(onesignal.sent[0].web_url, undefined);
   fs.docs.set('subscriptionRequests/s1', { uid: 'userA', status: 'aprovada', plan: 'ultra' });
   assert.equal((await h.subscriptionRequest(as('userA'), { requestId: 's1' })).skipped, 'not_pending');
 });
@@ -180,6 +187,8 @@ test('push manual do painel e tag de plano: só administrador', async () => {
   assert.deepEqual(onesignal.sent[0].included_segments, ['All']);
   await h.admin(as('adminUid'), { target: 'user', uid: 'userA', title: 'Oi', body: 'Você' });
   assert.deepEqual(onesignal.sent[1].include_aliases.external_id, ['userA']);
+  assert.equal(onesignal.sent[0].web_url, undefined);
+  assert.equal(onesignal.sent[1].web_url, undefined);
   assert.equal((await h.tierTag(as('adminUid'), { uid: 'userA', tier: 'pro' })).ok, true);
   assert.deepEqual(onesignal.tags, [['userA', 'pro']]);
 });
@@ -193,6 +202,7 @@ test('aviso de vencimento: só dentro de 3 dias, nunca em teste grátis, só par
   assert.equal(r.ok, true);
   assert.match(ok.onesignal.sent[0].contents.en, /Sua assinatura PRO vence em \d\d\/\d\d\./);
   assert.deepEqual(ok.onesignal.sent[0].data, { kind: 'premium_promo' });
+  assert.equal(ok.onesignal.sent[0].web_url, 'https://horizontenews.app.br/premium');
 
   assert.equal((await mk({ premiumTrial: true }).h.premiumExpiry(as('userA'))).skipped, 'trial');
   assert.equal((await mk({ premiumExpiresAt: new Date(NOW + 10 * day) }).h.premiumExpiry(as('userA'))).skipped, 'outside_window');
