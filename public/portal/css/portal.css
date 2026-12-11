@@ -381,6 +381,12 @@ video.cover{aspect-ratio:16/9;background:#000}
    forçar 100% o desenho ficava 2px deslocado p/ baixo/direita e a aura/anel
    parecia fora do centro. !important vence o estilo inline do render. */
 .av__img>canvas{width:100%!important;height:100%!important;max-width:none}
+/* Avatar Premium = disco de `size` px SEM borda (app_avatar.dart:
+   ClipOval(SizedBox(size)) → PremiumAnimatedAvatar). A borda de 2px da foto
+   comia 2px de cada lado e deslocava o desenho p/ dentro do anel da aura —
+   com `border:0` o canvas ocupa o círculo inteiro e fica centralizado. */
+.av__img--pav,.av__img--cycle{border:0;background:#0A0A0A}
+.av__img--pav>canvas,.av__img--cycle .av__premium-layer canvas{width:100%!important;height:100%!important;border-radius:50%}
 /* Alternância avatar Premium ↔ foto (app_avatar.dart _PremiumAvatarPhotoCycle):
    a foto fica por baixo e a camada do avatar some/reaparece em fade de
    600 ms (AVATAR_CYCLE_FADE_MS, em avatar-cycle.js). A classe
@@ -446,6 +452,7 @@ video.cover{aspect-ratio:16/9;background:#000}
 .profile__id{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;max-width:100%}
 .profile__id h1{font-size:1.25rem;line-height:1.2;font-weight:900;letter-spacing:.03em}
 .profile__user{margin:0}
+.profile__user .profile__handle{color:rgba(255,107,0,.85);font-size:.81rem;font-weight:600}
 .profile__user .profile__set-username{color:rgba(255,107,0,.85);font-size:.81rem;font-weight:600;text-decoration:none}
 .profile__tags{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px}
 .profile__tags .pet-tag{margin:0}
@@ -1657,3 +1664,5 @@ video.cover{aspect-ratio:16/9;background:#000}
   .cm-tile{padding:12px}
   .cm-head{flex-wrap:wrap}
 }
+/* Perfil sem rodapé do site (como a tela de perfil do app). */
+body.route-perfil .ftr,body.route-perfil .ftr-ad{display:none}
