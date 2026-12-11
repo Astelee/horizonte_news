@@ -837,6 +837,33 @@ export async function mountCheckinPage(host) {
     paintArts($app);
   }
 
+  // O Worker pode ter creditado o check-in mesmo que a resposta tenha demorado/falhado
+  // (conta nova = primeira chamada lenta). Antes de mostrar erro, relê o servidor.
+  async function confirmTodayDone() {
+    try {
+      const [xp, statuses] = await Promise.all([
+        F.getXpProfile(uid).catch(() => null),
+        loadMonthCheckins(uid, state.year, state.month).catch(() => null),
+      ]);
+      if (!current()) return false;
+      if (xp) state.xp = xp;
+      if (statuses) state.statuses = statuses;
+      return todayDone();
+    } catch { return false; }
+  }
+
+  async function failCheckIn() {
+    if (await confirmTodayDone()) {
+      if (!current()) return;
+      state.msg = { text: 'Check-in registrado! Sua sequência já foi atualizada.', kind: 'ok' };
+      render();
+      return;
+    }
+    if (!current()) return;
+    state.msg = { text: 'Não foi possível fazer o check-in agora. Tente novamente.', kind: 'err' };
+    render();
+  }
+
   async function handleCheckIn() {
     if (state.checkingIn || todayDone()) return;
     state.checkingIn = true;
@@ -844,13 +871,15 @@ export async function mountCheckinPage(host) {
     render();
     const res = await doCheckin();
     if (!current()) return;
-    state.checkingIn = false;
     if (!res) {
-      state.msg = { text: 'Não foi possível fazer o check-in agora. Tente novamente.', kind: 'err' };
+      await failCheckIn();
+      state.checkingIn = false;
       render();
       return;
     }
+    state.checkingIn = false;
     if (res.reason === 'already_done' || res.reason === 'already_credited') {
+      await confirmTodayDone();
       state.msg = { text: 'Você já fez o check-in de hoje!', kind: 'ok' };
       render();
       return;
@@ -861,8 +890,7 @@ export async function mountCheckinPage(host) {
       return;
     }
     if (res.credited === false) {
-      state.msg = { text: 'Não foi possível fazer o check-in agora. Tente novamente.', kind: 'err' };
-      render();
+      await failCheckIn();
       return;
     }
     state.sheet = { type: 'success', result: res };
