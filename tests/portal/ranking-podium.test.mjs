@@ -45,7 +45,7 @@ test('myPositionModel: só a partir do 4º lugar (igual ao app: myIndex >= 3)', 
   assert.equal(myPositionModel(rows, 'u3'), null); // pódio
   assert.deepEqual(myPositionModel(rows, 'u4'), { user: rows[3], rank: 4 });
   assert.deepEqual(myPositionModel(rows, 'u6'), { user: rows[5], rank: 6 });
-  assert.equal(myPositionModel(rows, 'u99'), null); // fora do Top 100
+  assert.equal(myPositionModel(rows, 'u99'), null); // fora do Top 10
   assert.equal(myPositionModel(rows, null), null);
   assert.equal(myPositionModel([], 'u1'), null);
 });
