@@ -12,7 +12,7 @@ export function todayLocalDate(now = new Date()) {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-async function postXp(path, body) {
+async function postXp(path, body, timeoutMs = XP_TIMEOUT_MS) {
   // Sem sessão anterior nem carrega o SDK: não há usuário para creditar.
   if (!F.hasSessionHint()) return null;
   let user = null;
@@ -21,7 +21,7 @@ async function postXp(path, body) {
   let token;
   try { token = await user.getIdToken(); } catch { return null; }
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), XP_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(path, {
       method: 'POST',
@@ -71,7 +71,7 @@ export async function awardLike(postId, commentId, replyId = null) {
 
 /** Check-in do dia (data local). Devolve o JSON do servidor ou null em falha/sem login. */
 export async function doCheckin() {
-  return postXp('/v1/xp/checkin', { date: todayLocalDate() });
+  return postXp('/v1/xp/checkin', { date: todayLocalDate() }, 25000); // 1ª chamada de conta nova pode ser lenta
 }
 
 /** Heartbeat de tempo online (+2 XP por minuto completo, sem multiplicador).
