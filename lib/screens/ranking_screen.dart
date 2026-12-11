@@ -113,7 +113,7 @@ class _RankingScreenState extends State<RankingScreen>
 
   // ── Ranking: carregado sob demanda, não em tempo real ────────────
   // Trocado de .snapshots() (stream permanente) para .get() manual —
-  // um stream no top 100 gerava leitura constante do Firestore pra
+  // um stream no ranking gerava leitura constante do Firestore pra
   // cada usuário com a tela aberta. Agora carrega uma vez ao abrir e
   // o usuário atualiza manualmente (puxar pra atualizar ou botão).
   List<_RankUser> _users = [];
@@ -165,16 +165,16 @@ class _RankingScreenState extends State<RankingScreen>
       final snap = await FirebaseFirestore.instance
           .collection('users_xp')
           .orderBy('totalXp', descending: true)
-          .limit(120)
+          .limit(30)
           .get();
       if (!mounted) return;
       setState(() {
         // Contas admin ficam fora do ranking (flag gravada em
         // AdminProvider.initialize). Busca uma margem a mais para ainda
-        // fechar o top 100 depois do filtro.
+        // fechar o Top 10 depois do filtro.
         _users = snap.docs
             .where((d) => d.data()['hiddenFromRanking'] != true)
-            .take(100)
+            .take(10)
             .map((d) => _RankUser.fromDoc(d))
             .toList();
         _isLoadingRanking = false;
