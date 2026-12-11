@@ -558,7 +558,7 @@ function tileHtml(state, doc, parentId) {
   // "Enviando…" (nunca finge que foi publicado — ver docSnap).
   const pending = doc.pending === true;
   return `<article class="cm-tile${hidden ? ' cm-hidden-tile' : ''}${parentId ? ' cm-tile--reply' : ''}${pending ? ' cm-pending' : ''}${state.highlight?.commentId === doc.id && !parentId ? ' cm-highlight' : ''}" data-comment-id="${esc(doc.id)}" data-parent-id="${esc(parentId || '')}"${parentId ? ` data-reply-id="${esc(doc.id)}"` : ''}>
-    <button type="button" class="cm-avatar" data-action="open-profile" data-user-id="${esc(d.userId)}" aria-label="Ver perfil de ${esc(d.userName || 'Anônimo')}">${avatarHtml({ level, size: parentId ? 28 : 36, photoUrl, name: d.userName, premiumAvatarId: pavKey(live) })}</button>
+    <button type="button" class="cm-avatar" data-action="open-profile" data-user-id="${esc(d.userId)}" aria-label="Ver perfil de ${esc(d.userName || 'Anônimo')}">${avatarHtml({ level, size: parentId ? 28 : 36, photoUrl, name: d.userName, premiumAvatarId: pavKey(live), checkinRewardKey: live?.equippedCheckinRewardId })}</button>
     <div class="cm-tile-body">
       <div class="cm-head">
         <div class="cm-head-id">${authorNameHtml({ doc, live, isOwn })}</div>
@@ -594,7 +594,7 @@ function composerHtml(state) {
   const mine = state.myXp || {};
   const level = clampLevel(mine.level ?? 1);
   return `${state.replyingTo ? `<div class="cm-replying"><span aria-hidden="true">↩</span><span>Respondendo a @${esc(state.replyingTo.username || state.replyingTo.userName)}</span><button type="button" data-action="cancel-reply" aria-label="Cancelar resposta">×</button></div>` : ''}
-  <div class="cm-input-row">${avatarHtml({ level, size: 36, photoUrl: mine.photoUrl, name: displayNameOf(state.user, mine), premiumAvatarId: pavKey(mine) })}
+  <div class="cm-input-row">${avatarHtml({ level, size: 36, photoUrl: mine.photoUrl, name: displayNameOf(state.user, mine), premiumAvatarId: pavKey(mine), checkinRewardKey: mine?.equippedCheckinRewardId })}
     <textarea rows="2" placeholder="O que achou desta notícia?" aria-label="Escrever comentário" ${state.sending ? 'disabled' : ''}>${esc(state.composerDraft)}</textarea></div>
   <div class="cm-input-foot"><span><span aria-hidden="true">★</span> Ganhe XP ao comentar</span>
     <button type="button" class="btn" data-action="send" ${state.sending ? 'disabled' : ''}>${state.sending ? 'Enviando…' : 'ENVIAR'}</button></div>
@@ -617,8 +617,8 @@ function profileSheetHtml({ doc, live, uid }) {
   const byId = new Map(ACHIEVEMENTS.map((a) => [a.id, a]));
   const achs = Array.isArray(xp.achievements) ? xp.achievements : (d.userAchievements || []);
   return `<div class="cm-sheet">
-    <div class="cm-sheet-head">${avatarHtml({ level, size: 60, photoUrl, name, premiumAvatarId: pavKey(live) })}
-      <div><div class="cm-sheet-name">${styledNameHtml(name, style)}${premium ? subscriberBadgeHtml(16) : ''}</div>
+    <div class="cm-sheet-head">${avatarHtml({ level, size: 60, photoUrl, name, premiumAvatarId: pavKey(live), checkinRewardKey: live?.equippedCheckinRewardId })}
+      <div><div class="cm-sheet-name">${styledNameHtml(name, style)}${premium ? subscriberBadgeHtml(16, { compact: false }) : ''}</div>
       ${username ? `<p class="cm-sheet-user">@${esc(username)}</p>` : ''}
       ${age != null ? `<p class="muted">${age} anos</p>` : ''}
       <p class="muted">Nível ${level} · ${esc(levelTitle(level))} · ${esc(rarityLabel(level))}</p>
