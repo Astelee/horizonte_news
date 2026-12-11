@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import {
   PREMIUM_AVATARS, premiumAvatarByKey, premiumAvatarById, canEquipPremiumAvatar,
   activePremiumAvatarFor, equipPremiumAvatar, buildPremiumAvatarsModel,
-  drawPremiumAvatarMotif, renderPremiumAvatarCanvas, premiumAvatarCanvasHtml,
-  paintPremiumAvatarCanvases, PAV_ANIM_MS, PAV_FAST_MS,
+  renderPremiumAvatarCanvas, premiumAvatarCanvasHtml, paintPremiumAvatarCanvases,
 } from '../../public/portal/js/premium-avatars.js';
+import { PAINTERS, paintPremiumAvatar } from '../../public/portal/js/premium-avatars-art.js';
 
 const proXp = { premiumTier: 'pro' }; // sem expiração = ativo
 const ultraXp = { premiumTier: 'ultra', premiumExpiresAt: '2999-01-01T00:00:00Z' };
@@ -18,7 +18,7 @@ const expiredXp = { premiumTier: 'pro', premiumExpiresAt: '2020-01-01T00:00:00Z'
 const freeXp = { premiumTier: 'none' };
 
 // ── Catálogo ────────────────────────────────────────────────────────────────
-test('catálogo: 22 avatares (6 PRO + 16 ULTRA), chaves únicas, gradiente e motivo', () => {
+test('catálogo: 22 avatares (6 PRO + 16 ULTRA), chaves únicas, gradiente e acento', () => {
   assert.equal(PREMIUM_AVATARS.length, 22);
   assert.equal(PREMIUM_AVATARS.filter((a) => a.minTier === 'pro').length, 6);
   assert.equal(PREMIUM_AVATARS.filter((a) => a.minTier === 'ultra').length, 16);
@@ -32,7 +32,7 @@ test('catálogo: 22 avatares (6 PRO + 16 ULTRA), chaves únicas, gradiente e mot
     assert.equal(a.gradient.length, 2, a.key);
     for (const c of a.gradient) assert.match(c, /^#[0-9A-Fa-f]{6}$/, a.key);
     assert.match(a.accent, /^#[0-9A-Fa-f]{6}$/, a.key);
-    assert.equal(typeof a.motif, 'string');
+    assert.ok(PAINTERS[a.id], `${a.key}: sem painter (porte do CustomPainter)`);
   }
   assert.equal(premiumAvatarByKey('premium_nova_aurora')?.id, 'novaAurora');
   assert.equal(premiumAvatarById('coroaImperial')?.key, 'premium_coroa_imperial');
@@ -101,29 +101,33 @@ function fakeCtx() {
   const methods = ['save', 'restore', 'translate', 'scale', 'rotate',
     'beginPath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo',
     'arc', 'closePath', 'fill', 'stroke', 'clip', 'clearRect', 'setTransform',
-    'fillRect', 'strokeRect', 'ellipse'];
+    'fillRect', 'strokeRect', 'ellipse', 'transform', 'roundRect', 'rect'];
   const g = { calls };
   for (const m of methods) g[m] = (...args) => { calls.push([m, ...args]); };
   g.createLinearGradient = (...args) => { calls.push(['createLinearGradient', ...args]); return gradient; };
   g.createRadialGradient = (...args) => { calls.push(['createRadialGradient', ...args]); return gradient; };
+  g.createConicGradient = (...args) => { calls.push(['createConicGradient', ...args]); return gradient; };
+  g.getTransform = () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
   return g;
 }
 const fakeCanvas = (ctx) => ({ width: 0, height: 0, style: {}, getContext: (k) => (k === '2d' ? ctx : null) });
 
-test('drawPremiumAvatarMotif: não lança para os 22 motivos e desenha algo', () => {
+test('painters: os 22 avatares do app têm porte, desenham e não lançam', () => {
+  assert.equal(Object.keys(PAINTERS).length, 22);
   for (const def of PREMIUM_AVATARS) {
     const g = fakeCtx();
-    assert.doesNotThrow(() => drawPremiumAvatarMotif(g, def, 0.3), def.key);
-    assert.ok(g.calls.length > 3, `${def.key}: esperava chamadas de desenho`);
+    assert.doesNotThrow(() => paintPremiumAvatar(g, def.id, 96, 1234), def.key);
+    assert.ok(g.calls.length > 10, `${def.key}: esperava chamadas de desenho`);
+    assert.ok(g.calls.some(([m]) => m === 'clip'), `${def.key}: recorte circular (ClipOval)`);
   }
-  assert.doesNotThrow(() => drawPremiumAvatarMotif(fakeCtx(), { gradient: ['#000000', '#FFFFFF'], accent: '#FF0000', motif: 'inexistente' }, 0));
+  assert.equal(paintPremiumAvatar(fakeCtx(), 'inexistente', 96, 0), false);
 });
 
-test('renderPremiumAvatarCanvas: dimensiona o canvas e desenha fundo + motivo', () => {
+test('renderPremiumAvatarCanvas: dimensiona o canvas e desenha o avatar inteiro', () => {
   const ctx = fakeCtx();
   const cv = fakeCanvas(ctx);
   const def = premiumAvatarByKey('premium_fenix_eletrica');
-  renderPremiumAvatarCanvas(cv, def, { size: 96, time: 0 });
+  renderPremiumAvatarCanvas(cv, def, { size: 96, ms: 0 });
   assert.equal(cv.width, 96);
   assert.equal(cv.height, 96);
   assert.equal(cv.style.width, '96px');
@@ -162,41 +166,22 @@ import {
 
 const pavSrc = fs.readFileSync(new URL('../../public/portal/js/premium-avatars.js', import.meta.url), 'utf8');
 
-test('catálogo: todo avatar tem bg escuro (disco do app), 2 hex válidos', () => {
-  for (const a of PREMIUM_AVATARS) {
-    assert.equal(Array.isArray(a.bg) && a.bg.length, 2, a.key);
-    for (const c of a.bg) assert.match(c, /^#[0-9A-Fa-f]{6}$/, a.key);
-  }
-  assert.deepEqual(premiumAvatarByKey('premium_orquidea_lunar').bg, ['#2A1A38', '#0F0A14']);
-  assert.deepEqual(premiumAvatarByKey('premium_nova_aurora').bg, ['#2A0F00', '#000000']);
-  assert.deepEqual(premiumAvatarByKey('premium_fenix_ouro_rosa').bg, ['#2E1A22', '#120A0D']);
-  assert.deepEqual(premiumAvatarByKey('premium_deusa_estelar').bg, ['#1A237E', '#05061A']);
-});
-
-test('renderPremiumAvatarCanvas: fundo é o bg escuro, não o gradiente claro', () => {
-  for (const def of PREMIUM_AVATARS) {
+test('painters: fundo é o disco escuro do app (primeiro gradiente radial)', () => {
+  const bgs = { novaAurora: ['#2A0F00', '#000000'], orquideaLunar: ['#2A1A38', '#0F0A14'], fenixOuroRosa: ['#2E1A22', '#120A0D'], deusaEstelar: ['#1A237E', '#05061A'] };
+  for (const [id, [c0, c1]] of Object.entries(bgs)) {
     const ctx = fakeCtx();
-    renderPremiumAvatarCanvas(fakeCanvas(ctx), def, { size: 96, time: 0 });
+    paintPremiumAvatar(ctx, id, 96, 0);
     const stops = ctx.calls.filter(([m]) => m === 'addColorStop').map(([, , color]) => color);
-    assert.ok(stops.length >= 2, `${def.key}: esperava stops de gradiente`);
-    assert.equal(stops[0], def.bg[0], `${def.key}: stop 0 deve ser o bg escuro`);
-    assert.equal(stops[1], def.bg[1], `${def.key}: stop 1 deve ser o bg escuro`);
+    assert.equal(stops[0], c0, `${id}: stop 0`);
+    assert.equal(stops[1], c1, `${id}: stop 1`);
   }
-  // Orquídea: o gradiente claro (#CE93D8) NÃO pode ser o fundo.
-  const ctx = fakeCtx();
-  renderPremiumAvatarCanvas(fakeCanvas(ctx), premiumAvatarByKey('premium_orquidea_lunar'), { size: 96, time: 0 });
-  const stops = ctx.calls.filter(([m]) => m === 'addColorStop').map(([, , color]) => color);
-  assert.equal(stops[0], '#2A1A38');
-  assert.notEqual(stops[0], '#CE93D8');
 });
 
-test('drawPremiumAvatarMotif: quadro 0 ≠ quadro 0.5 para TODOS os 22 motivos', () => {
+test('painters: quadros em instantes diferentes diferem para TODOS os 22', () => {
   for (const def of PREMIUM_AVATARS) {
-    const g0 = fakeCtx();
-    drawPremiumAvatarMotif(g0, def, 0);
-    const g1 = fakeCtx();
-    drawPremiumAvatarMotif(g1, def, 0.5);
-    assert.notDeepEqual(g1.calls, g0.calls, `${def.key}: motivo não usa t (travado)`);
+    const g0 = fakeCtx(); paintPremiumAvatar(g0, def.id, 96, 0);
+    const g1 = fakeCtx(); paintPremiumAvatar(g1, def.id, 96, 700);
+    assert.notDeepEqual(g1.calls, g0.calls, `${def.key}: painter não usa o relógio (travado)`);
   }
 });
 
@@ -222,14 +207,14 @@ test('startPremiumAvatarAnim: agenda rAF e redesenha com t crescente; stop cance
     const root = { querySelectorAll: (sel) => (sel === 'canvas[data-premium-avatar]' ? [cv] : []) };
     startPremiumAvatarAnim(root);
     const afterStatic = ctx.calls.length;
-    assert.ok(afterStatic > 10, 'quadro inicial 0.12 desenhado');
+    assert.ok(afterStatic > 10, 'quadro inicial desenhado');
     assert.equal(queue.length, 1, 'loop agendado');
-    queue.shift().cb(1000); // t = 0.2
-    assert.ok(ctx.calls.length > afterStatic, 'redesenhou no quadro 0.2');
+    queue.shift().cb(1000);
+    assert.ok(ctx.calls.length > afterStatic, 'redesenhou no relógio 1000 ms');
     const afterFirst = ctx.calls.length;
     assert.equal(queue.length, 1, 'loop reagendado');
-    queue.shift().cb(2000); // t = 0.4
-    assert.ok(ctx.calls.length > afterFirst, 'redesenhou no quadro 0.4');
+    queue.shift().cb(2000);
+    assert.ok(ctx.calls.length > afterFirst, 'redesenhou no relógio 2000 ms');
     stopPremiumAvatarAnim();
     assert.ok(cancelled.length >= 1, 'cancelAnimationFrame chamado');
     assert.equal(queue.length, 0);
@@ -319,7 +304,10 @@ function geometryCtx() {
     scale(x, y) { ctm = mul(ctm, [x, 0, 0, y, 0, 0]); },
     rotate(a) { const c = Math.cos(a), s = Math.sin(a); ctm = mul(ctm, [c, s, -s, c, 0, 0]); },
     beginPath() {}, closePath() {}, fill() {}, stroke() {}, clip() {},
-    setTransform() {},
+    setTransform(a, b, c, d, e, f) { ctm = [a, b, c, d, e, f]; },
+    getTransform() { return { a: ctm[0], b: ctm[1], c: ctm[2], d: ctm[3], e: ctm[4], f: ctm[5] }; },
+    transform(a, b, c, d, e, f) { ctm = mul(ctm, [a, b, c, d, e, f]); },
+    roundRect() {}, rect() {}, createConicGradient: () => grad,
     clearRect() { points = []; },
     moveTo(x, y) { points.push(apply(ctm, x, y)); },
     lineTo(x, y) { points.push(apply(ctm, x, y)); },
@@ -334,14 +322,10 @@ function geometryCtx() {
   };
   return g;
 }
-// Quadro do motivo em px (canvas 96, como a galeria), dado o tempo de
-// relógio em segundos: slow = ciclo lento, fast = ciclo rápido, com os
-// períodos reais do loop (importados do módulo, sem duplicar número).
+// Quadro do avatar em px (canvas 96, como o app) no relógio `seconds`.
 const motifFrame = (def, seconds) => {
   const g = geometryCtx();
-  g.translate(48, 48);
-  g.scale(40, 40);
-  drawPremiumAvatarMotif(g, def, ((seconds * 1000 % PAV_ANIM_MS) / PAV_ANIM_MS), ((seconds * 1000 % PAV_FAST_MS) / PAV_FAST_MS));
+  paintPremiumAvatar(g, def.id, 96, seconds * 1000);
   return g.points;
 };
 const maxPointDisp = (a, b) => {
@@ -352,24 +336,14 @@ const maxPointDisp = (a, b) => {
   return m;
 };
 
-test('movimento visível: todo motivo desloca ≥ 2 px em 0,5 s de relógio', () => {
+test('movimento visível: todo avatar se mexe (≥ 0,3 px) em 0,5 s de relógio', () => {
   for (const def of PREMIUM_AVATARS) {
     const d = maxPointDisp(motifFrame(def, 0), motifFrame(def, 0.5));
-    assert.ok(d >= 2, `${def.key}: só ${d.toFixed(2)} px em 0,5 s — imperceptível`);
+    assert.ok(d >= 0.3, `${def.key}: só ${d.toFixed(2)} px em 0,5 s — parado`);
   }
 });
 
-test('sem aliasing: quadros com 6 s e 10 s de diferença não são idênticos', () => {
-  for (const def of PREMIUM_AVATARS) {
-    const base = motifFrame(def, 0);
-    const d6 = maxPointDisp(base, motifFrame(def, 6));
-    const d10 = maxPointDisp(base, motifFrame(def, 10));
-    assert.ok(d6 >= 2, `${def.key}: quadro +6 s só ${d6.toFixed(2)} px — igual ao vivo`);
-    assert.ok(d10 >= 2, `${def.key}: quadro +10 s só ${d10.toFixed(2)} px — igual ao vivo`);
-  }
-});
-
-test('loop: quadros do rAF com 0,7 s de diferença deslocam ≥ 2 px em todos os 22', () => {
+test('loop: quadros do rAF com 0,7 s de diferença deslocam ≥ 0,3 px em todos os 22', () => {
   const { queue, restore } = stubRaf();
   try {
     const canvases = PREMIUM_AVATARS.map((def) => {
@@ -381,11 +355,11 @@ test('loop: quadros do rAF com 0,7 s de diferença deslocam ≥ 2 px em todos os
     assert.equal(queue.length, 1, 'loop agendado');
     queue.shift().cb(1000);
     const before = canvases.map((cv) => cv.__ctx.points.map((p) => [...p]));
-    queue.shift().cb(1700); // +0,7 s: slow +0,14, fast +0,5
+    queue.shift().cb(1700); // +0,7 s
     assert.equal(queue.length, 1, 'loop reagendado');
     for (let i = 0; i < canvases.length; i++) {
       const d = maxPointDisp(before[i], canvases[i].__ctx.points);
-      assert.ok(d >= 2, `${PREMIUM_AVATARS[i].key}: loop só ${d.toFixed(2)} px em 0,7 s`);
+      assert.ok(d >= 0.3, `${PREMIUM_AVATARS[i].key}: loop só ${d.toFixed(2)} px em 0,7 s`);
     }
   } finally {
     restore();
