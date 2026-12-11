@@ -368,6 +368,15 @@ class _RegisterScreenState extends State<RegisterScreen>
         birthDate: _birthDate!,
       );
 
+      // Envia o e-mail de verificação (como o portal faz no cadastro). Conta
+      // com e-mail NÃO verificado perde a senha quando o dono entra depois
+      // pelo Google (o Firebase remove o provedor de senha por segurança);
+      // verificada, mantém senha + Google na mesma conta. Falha de envio não
+      // bloqueia o cadastro.
+      try {
+        await user.sendEmailVerification();
+      } catch (_) {}
+
       if (mounted) {
         Navigator.pushReplacementNamed(context, AppRoutes.home);
       }
