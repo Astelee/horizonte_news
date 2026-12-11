@@ -3,10 +3,10 @@
 import { CONFIG } from './config.js';
 import * as M from './user-model.js';
 import * as F from './firebase.js';
-import { buildProgress, clampLevel, levelTitle, rarityLabel, levelFromXp } from './levels.js';
+import { buildProgress, clampLevel, levelTitle, rarityLabel, levelFromXp, levelColor, levelGradient } from './levels.js';
 import { auraExtent, activateAuras } from './aura.js';
 import { petCardHtml, paintPetCanvases } from './pets.js';
-import { missionsHtml, emblemsHtml, nextLevelPreviewHtml, premiumSectionHtml, accountActionsHtml, canShowAge } from './profile-sections.js';
+import { missionsHtml, emblemsHtml, nextLevelPreviewHtml, premiumSectionHtml, accountActionsHtml, canShowAge, iconSvg } from './profile-sections.js';
 import { deleteOwnAccount } from './account-delete.js';
 import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases, openNameStyleSelector } from './name-style.js';
 import { MEDAL_COLORS, PODIUM_HEIGHTS, PODIUM_AVATAR_SIZES, podiumModel, myPositionModel, petInlineHtml, petTagHtml, subscriberBadgeHtml, activePremiumTier, startRankingParticles } from './ranking.js';
@@ -466,29 +466,46 @@ const num = (v) => Math.max(0, Math.trunc(Number(v) || 0));
 
 const ICON_CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7-10h-2.6l-1.7-2.6A1 1 0 0 0 13.9 2H10a1 1 0 0 0-.8.4L7.6 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z"/></svg>';
 
+// Atalho para a galeria de avatares Premium (app: ícone wandMagicSparkles no
+// canto superior direito do avatar, profile_screen.dart:_buildProfileHeader).
+const ICON_WAND = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20 14.5 9.5"/><path d="M17 3l.9 2.1L20 6l-2.1.9L17 9l-.9-2.1L14 6l2.1-.9z" fill="currentColor" stroke="none"/><path d="M20.5 11l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5z" fill="currentColor" stroke="none"/></svg>';
+const ICON_FIRE = '<svg class="pf-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 3.5 4.5 5.5 4.5 10a4.5 4.5 0 0 1-9 0c0-2 1-3.2 2-4.3.3 1.3 1 2 1.7 2.3C11.2 7.5 10.8 4.8 12 2z"/></svg>';
+
 function liveProfileHtml(d, user, rank, approvalStatus = null) {
   const p = buildProgress(d), stats = d.stats || {};
   const nameStyle = parseNameStyle(d?.nameStyle, d);
-  const next = p.maxed ? 'Nível máximo alcançado!' : `${nf(p.xpInLevel)} / ${nf(p.xpForNext)} XP para ${esc(levelTitle(p.level + 1))}`;
-  const stat = (label, value) => `<div class="stat"><strong>${value}</strong><span>${label}</span></div>`;
+  const lc = levelColor(p.level), [g1, g2] = levelGradient(p.level);
+  const premiumOn = activePremiumTier(d) !== 'none';
+  // Posição do atalho de avatares Premium: centro + (0,8·R + 8) em x e −y, com R = raio
+  // total do avatar+aura (profile_screen.dart: avatarRadius * 0.8 + 8).
+  const avR = Math.round(84 * (1 + 2 * auraExtent(clampLevel(p.level), 84))) / 2;
+  const title = (typeof d.customTitle === 'string' && d.customTitle.trim()) || levelTitle(p.level);
+  // Cartão de estatística do app (_AnimatedStatCard): ícone + número + rótulo
+  // em 2 linhas, tudo na cor do cartão (borda 25%, brilho 5%).
+  const stat = (label, value, color, icon) => `<div class="stat" style="--stat-c:${color}">${icon}<strong>${value}</strong><span>${label}</span></div>`;
   // O avatar é um botão (ícone de câmera): abre o sheet "Trocar / Remover
   // foto" (profile_edit_sheets.dart:640-717). O selo aparece enquanto a
   // foto enviada aguarda aprovação da equipe (avatarApprovals/{uid}).
-  return `<header class="profile__head"><button type="button" class="profile__avatar-btn" data-avatar-edit aria-label="Trocar foto de perfil">${avatarHtml({ level: p.level, size: 96, photoUrl: d.photoUrl, name: displayNameOf(d, user), premiumAvatarId: pavKey(d) })}<span class="profile__avatar-cam" aria-hidden="true">${ICON_CAMERA}</span></button>
-      <div class="profile__id"><h1 class="profile__name">${styledNameHtml(displayNameOf(d, user), nameStyle)}<button type="button" class="name-style-btn" id="name-style-btn" aria-label="Personalizar nome" title="Personalizar nome">${ICON_PALETTE}</button></h1>${d.username ? `<p class="muted">@${esc(d.username)}</p>` : `<p class="muted"><button type="button" class="profile__set-username" data-set-username>Definir ID de usuário</button></p>`}
-        <p class="lvl">Nível ${p.level} · <strong>${esc(levelTitle(p.level))}</strong></p>${approvalStatus === 'pending' ? ' <span class="badge badge--warn">Foto aguardando aprovação</span>' : ''}<span class="badge">${esc(rarityLabel(p.level))}</span></div></header>
+  // Cabeçalho centralizado como o do app: avatar (84 px) → nome (+ selo de
+  // assinante + paleta) → @id → pílula do título no gradiente do nível +
+  // PetTag. Cores do nível chegam por variáveis CSS (--lvl-*).
+  return `<header class="profile__head" style="--lvl-c:${lc};--lvl-g1:${g1};--lvl-g2:${g2}">
+      <div class="profile__avatar-wrap" style="--wand:${(avR * 0.8 + 8).toFixed(1)}px"><button type="button" class="profile__avatar-btn" data-avatar-edit aria-label="Trocar foto de perfil">${avatarHtml({ level: p.level, size: 84, photoUrl: d.photoUrl, name: displayNameOf(d, user), premiumAvatarId: pavKey(d) })}<span class="profile__avatar-cam" aria-hidden="true">${ICON_CAMERA}</span></button><a class="profile__wand" href="/avatares-premium" data-link aria-label="Avatares animados Premium" title="Avatares animados Premium">${ICON_WAND}</a></div>
+      <div class="profile__id"><h1 class="profile__name">${styledNameHtml(displayNameOf(d, user), nameStyle)}${premiumOn ? subscriberBadgeHtml(18) : ''}<button type="button" class="name-style-btn" id="name-style-btn" aria-label="Personalizar nome" title="Personalizar nome">${ICON_PALETTE}</button></h1>
+        <p class="profile__user">${d.username ? `<button type="button" class="profile__set-username" data-set-username aria-label="Editar ID de usuário">@${esc(d.username)}</button>` : `<button type="button" class="profile__set-username" data-set-username>Definir ID de usuário</button>`}</p>
+        <div class="profile__tags"><p class="lvl${p.level >= 13 ? ' lvl--epic' : ''}">${esc(title)}</p>${petTagHtml({ level: p.level, petId: d.equippedPetId })}</div>${approvalStatus === 'pending' ? '<p><span class="badge badge--warn">Foto aguardando aprovação</span></p>' : ''}</div></header>
     ${premiumSectionHtml(d)}
-    <section class="panel xpcard" aria-label="Progresso">
-      <div class="xpcard__top"><strong>${nf(p.totalXp)} XP</strong><span class="muted">Nível ${p.level}${p.maxed ? '' : ` → ${p.level + 1}`}</span></div>
-      <div class="xpbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p.progress * 100)}"><span style="width:${(p.progress * 100).toFixed(1)}%"></span></div>
-      <p class="muted">${next}</p></section>
+    <section class="panel xpcard" aria-label="Progresso" style="--lvl-c:${lc};--lvl-g1:${g1};--lvl-g2:${g2}">
+      <div class="xpcard__top"><div><span class="xpcard__eyebrow">EXPERIÊNCIA</span><p class="xpcard__xp"><strong>${nf(p.totalXp)}</strong> <span>XP</span></p></div>
+        <div class="xpcard__lvl" aria-label="Nível ${p.level}"><small>LVL</small><b>${p.level}</b></div></div>
+      <div class="xpcard__row"><span class="xpcard__a">${p.maxed ? 'Nível máximo alcançado' : `${nf(p.xpInLevel)} / ${nf(p.xpForNext)} XP`}</span><span class="xpcard__b">${p.maxed ? 'Seu XP continua acumulando' : `Faltam ${nf(Math.max(0, p.xpForNext - p.xpInLevel))} XP para Nível ${p.level + 1}`}</span></div>
+      <div class="xpbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((p.maxed ? 1 : p.progress) * 100)}"><span style="width:${((p.maxed ? 1 : p.progress) * 100).toFixed(1)}%"></span></div>
+      <div class="xpcard__time">${iconSvg('clock')}<span>Tempo online total:</span><strong>${fmtTime(num(d.totalSecondsOnline))}</strong><em>2 XP/min</em></div></section>
     ${nextLevelPreviewHtml(p)}
     ${petCardHtml(d)}
     <section class="stats" aria-label="Estatísticas">
-      ${stat('Posição no ranking', rank ? `#${nf(rank)}` : '—')}${stat('Tempo online', fmtTime(num(d.totalSecondsOnline)))}
-      ${stat('Matérias lidas', nf(num(stats.articlesRead)))}${stat('Compartilhadas', nf(num(stats.articlesShared)))}
-      ${stat('Comentários', nf(num(stats.commentsPosted)))}${stat('Sequência de check-in', `${num(d.checkinStreak)} dias`)}
-      ${stat('Conquistas', nf(Array.isArray(d.achievements) ? d.achievements.length : 0))}</section>
+      ${stat('Artigos<br>Lidos', nf(num(stats.articlesRead)), '#ff6b00', iconSvg('newspaper'))}${stat('Compar-<br>tilhados', nf(num(stats.articlesShared)), '#26c6da', iconSvg('share'))}${stat('Comentá-<br>rios', nf(num(stats.commentsPosted)), '#ba68c8', iconSvg('comment'))}
+      ${stat('Sequência<br>Atual', `${nf(num(stats.consecutiveDays ?? d.checkinStreak))}d`, '#ff5722', ICON_FIRE)}${stat('Horas<br>Online', `${nf(Math.floor(num(d.totalSecondsOnline) / 3600))}h`, '#ffca28', iconSvg('clock'))}${stat('XP<br>Total', nf(p.totalXp), '#81c784', iconSvg('bolt'))}</section>
     ${missionsHtml(d)}
     ${emblemsHtml(d)}`;
 }
