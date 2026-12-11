@@ -70,7 +70,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .nbell-badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--or);color:#fff;font-size:.68rem;font-weight:800;line-height:18px;text-align:center;box-shadow:0 0 8px var(--glow)}
 #nbell.has-unread{border-color:var(--or)}
 /* Botão de favoritar na matéria (Etapa 5 — o estilo do botão vive em favorites.js). */
-.favslot{display:flex;margin:10px 0 0}
+.artbar{display:flex;align-items:center;gap:4px;margin:10px 0 0}
+.favslot{display:flex;margin:0}
+.share-btn{background:none;border:0;padding:8px;color:var(--tx2);cursor:pointer;line-height:0;border-radius:999px}
+.share-btn:hover{color:var(--tx)}
+.share-btn.is-done{color:var(--or)}
 .searchbar{display:none;position:absolute;left:0;right:0;top:100%;background:rgba(0,0,0,.95);padding:10px var(--pad);border-bottom:1px solid var(--line)}
 .searchbar.open{display:block}
 .searchbox{display:flex;gap:8px;max-width:560px}
@@ -556,7 +560,7 @@ video.cover{aspect-ratio:16/9;background:#000}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
-@media print{.hdr,.ftr,.side,.share,.ad,.progress{display:none!important}body{background:#fff;color:#000}.prose{color:#000}}
+@media print{.hdr,.ftr,.side,.share,.artbar,.ad,.progress{display:none!important}body{background:#fff;color:#000}.prose{color:#000}}
 /* ── Pets (/pets e cartão no /perfil) ─────────────────────────────────────── */
 .pets__sub{color:var(--mute);margin:-6px 0 16px}
 .pets__hero{display:flex;align-items:center;gap:16px;margin:0 0 18px;padding:18px;border-radius:22px;border:1px solid color-mix(in srgb,var(--pet-c,#ff6b00) 28%,transparent);background:linear-gradient(135deg,color-mix(in srgb,var(--pet-c,#ff6b00) 15%,transparent),#080808 65%);box-shadow:0 0 24px color-mix(in srgb,var(--pet-c,#ff6b00) 10%,transparent)}
