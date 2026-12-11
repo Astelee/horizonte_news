@@ -117,7 +117,7 @@ test('CSS do drawer logado e do perfil existe', () => {
   for (const sel of ['.drawer__head', '.drawer__sec', '.drawer__item', '.drawer__ic', '.drawer__badge', '.drawer__badge--fire', '.drawer__foot', '.drawer a.drawer__item.is-active']) {
     assert.ok(css.includes(sel), sel);
   }
-  assert.match(css, /\.profile__id \.lvl\{[^}]*linear-gradient\(90deg,var\(--or\),var\(--or-l\)\)/); // pílula laranja do título
+  assert.match(css, /\.profile__id \.lvl\{[^}]*linear-gradient\(90deg,var\(--lvl-g1,var\(--or\)\),var\(--lvl-g2,var\(--or-l\)\)\)/); // pílula do título no gradiente do nível (fallback laranja)
 });
 
 test('escape de HTML dos selos/textos', () => {
