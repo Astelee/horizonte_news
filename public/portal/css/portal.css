@@ -50,6 +50,18 @@ button{font:inherit;color:inherit;cursor:pointer}
 .brand img{width:36px;height:36px;border-radius:10px;box-shadow:0 0 16px var(--glow);animation:brand-glow 2.6s ease-in-out infinite alternate}
 .brand b{font-size:1.05rem;line-height:1.05;text-transform:uppercase;background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 .brand b span{color:var(--or);-webkit-text-fill-color:var(--or);display:block;font-size:.7rem;letter-spacing:.28em}
+/* Nome igual ao app (home_screen.dart): "HORIZONTE" em negrito com gradiente +
+   " NEWS" fino e branco, tudo na mesma linha. Em telas muito estreitas
+   (<=380px) volta ao nome em duas linhas, para não passar dos botões. */
+@media (min-width:381px){
+  .brand b{font-size:clamp(.8rem,3.6vw,1.1rem);font-weight:900;letter-spacing:.1em;white-space:nowrap}
+  .brand b span{display:inline;margin-left:.35em;font-size:inherit;font-weight:300;letter-spacing:inherit;color:#fff;-webkit-text-fill-color:#fff}
+}
+@media (max-width:440px){
+  .hdr__in{gap:6px}
+  .hdr .ibtn{width:40px;height:40px}
+  .brand{gap:8px}
+}
 .ibtn{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;transition:border-color .2s,box-shadow .2s}
 .ibtn:hover,.ibtn[aria-expanded="true"]{border-color:var(--or);box-shadow:0 0 14px var(--glow)}
 .ibtn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
@@ -176,9 +188,15 @@ main{flex:1;display:block}
 .badge{display:inline-block;padding:3px 10px;border-radius:999px;background:linear-gradient(90deg,rgba(255,107,0,.32),rgba(255,107,0,.14));border:1px solid rgba(255,107,0,.4);color:var(--or-l);font-size:.7rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;width:fit-content}
 .badge--lg{font-size:.78rem;padding:4px 12px}
 .meta{font-size:.78rem;color:var(--mute)}
-.sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding-left:12px;border-left:4px solid var(--or)}
-.sec-head h2{font-size:1.25rem}
-.sec-head a{font-size:.85rem;color:var(--or-l);font-weight:600}
+/* Título de seção igual ao do app (_buildSectionTitle): barrinha laranja com
+   brilho, título em caixa alta e uma linha laranja que se move para a direita. */
+.sec-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.sec-head::before{content:"";order:0;flex:none;width:3px;height:18px;border-radius:2px;background:linear-gradient(180deg,var(--or),var(--or-d));box-shadow:0 0 8px 1px rgba(255,107,0,.6)}
+.sec-head h2{order:1;font-size:.82rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin-left:-2px}
+.sec-head::after{content:"";order:2;flex:1;min-width:24px;height:1px;background:linear-gradient(90deg,transparent 0%,rgba(255,107,0,.25) 22%,var(--or-l) 40%,rgba(255,107,0,.55) 52%,transparent 70%) 100% 0/200% 100% no-repeat;animation:sec-line 3.2s linear infinite}
+.sec-head a{order:3;font-size:.85rem;color:var(--or-l);font-weight:600}
+@keyframes sec-line{from{background-position:100% 0}to{background-position:0 0}}
+@media (prefers-reduced-motion: reduce){.sec-head::after{animation:none;background-position:50% 0}}
 
 /* Cards */
 .grid{display:grid;gap:14px;grid-template-columns:1fr}
@@ -332,9 +350,7 @@ video.cover{aspect-ratio:16/9;background:#000}
   #search-toggle{display:none}
   .layout{grid-template-columns:minmax(0,1fr) 330px;align-items:start}
   .side{position:sticky;top:132px}
-  .hero{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
-  .hero{align-items:stretch}
-  .slide__link{aspect-ratio:16/10}
+  .slide__link{aspect-ratio:21/9}
   .slide h2{font-size:2rem}
   .hero__side .row__img{flex-basis:150px;aspect-ratio:4/3}
   .grid--3{grid-template-columns:repeat(3,1fr)}
