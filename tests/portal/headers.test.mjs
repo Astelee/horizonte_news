@@ -28,7 +28,7 @@ test('firebase.json (**) tem HSTS e a CSP do portal', () => {
   assert.equal(byKey('Strict-Transport-Security'), 'max-age=31536000');
   const csp = byKey('Content-Security-Policy');
   assert.match(csp, /default-src 'self'/);
-  assert.match(csp, /script-src 'self' https:\/\/www\.gstatic\.com https:\/\/www\.googletagmanager\.com https:\/\/cdn\.onesignal\.com/);
+  assert.match(csp, /script-src 'self' https:\/\/www\.gstatic\.com https:\/\/apis\.google\.com https:\/\/www\.googletagmanager\.com https:\/\/cdn\.onesignal\.com/);
   assert.match(csp, /connect-src 'self' https:\/\/firestore\.googleapis\.com https:\/\/identitytoolkit\.googleapis\.com https:\/\/securetoken\.googleapis\.com https:\/\/www\.google-analytics\.com https:\/\/\*\.firebaseapp\.com https:\/\/api\.onesignal\.com/);
   assert.match(csp, /style-src 'self' 'unsafe-inline'/);
   assert.match(csp, /frame-ancestors 'self'/);
@@ -48,8 +48,8 @@ test('CSP frame-src libera o iframe de ajuda do Firebase Auth (login com Google)
   // resultado). 'self' cobre o authDomain do próprio domínio; o
   // firebaseapp.com fica para páginas em cache que ainda usam o antigo.
   const csp = byKey('Content-Security-Policy');
-  assert.match(csp, /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/www\.youtube\.com https:\/\/www\.youtube-nocookie\.com/);
-  assert.match(cspFromUtil('CSP_PORTAL'), /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/www\.youtube\.com https:\/\/www\.youtube-nocookie\.com/);
+  assert.match(csp, /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/content\.googleapis\.com https:\/\/www\.youtube\.com https:\/\/www\.youtube-nocookie\.com/);
+  assert.match(cspFromUtil('CSP_PORTAL'), /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/content\.googleapis\.com https:\/\/www\.youtube\.com https:\/\/www\.youtube-nocookie\.com/);
 });
 
 test('Worker usa as constantes: portal CSP_PORTAL, share CSP_SHARE com unsafe-inline', () => {
@@ -73,4 +73,13 @@ test('index.html não tem script inline e os módulos do portal têm ?v= (cache)
   assert.equal(/<script(?![^>]*src=)/.test(indexHtml), false);
   const scripts = [...indexHtml.matchAll(/<script type="module" src="([^"]+)"><\/script>/g)].map((m) => m[1]);
   assert.deepEqual(scripts, ['/portal/js/app.js?v=20261209', '/portal/js/drawer.js?v=20261209']);
+});
+
+test('CSP libera o loader do gapi (apis.google.com): sem ele o getRedirectResult falha com auth/internal-error', () => {
+  // 2026-12-11: o SDK do Firebase Auth injeta https://apis.google.com/js/api.js
+  // na página (e o handler /__/auth/handler usa o mesmo) para abrir o iframe
+  // auxiliar. Fora do script-src, o script é bloqueado ("Unable to load
+  // external scripts" -> auth/internal-error) e o handler fica em branco.
+  assert.match(byKey('Content-Security-Policy'), /script-src [^;]*https:\/\/apis\.google\.com/);
+  assert.match(cspFromUtil('CSP_PORTAL'), /script-src [^;]*https:\/\/apis\.google\.com/);
 });
