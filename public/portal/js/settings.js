@@ -10,6 +10,8 @@ import { CONFIG } from './config.js';
 import * as F from './firebase.js';
 import { esc } from './render.js';
 import { soundEnabled, setSoundEnabled } from './sound.js';
+import { confirmDialog } from './confirm-dialog.js';
+import { accountSectionsHtml, accountDeleteRowHtml, bindAccountSettings } from './account-settings.js';
 
 export const SETTINGS_VERSION = '1.0.1';
 
@@ -104,31 +106,6 @@ export function clearCache(storage) {
   return doomed.length;
 }
 
-// ── Diálogo de confirmação ──────────────────────────────────────────────────
-// Mesmo visual do confirmDialog do perfil (auth-ui.js, não exportado):
-// classes ns-modal-*. O foco inicial fica no Cancelar.
-function confirmDialog({ title, message, confirmLabel, danger = false }) {
-  return new Promise((resolve) => {
-    const overlay = document.createElement('div');
-    overlay.className = 'ns-modal-overlay stg-confirm';
-    overlay.innerHTML = `<div class="ns-modal" role="alertdialog" aria-modal="true" aria-labelledby="cfm-title">
-      <div class="ns-modal-head"><span class="ns-modal-title" id="cfm-title">${esc(title)}</span>
-      <button type="button" class="ns-close" aria-label="Fechar" data-cancel>×</button></div>
-      <div class="ns-modal-body"><p class="cfm-msg">${esc(message).replace(/\n/g, '<br>')}</p>
-      <div class="cfm-actions"><button type="button" class="btn btn--ghost" data-cancel>Cancelar</button>
-      <button type="button" class="btn${danger ? ' btn--danger' : ''}" data-confirm>${esc(confirmLabel)}</button></div></div></div>`;
-    const close = (v) => { overlay.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
-    const onKey = (e) => { if (e.key === 'Escape') close(false); };
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay || e.target.closest('[data-cancel]')) close(false);
-      else if (e.target.closest('[data-confirm]')) close(true);
-    });
-    document.addEventListener('keydown', onKey, true);
-    document.body.appendChild(overlay);
-    overlay.querySelector('[data-cancel].btn').focus();
-  });
-}
-
 // ── Página ──────────────────────────────────────────────────────────────────
 export const SETTINGS_CSS = `
 .stg h1{font-size:20px;margin:4px 0 16px}
@@ -168,9 +145,6 @@ function ensureCss() {
 }
 
 const ICON = {
-  user: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5Zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5Z"/></svg>',
-  id: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm-1 14.5v-1.2h2v1.2Zm1-3.2a3.5 3.5 0 1 1 1.8-6.6 3.5 3.5 0 0 1-1.8 6.6Z"/></svg>',
-  age: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6a2 2 0 1 0 2 2 2 2 0 0 0-2-2Zm0-4a8 8 0 0 0-8 8 8 8 0 0 0 8 8 8 8 0 0 0 8-8 8 8 0 0 0-8-8Zm0 14a6 6 0 1 1 6-6 6 6 0 0 1-6 6Z"/></svg>',
   bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.4 2.4 0 0 0 2.4-2.4H9.6A2.4 2.4 0 0 0 12 22Zm7-5.3v.8H5v-.8l1.8-1.8V10a5.2 5.2 0 0 1 3.9-5V4a1.3 1.3 0 0 1 2.6 0v1a5.2 5.2 0 0 1 3.9 5v4.9Z"/></svg>',
   saver: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 15h-2v-2h2Zm0-4h-2V7h2Z"/></svg>',
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm-2 14.5v-9l7 4.5Z"/></svg>',
@@ -180,7 +154,6 @@ const ICON = {
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 15h-2v-6h2Zm0-8h-2V7h2Z"/></svg>',
   logout: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 13v-2H7V8l-5 4 5 4v-3Zm3-9H6a2 2 0 0 0-2 2v3h2V6h13v12H6v-3H4v3a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/></svg>',
   sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9Zm12.5 3a3.5 3.5 0 0 0-2-3.2v6.4a3.5 3.5 0 0 0 2-3.2Zm-2-7.5v2.1a5.5 5.5 0 0 1 0 11.2v2.1a7.5 7.5 0 0 0 0-15.4Z"/></svg>',
-  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7Zm3-4h6l1 2h4v2H4V5h4Zm-2 6h2v8H7Zm4 0h2v8h-2Zm4 0h2v8h-2Z"/></svg>',
 };
 
 const row = ({ icon, title, sub = '', href = null, id = '', extra = '', danger = false }) => {
@@ -197,6 +170,7 @@ export function mountSettingsPage(host) {
   setMeta({ title: 'Configurações', path: '/configuracoes', robots: 'noindex,nofollow' });
   ensureCss();
   let dead = false;
+  let cleanupAccount = null;
   $app.innerHTML = `<div class="wrap narrow stg"><h1>Configurações</h1>
     <div class="skel skel--row"></div><div class="skel skel--row"></div><div class="skel skel--row"></div></div>`;
 
@@ -205,15 +179,11 @@ export function mountSettingsPage(host) {
   const store = typeof localStorage !== 'undefined' ? localStorage : null;
 
   // Seções públicas (Dados, Sobre) sempre visíveis; Conta e Sessão só logado.
-  const render = (logged) => {
+  const render = (logged, user = null) => {
     const cacheBytes = storageUsage(session);
     $app.innerHTML = `<div class="wrap narrow stg"><h1>Configurações</h1>
-      ${logged ? '' : `<div class="stg__invite"><p><strong>Entre para gerenciar sua conta.</strong><br><span class="muted">Nome, ID, idade, sair e excluir ficam no seu perfil.</span></p><a class="btn" href="/entrar?next=/configuracoes" data-link>Entrar</a></div>`}
-      ${logged ? `<section class="stg__sec" aria-label="Conta"><h2>CONTA</h2>
-        ${row({ icon: ICON.user, title: 'Editar nome', sub: 'Nome de exibição', href: '/perfil' })}
-        ${row({ icon: ICON.id, title: 'Editar ID', sub: 'Seu @ de usuário', href: '/perfil' })}
-        ${row({ icon: ICON.age, title: 'Mostrar minha idade', sub: 'Exibe sua idade no seu perfil público', href: '/perfil' })}
-      </section>` : ''}
+      ${logged ? '' : `<div class="stg__invite"><p><strong>Entre para gerenciar sua conta.</strong><br><span class="muted">Nome, ID, idade, check-in e exclusão da conta ficam aqui.</span></p><a class="btn" href="/entrar?next=/configuracoes" data-link>Entrar</a></div>`}
+      ${logged ? accountSectionsHtml({ user }) : ''}
       <section class="stg__sec" aria-label="Notificações"><h2>NOTIFICAÇÕES</h2>
         <div class="stg__row"><span class="stg__ic" aria-hidden="true">${ICON.bell}</span>
           <span class="stg__txt"><strong>Notificações neste navegador</strong><small id="stg-push-sub">Verificando…</small></span>
@@ -250,10 +220,20 @@ export function mountSettingsPage(host) {
       ${logged ? `<section class="stg__sec" aria-label="Sessão"><h2>SESSÃO</h2>
         <button type="button" class="stg__row stg__danger" id="stg-logout"><span class="stg__ic" aria-hidden="true">${ICON.logout}</span>
           <span class="stg__txt"><strong>Sair da conta</strong><small>Seu progresso e XP estão salvos.</small></span></button>
-        ${row({ icon: ICON.trash, title: 'Excluir minha conta', sub: 'Apaga todos os dados permanentemente — gerenciar no perfil', href: '/perfil', danger: true })}
+        ${accountDeleteRowHtml()}
       </section>` : ''}
     </div>`;
 
+    if (logged && user) {
+      let xpDoc = null;
+      cleanupAccount = bindAccountSettings({
+        root: $app, user, navigate, current,
+        getXp: () => xpDoc,
+        setXpPatch: (patch) => { xpDoc = { ...(xpDoc || {}), ...patch }; },
+        refreshHeader: async () => { /* o cabeçalho escuta onUserChange */ },
+      });
+      F.getXpProfile?.(user.uid).then((d) => { if (!dead && d) xpDoc = { ...d, ...(xpDoc || {}) }; }).catch(() => { /* sem dados */ });
+    }
     document.getElementById('stg-datasaver')?.addEventListener('change', (e) => {
       setDataSaver(store, e.target.checked);
     });
@@ -346,7 +326,7 @@ export function mountSettingsPage(host) {
 
   F.currentUser().then((user) => {
     if (dead || !current()) return;
-    render(!!user);
+    render(!!user, user);
   }).catch(() => {
     // Sem SDK: trata como deslogado, mas as seções públicas continuam visíveis.
     if (dead || !current()) return;
@@ -355,6 +335,7 @@ export function mountSettingsPage(host) {
 
   return () => {
     dead = true;
+    cleanupAccount?.();
     document.querySelector('.stg-confirm')?.remove();
   };
 }
