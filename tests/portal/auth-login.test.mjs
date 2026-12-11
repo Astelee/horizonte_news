@@ -157,7 +157,7 @@ test('/recuperar-senha: título, campo, botão e estado de sucesso do app', () =
 // ── Perfil: conta sem ID mostra "Definir ID de usuário" (como no app) ────
 test('perfil: sem ID, mostra "Definir ID de usuário" em vez de "@" vazio', () => {
   assert.match(authUi, /data-set-username>Definir ID de usuário<\/button>/);
-  assert.match(authUi, /document\.getElementById\('acc-edit-username'\)\?\.click\(\)/);
+  assert.match(authUi, /host\.navigate\('\/configuracoes'\)/);
 });
 
 // ── CSS de apoio ───────────────────────────────────────────────────────────
