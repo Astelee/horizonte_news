@@ -354,8 +354,9 @@ export async function setAccountPassword(password) {
 // ── Ranking ─────────────────────────────────────────────────────────────────
 export async function loadRanking() {
   const { db, fsM } = await sdk();
-  const snap = await fsM.getDocs(fsM.query(fsM.collection(db, 'users_xp'), fsM.orderBy('totalXp', 'desc'), fsM.limit(120)));
-  return snap.docs.filter((d) => d.data().hiddenFromRanking !== true).slice(0, 100).map((d) => ({ uid: d.id, ...d.data() }));
+  const snap = await fsM.getDocs(fsM.query(fsM.collection(db, 'users_xp'), fsM.orderBy('totalXp', 'desc'), fsM.limit(30)));
+  // Só o Top 10 (1º ao 10º). A margem de 30 cobre contas admin ocultas.
+  return snap.docs.filter((d) => d.data().hiddenFromRanking !== true).slice(0, 10).map((d) => ({ uid: d.id, ...d.data() }));
 }
 export async function myRankPosition(totalXp) {
   const { db, fsM } = await sdk();
