@@ -1665,4 +1665,4 @@ video.cover{aspect-ratio:16/9;background:#000}
   .cm-head{flex-wrap:wrap}
 }
 /* Perfil sem rodapé do site (como a tela de perfil do app). */
-body.route-perfil .ftr,body.route-perfil .ftr-ad{display:none}
+body.route-sem-rodape .ftr,body.route-sem-rodape .ftr-ad{display:none}
