@@ -14,7 +14,7 @@ import {
   nextLevelUnlock, buildProgress, xpRequiredForLevel,
 } from '../../public/portal/js/levels.js';
 import {
-  nextLevelPreviewHtml, premiumSectionHtml, accountActionsHtml,
+  nextLevelPreviewHtml, premiumSectionHtml, profileActionsHtml,
   formatDatePt, canShowAge, PREMIUM_TIERS,
 } from '../../public/portal/js/profile-sections.js';
 
@@ -98,12 +98,10 @@ test('Premium: tiers espelham premium_config.dart', () => {
   assert.equal(formatDatePt(Date.UTC(2027, 0, 15, 12)), '15/01/2027');
 });
 
-test('ações de conta: editar nome/ID, mostrar idade, sair e excluir', () => {
-  const html = accountActionsHtml();
-  for (const frag of ['Editar nome', 'Editar ID', 'Mostrar minha idade', 'Sair da conta',
-    'Excluir minha conta', 'Ver ranking', 'id="acc-edit-name"', 'id="acc-edit-username"',
-    'id="acc-show-age"', 'id="acc-delete"', 'id="logout"', 'id="acc-name-form"',
-    'id="acc-username-form"', 'id="acc-birth"']) assert.ok(html.includes(frag), frag);
+test('perfil: só Configurações e Sair da conta (nome/ID/idade/e-mail/check-in/excluir vão p/ Configurações)', () => {
+  const html = profileActionsHtml();
+  for (const frag of ['href="/configuracoes"', 'Configurações', 'id="logout"', 'Sair da conta']) assert.ok(html.includes(frag), frag);
+  for (const frag of ['acc-edit-name', 'acc-edit-username', 'acc-show-age', 'acc-delete', 'Editar nome']) assert.ok(!html.includes(frag), `não deve ter ${frag}`);
 });
 
 test('mostrar idade: mínimo de 16 anos completos (regra do app)', () => {
@@ -124,20 +122,32 @@ test('perfil: Premium e prévia entram no repaint ao vivo, na ordem do app', () 
   assert.ok(live.indexOf('nextLevelPreviewHtml(p)') < live.indexOf('petCardHtml(d)'), 'prévia antes do pet');
 });
 
-test('perfil: ações de conta na parte estática, com confirmação ao sair/excluir', () => {
-  assert.ok(ui.includes('accountActionsHtml()'));
+test('perfil: sem check-in, confirmação de e-mail, editar nome/ID nem excluir; com confirmação ao sair', () => {
+  assert.ok(ui.includes('profileActionsHtml()'));
   assert.ok(ui.includes("title: 'Sair da conta?'"));
-  assert.ok(ui.includes("title: 'Excluir conta permanentemente?'"));
-  assert.ok(ui.includes('deleteOwnAccount(user.uid)'));
-  assert.ok(ui.includes('F.updateDisplayName(user.uid'));
-  assert.ok(ui.includes('F.changeUsername(user.uid'));
-  assert.ok(ui.includes('F.setShowAge(user.uid'));
-  assert.ok(ui.includes('F.getPrivateProfile(user.uid)'));
+  for (const frag of ['id="checkin"', 'checkin-btn', 'id="verify"', 'Confirme seu e-mail', 'resendVerification()' , 'acc-edit-name', 'F.updateDisplayName', 'F.changeUsername', 'F.setShowAge', 'deleteOwnAccount']) {
+    const body = ui.slice(ui.indexOf('async function viewProfile'), ui.indexOf('function viewRanking') > 0 ? ui.indexOf('function viewRanking') : undefined);
+    assert.ok(!body.includes(frag), `perfil não deve conter ${frag}`);
+  }
+});
+
+test('configurações: nome, ID, idade, e-mail, check-in e excluir conta vivem em account-settings.js', () => {
+  const acc = fs.readFileSync(new URL('../../public/portal/js/account-settings.js', import.meta.url), 'utf8');
+  for (const frag of ['acc-edit-name', 'acc-edit-username', 'acc-show-age', 'id="acc-birth"', 'id="acc-name-form"',
+    'id="acc-username-form"', 'id="checkin-btn"', 'id="resend"', 'id="acc-delete"', 'Excluir conta permanentemente?',
+    'deleteOwnAccount(user.uid)', 'F.updateDisplayName(user.uid', 'F.changeUsername(user.uid', 'F.setShowAge(user.uid',
+    'F.getPrivateProfile(user.uid)', 'doCheckin()']) assert.ok(acc.includes(frag), frag);
+});
+
+test('rodapé do site some na rota /perfil', () => {
+  const app = fs.readFileSync(new URL('../../public/portal/js/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes("classList.toggle('route-perfil', path === '/perfil')"));
+  assert.ok(/body\.route-perfil \.ftr[^{]*\{display:none\}/.test(css));
 });
 
 test('CSS: classes das novas seções existem', () => {
   for (const cls of ['pf-next', 'pf-next__disc', 'pf-next__pill', 'pf-premium__offer',
-    'pf-premium__card', 'pf-premium__chip', 'pf-account__row', 'pf-account__danger',
+    'pf-premium__card', 'pf-premium__chip', 'pf-account__form', 'pf-account__danger',
     'btn--danger', 'cfm-msg', 'cfm-actions']) assert.ok(css.includes(`.${cls}`), `.${cls}`);
   assert.equal(MAX_LEVEL, 30);
 });
