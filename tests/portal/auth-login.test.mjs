@@ -9,6 +9,7 @@ import * as F from '../../public/portal/js/firebase.js';
 
 const authUi = fs.readFileSync(new URL('../../public/portal/js/auth-ui.js', import.meta.url), 'utf8');
 const firebase = fs.readFileSync(new URL('../../public/portal/js/firebase.js', import.meta.url), 'utf8');
+const config = fs.readFileSync(new URL('../../public/portal/js/config.js', import.meta.url), 'utf8');
 const portalCss = fs.readFileSync(new URL('../../public/portal/css/portal.css', import.meta.url), 'utf8');
 const sliceFn = (src, from, to) => src.slice(src.indexOf(from), to ? src.indexOf(to, src.indexOf(from)) : undefined);
 
@@ -236,4 +237,20 @@ test('google: retorno do redirecionamento roteia como afterAuth e erro aparece c
   assert.equal(flow.includes('afterAuth(host, user)'), false);
   assert.equal(flow.includes('const { user } = await F.loginWithGoogle()'), false);
   assert.match(flow, /busy\(form, true, 'Abrindo o Google…'\)/);
+});
+
+test('google: authDomain é o domínio do site (mesma origem) — sem ele o redirecionamento quebra', () => {
+  // 2026-12-11: com authDomain no firebaseapp.com (origem cruzada), os
+  // navegadores modernos particionam o armazenamento do iframe de ajuda
+  // (__/auth/iframe) e o handler devolve "missing initial state"; o
+  // getRedirectResult falha com auth/internal-error. A correção é usar o
+  // próprio domínio como authDomain (Opção 1 do guia oficial do Firebase
+  // para signInWithRedirect) — o domínio já serve o handler do Firebase.
+  const authDomain = /authDomain: '([^']+)'/.exec(config)?.[1];
+  assert.equal(authDomain, 'horizontenews.app.br');
+  const siteUrl = /siteUrl: '([^']+)'/.exec(config)?.[1];
+  assert.equal(new URL(siteUrl).host, authDomain);
+  // O handler que o Google precisa ter autorizado como URI de
+  // redirecionamento no cliente OAuth (Google Cloud Console).
+  assert.equal(`https://${authDomain}/__/auth/handler`, 'https://horizontenews.app.br/__/auth/handler');
 });

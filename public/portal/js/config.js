@@ -14,9 +14,20 @@ export const CONFIG = {
   firebase: {
     projectId: 'horizontenews-6b48f',
     apiKey: 'AIzaSyAAzDgrlLGUTsu3helestO6USQ5UMC8N3A',
-    // Domínio usado no login com Google. O padrão do Firebase funciona sem configurar nada;
-    // 'horizontenews.app.br' exige adicionar a URL de redirecionamento no Google Cloud (ver guia).
-    authDomain: 'horizontenews-6b48f.firebaseapp.com',
+    // Domínio usado no login com Google (2026-12-11: o padrão do Firebase
+    // QUEBRA o signInWithRedirect em navegadores modernos — o SDK lê o
+    // resultado num iframe de origem cruzada (__/auth/iframe) e o
+    // armazenamento dele é particionado quando o app está num domínio
+    // personalizado; o handler devolve "missing initial state" e o
+    // getRedirectResult falha com auth/internal-error. Guia oficial:
+    // firebase.google.com/docs/auth/web/redirect-best-practices, Opção 1.
+    // O domínio personalizado JÁ serve o handler do Firebase
+    // (https://horizontenews.app.br/__/auth/handler), então usar o próprio
+    // domínio como authDomain deixa app e helper na mesma origem. Exige
+    // autorizar o URI de redirecionamento
+    // https://horizontenews.app.br/__/auth/handler no cliente OAuth do
+    // Google Cloud (o URI do firebaseapp.com continua autorizado).
+    authDomain: 'horizontenews.app.br',
     sdkVersion: '10.14.1',
   },
 
