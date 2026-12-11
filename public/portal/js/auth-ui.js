@@ -9,6 +9,7 @@ import { petCardHtml, paintPetCanvases } from './pets.js';
 import { missionsHtml, emblemsHtml, nextLevelPreviewHtml, premiumSectionHtml, profileActionsHtml, iconSvg } from './profile-sections.js';
 import { confirmDialog } from './confirm-dialog.js';
 import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases, openNameStyleSelector } from './name-style.js';
+import { checkinAvatarBadgeHtml } from './checkin-art.js';
 import { MEDAL_COLORS, PODIUM_HEIGHTS, PODIUM_AVATAR_SIZES, podiumModel, myPositionModel, petInlineHtml, petTagHtml, subscriberBadgeHtml, activePremiumTier, startRankingParticles } from './ranking.js';
 import { esc, imgUrl } from './render.js';
 import { claimMissionReward } from './xp.js';
@@ -31,7 +32,7 @@ const initials = (name) => (String(name || '').trim().split(/\s+/).slice(0, 2).m
 // + xp_service.dart:168). null quando não há avatar Premium para exibir.
 const pavKey = (d) => activePremiumAvatarFor({ equippedKey: d?.equippedPremiumAvatarId, xp: d })?.key || null;
 
-export function avatarHtml({ level, size, photoUrl, name, aura = true, premiumAvatarId = null }) {
+export function avatarHtml({ level, size, photoUrl, name, aura = true, premiumAvatarId = null, checkinRewardKey = null }) {
   const lv = clampLevel(level);
   const total = Math.round(size * (1 + 2 * auraExtent(lv, size)));
   const pav = premiumAvatarId ? premiumAvatarByKey(premiumAvatarId) : null;
@@ -49,7 +50,8 @@ export function avatarHtml({ level, size, photoUrl, name, aura = true, premiumAv
       : photoImg || `<span class="av__ini" style="font-size:${Math.round(size * 0.38)}px">${esc(initials(name))}</span>`;
   return `<span class="av" style="width:${total}px;height:${total}px">`
     + (aura ? `<canvas data-aura data-level="${lv}" data-avatar="${size}" aria-hidden="true"></canvas>` : '')
-    + `<span class="av__img${cycle ? ' av__img--cycle' : pav ? ' av__img--pav' : ''}"${cycle ? ' data-avatar-cycle' : ''} style="width:${size}px;height:${size}px">${img}</span></span>`;
+    + `<span class="av__img${cycle ? ' av__img--cycle' : pav ? ' av__img--pav' : ''}"${cycle ? ' data-avatar-cycle' : ''} style="width:${size}px;height:${size}px">${img}</span>`
+    + checkinAvatarBadgeHtml(checkinRewardKey, size, total) + `</span>`;
 }
 const displayNameOf = (d, user) => (d?.displayName || '').trim() || (d?.username || '').trim() || user?.displayName || 'Usuário';
 
@@ -105,7 +107,7 @@ export async function refreshHeader() {
   if (!user) { el.href = '/entrar'; el.innerHTML = ICON_USER; el.setAttribute('aria-label', 'Entrar'); el.classList.remove('ibtn--acc'); return; }
   const xp = await F.getXpProfile(user.uid).catch(() => null);
   el.href = '/perfil'; el.setAttribute('aria-label', 'Minha conta'); el.classList.add('ibtn--acc');
-  el.innerHTML = avatarHtml({ level: buildProgress(xp || {}).level, size: 30, photoUrl: xp?.photoUrl, name: displayNameOf(xp, user), premiumAvatarId: pavKey(xp) });
+  el.innerHTML = avatarHtml({ level: buildProgress(xp || {}).level, size: 30, photoUrl: xp?.photoUrl, name: displayNameOf(xp, user), premiumAvatarId: pavKey(xp), checkinRewardKey: xp?.equippedCheckinRewardId });
   activateAuras(el);
   paintPremiumAvatarCanvases(el);
   startPremiumAvatarAnim();
@@ -490,7 +492,7 @@ function liveProfileHtml(d, user, rank, approvalStatus = null) {
   // assinante + paleta) → @id → pílula do título no gradiente do nível +
   // PetTag. Cores do nível chegam por variáveis CSS (--lvl-*).
   return `<header class="profile__head" style="--lvl-c:${lc};--lvl-g1:${g1};--lvl-g2:${g2}">
-      <div class="profile__avatar-wrap" style="--wand:${(avR * 0.8 + 8).toFixed(1)}px"><button type="button" class="profile__avatar-btn" data-avatar-edit aria-label="Trocar foto de perfil">${avatarHtml({ level: p.level, size: 84, photoUrl: d.photoUrl, name: displayNameOf(d, user), premiumAvatarId: pavKey(d) })}<span class="profile__avatar-cam" aria-hidden="true">${ICON_CAMERA}</span></button><a class="profile__wand" href="/avatares-premium" data-link aria-label="Avatares animados Premium" title="Avatares animados Premium">${ICON_WAND}</a></div>
+      <div class="profile__avatar-wrap" style="--wand:${(avR * 0.8 + 8).toFixed(1)}px"><button type="button" class="profile__avatar-btn" data-avatar-edit aria-label="Trocar foto de perfil">${avatarHtml({ level: p.level, size: 84, photoUrl: d.photoUrl, name: displayNameOf(d, user), premiumAvatarId: pavKey(d), checkinRewardKey: d?.equippedCheckinRewardId })}<span class="profile__avatar-cam" aria-hidden="true">${ICON_CAMERA}</span></button><a class="profile__wand" href="/avatares-premium" data-link aria-label="Avatares animados Premium" title="Avatares animados Premium">${ICON_WAND}</a></div>
       <div class="profile__id"><h1 class="profile__name">${styledNameHtml(displayNameOf(d, user), nameStyle)}${premiumOn ? subscriberBadgeHtml(18) : ''}<button type="button" class="name-style-btn" id="name-style-btn" aria-label="Personalizar nome" title="Personalizar nome">${ICON_PALETTE}</button></h1>
         <p class="profile__user">${d.username ? `<span class="profile__handle">@${esc(d.username)}</span>` : `<button type="button" class="profile__set-username" data-set-username>Definir ID de usuário</button>`}</p>
         <div class="profile__tags"><p class="lvl${p.level >= 13 ? ' lvl--epic' : ''}">${esc(title)}</p>${petTagHtml({ level: p.level, petId: d.equippedPetId })}</div>${approvalStatus === 'pending' ? '<p><span class="badge badge--warn">Foto aguardando aprovação</span></p>' : ''}</div></header>
@@ -633,9 +635,9 @@ function rankingRows(list, meUid, startRank = 1) {
     const level = clampLevel(u.level ?? levelFromXp(num(u.totalXp)));
     const name = displayNameOf(u, null);
     const isMe = !!meUid && u.uid === meUid;
-    const badge = activePremiumTier(u) !== 'none' ? subscriberBadgeHtml(13) : '';
+    const badge = activePremiumTier(u) !== 'none' ? subscriberBadgeHtml(13, { compact: false }) : '';
     return `<li class="rankrow${isMe ? ' is-me' : ''}" style="animation-delay:${Math.min(i * 40, 500)}ms">
-      <span class="rankrow__pos">${startRank + i}</span>${avatarHtml({ level, size: 40, photoUrl: u.photoUrl, name, premiumAvatarId: pavKey(u) })}
+      <span class="rankrow__pos">${startRank + i}</span>${avatarHtml({ level, size: 40, photoUrl: u.photoUrl, name, premiumAvatarId: pavKey(u), checkinRewardKey: u?.equippedCheckinRewardId })}
       <span class="rankrow__who">
         <span class="rankrow__name">${styledNameHtml(name, parseNameStyle(u.nameStyle, u))}${badge}${isMe ? '<span class="rankrow__you">VOCÊ</span>' : ''}</span>
         <span class="rankrow__sub">${petInlineHtml({ level, petId: u.equippedPetId })}<small>${u.username ? `@${esc(u.username)} · ` : ''}Nível ${level} · ${esc(levelTitle(level))}</small></span>
@@ -665,7 +667,7 @@ function podiumSpot(user, rank, meUid) {
   const badge = activePremiumTier(user) !== 'none' ? subscriberBadgeHtml(12) : '';
   return `<div class="podium__spot${isMe ? ' is-me' : ''}${rank === 1 ? ' is-champion' : ''}" style="--medal:${medal};animation-delay:${150 + rank * 120}ms">
     ${rank === 1 ? `<span class="podium__crown" aria-hidden="true">${CROWN_SVG}</span>` : ''}
-    <span class="podium__avatar">${avatarHtml({ level, size, photoUrl: user.photoUrl, name, premiumAvatarId: pavKey(user) })}<span class="podium__rankpill">#${rank}</span></span>
+    <span class="podium__avatar">${avatarHtml({ level, size, photoUrl: user.photoUrl, name, premiumAvatarId: pavKey(user), checkinRewardKey: user?.equippedCheckinRewardId })}<span class="podium__rankpill">#${rank}</span></span>
     <span class="podium__name">${styledNameHtml(name, parseNameStyle(user.nameStyle, user))}${badge}</span>
     <span class="podium__xp">${nf(num(user.totalXp))} XP</span>
     ${petTagHtml({ level, petId: user.equippedPetId })}
@@ -688,10 +690,10 @@ function myPositionHtml(mine) {
   const { user, rank } = mine;
   const level = clampLevel(user.level ?? levelFromXp(num(user.totalXp)));
   const name = displayNameOf(user, null);
-  const badge = activePremiumTier(user) !== 'none' ? subscriberBadgeHtml(13) : '';
+  const badge = activePremiumTier(user) !== 'none' ? subscriberBadgeHtml(13, { compact: false }) : '';
   return `<div class="mypos" role="status">
     <span class="mypos__rank">${rank}º</span>
-    ${avatarHtml({ level, size: 36, photoUrl: user.photoUrl, name, premiumAvatarId: pavKey(user) })}
+    ${avatarHtml({ level, size: 36, photoUrl: user.photoUrl, name, premiumAvatarId: pavKey(user), checkinRewardKey: user?.equippedCheckinRewardId })}
     <span class="mypos__who"><small>SUA POSIÇÃO</small><span class="mypos__name">${styledNameHtml(name, parseNameStyle(user.nameStyle, user))}${badge}</span></span>
     <span class="mypos__xp">${nf(num(user.totalXp))} XP</span>
   </div>`;
