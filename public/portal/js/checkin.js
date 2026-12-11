@@ -93,6 +93,16 @@ export const RARITY_LABELS = { 1: 'Comum', 2: 'Raro', 3: 'Épico', 4: 'Mítico',
 export const kindLabel = (def) => KIND_LABELS[def?.kind] || '';
 export const rarityLabel = (def) => RARITY_LABELS[def?.rarity] || '';
 
+/** Cor hex (#RRGGBB ou #RGB) + opacidade -> 'rgba(r,g,b,a)'. Usada nas bordas e
+ *  fundos da janela de recompensa e do check-in realizado. */
+export const rgba = (hex, alpha = 1) => {
+  let h = String(hex || '').replace('#', '').trim();
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  const n = parseInt(h, 16);
+  if (!/^[0-9a-fA-F]{6}$/.test(h) || Number.isNaN(n)) return `rgba(255,145,0,${alpha})`;
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+};
+
 const MONTHS_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 export const monthLabel = (year, month) => `${MONTHS_PT[month - 1]} de ${year}`.toUpperCase();
 
