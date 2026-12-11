@@ -6,12 +6,12 @@ import * as F from './firebase.js';
 import { buildProgress, clampLevel, levelTitle, rarityLabel, levelFromXp, levelColor, levelGradient } from './levels.js';
 import { auraExtent, activateAuras } from './aura.js';
 import { petCardHtml, paintPetCanvases } from './pets.js';
-import { missionsHtml, emblemsHtml, nextLevelPreviewHtml, premiumSectionHtml, accountActionsHtml, canShowAge, iconSvg } from './profile-sections.js';
-import { deleteOwnAccount } from './account-delete.js';
+import { missionsHtml, emblemsHtml, nextLevelPreviewHtml, premiumSectionHtml, profileActionsHtml, iconSvg } from './profile-sections.js';
+import { confirmDialog } from './confirm-dialog.js';
 import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases, openNameStyleSelector } from './name-style.js';
 import { MEDAL_COLORS, PODIUM_HEIGHTS, PODIUM_AVATAR_SIZES, podiumModel, myPositionModel, petInlineHtml, petTagHtml, subscriberBadgeHtml, activePremiumTier, startRankingParticles } from './ranking.js';
 import { esc, imgUrl } from './render.js';
-import { doCheckin, claimMissionReward } from './xp.js';
+import { claimMissionReward } from './xp.js';
 import { showToast } from './toast.js';
 import { fetchPublicRanking } from './api.js';
 import { createLevelUpTracker } from './level-up.js';
@@ -49,7 +49,7 @@ export function avatarHtml({ level, size, photoUrl, name, aura = true, premiumAv
       : photoImg || `<span class="av__ini" style="font-size:${Math.round(size * 0.38)}px">${esc(initials(name))}</span>`;
   return `<span class="av" style="width:${total}px;height:${total}px">`
     + (aura ? `<canvas data-aura data-level="${lv}" data-avatar="${size}" aria-hidden="true"></canvas>` : '')
-    + `<span class="av__img${cycle ? ' av__img--cycle' : ''}"${cycle ? ' data-avatar-cycle' : ''} style="width:${size}px;height:${size}px">${img}</span></span>`;
+    + `<span class="av__img${cycle ? ' av__img--cycle' : pav ? ' av__img--pav' : ''}"${cycle ? ' data-avatar-cycle' : ''} style="width:${size}px;height:${size}px">${img}</span></span>`;
 }
 const displayNameOf = (d, user) => (d?.displayName || '').trim() || (d?.username || '').trim() || user?.displayName || 'Usuário';
 
@@ -492,7 +492,7 @@ function liveProfileHtml(d, user, rank, approvalStatus = null) {
   return `<header class="profile__head" style="--lvl-c:${lc};--lvl-g1:${g1};--lvl-g2:${g2}">
       <div class="profile__avatar-wrap" style="--wand:${(avR * 0.8 + 8).toFixed(1)}px"><button type="button" class="profile__avatar-btn" data-avatar-edit aria-label="Trocar foto de perfil">${avatarHtml({ level: p.level, size: 84, photoUrl: d.photoUrl, name: displayNameOf(d, user), premiumAvatarId: pavKey(d) })}<span class="profile__avatar-cam" aria-hidden="true">${ICON_CAMERA}</span></button><a class="profile__wand" href="/avatares-premium" data-link aria-label="Avatares animados Premium" title="Avatares animados Premium">${ICON_WAND}</a></div>
       <div class="profile__id"><h1 class="profile__name">${styledNameHtml(displayNameOf(d, user), nameStyle)}${premiumOn ? subscriberBadgeHtml(18) : ''}<button type="button" class="name-style-btn" id="name-style-btn" aria-label="Personalizar nome" title="Personalizar nome">${ICON_PALETTE}</button></h1>
-        <p class="profile__user">${d.username ? `<button type="button" class="profile__set-username" data-set-username aria-label="Editar ID de usuário">@${esc(d.username)}</button>` : `<button type="button" class="profile__set-username" data-set-username>Definir ID de usuário</button>`}</p>
+        <p class="profile__user">${d.username ? `<span class="profile__handle">@${esc(d.username)}</span>` : `<button type="button" class="profile__set-username" data-set-username>Definir ID de usuário</button>`}</p>
         <div class="profile__tags"><p class="lvl${p.level >= 13 ? ' lvl--epic' : ''}">${esc(title)}</p>${petTagHtml({ level: p.level, petId: d.equippedPetId })}</div>${approvalStatus === 'pending' ? '<p><span class="badge badge--warn">Foto aguardando aprovação</span></p>' : ''}</div></header>
     ${premiumSectionHtml(d)}
     <section class="panel xpcard" aria-label="Progresso" style="--lvl-c:${lc};--lvl-g1:${g1};--lvl-g2:${g2}">
@@ -510,43 +510,12 @@ function liveProfileHtml(d, user, rank, approvalStatus = null) {
     ${emblemsHtml(d)}`;
 }
 
-// Diálogo de confirmação (reusa as classes do modal de personalização do
-// nome). Devolve true se confirmar. O foco inicial fica no Cancelar:
-// confirmar precisa de um clique deliberado.
-function confirmDialog({ title, message, confirmLabel, danger = false }) {
-  return new Promise((resolve) => {
-    const overlay = document.createElement('div');
-    overlay.className = 'ns-modal-overlay';
-    overlay.innerHTML = `<div class="ns-modal" role="alertdialog" aria-modal="true" aria-labelledby="cfm-title">
-      <div class="ns-modal-head"><span class="ns-modal-title" id="cfm-title">${esc(title)}</span>
-      <button type="button" class="ns-close" aria-label="Fechar" data-cancel>×</button></div>
-      <div class="ns-modal-body"><p class="cfm-msg">${esc(message).replace(/\n/g, '<br>')}</p>
-      <div class="cfm-actions"><button type="button" class="btn btn--ghost" data-cancel>Cancelar</button>
-      <button type="button" class="btn${danger ? ' btn--danger' : ''}" data-confirm>${esc(confirmLabel)}</button></div></div></div>`;
-    const close = (v) => { overlay.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
-    const onKey = (e) => { if (e.key === 'Escape') close(false); };
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay || e.target.closest('[data-cancel]')) close(false);
-      else if (e.target.closest('[data-confirm]')) close(true);
-    });
-    document.addEventListener('keydown', onKey, true);
-    document.body.appendChild(overlay);
-    overlay.querySelector('[data-cancel].btn').focus();
-  });
-}
-
 async function viewProfile(host, user, initial) {
   const fresh = new URLSearchParams(location.search).get('novo') === '1';
   const needsPw = !F.hasPassword(user);
   host.$app.innerHTML = `<div class="wrap narrow profile">
-    ${fresh ? `<div class="alert alert--ok">Conta criada! ${user.emailVerified ? '' : 'Enviamos um e-mail para confirmar seu endereço.'}</div>` : ''}
+    ${fresh ? `<div class="alert alert--ok">Conta criada!</div>` : ''}
     <div id="live"></div>
-    <section class="panel" id="checkin"><h2 class="panel__h">Check-in diário</h2>
-      <p class="muted">Faça check-in todos os dias para ganhar XP e aumentar sua sequência.</p>
-      <button class="btn" id="checkin-btn" type="button">Fazer check-in de hoje</button>
-      <p class="muted" id="checkin-msg" role="status" aria-live="polite"></p>
-      <p class="muted"><a href="/check-in" data-link>Ver calendário, marcos e recompensas →</a></p></section>
-    ${user.emailVerified ? '' : `<div class="panel notice" id="verify"><p><strong>Confirme seu e-mail.</strong> Verifique ${esc(user.email || '')} e clique no link que enviamos.</p><button class="btn btn--ghost" id="resend">Reenviar e-mail</button></div>`}
     ${needsPw ? `<section class="panel" id="pwbox"><h2 class="panel__h">Definir senha para usar no app</h2>
       <p class="muted">Você entrou com o Google. O aplicativo usa e-mail e senha: defina uma senha para entrar nele com esta mesma conta.</p>
       ${alertBox()}<form id="pwform" novalidate>${field({ id: 'newpw', label: 'Nova senha', type: 'password', autocomplete: 'new-password', extra: 'required' })}
@@ -555,7 +524,7 @@ async function viewProfile(host, user, initial) {
     <section class="panel cta"><h2 class="panel__h">Mesma conta no aplicativo</h2>
       <p>Entre no app Horizonte News com o e-mail <strong>${esc(user.email || '')}</strong>${needsPw ? ' e a senha que você definir acima' : ' e a mesma senha'}. Seu nível, XP e ranking são os mesmos.</p>
       <p><a class="btn" href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Baixar o app</a></p></section>
-    ${accountActionsHtml()}</div>`;
+    ${profileActionsHtml()}</div>`;
   const live = document.getElementById('live');
   let rank = null, lastXp = -1, currentD = initial, approvalStatus = null;
   const paint = (d) => { if (d) { currentD = d; live.innerHTML = liveProfileHtml(d, user, rank, approvalStatus); activateAuras(live); paintPetCanvases(live); paintNameCanvases(live); paintPremiumAvatarCanvases(live);
@@ -575,10 +544,9 @@ async function viewProfile(host, user, initial) {
   live.addEventListener('click', (e) => {
     const claimBtn = e.target.closest('.pf-mission__claim');
     if (claimBtn) { handleMissionClaim(claimBtn); return; }
-    // Conta existente sem ID (como no app): abre a edição do ID.
+    // Conta existente sem ID (como no app): leva às Configurações (editar ID).
     if (e.target.closest('[data-set-username]')) {
-      document.getElementById('acc-edit-username')?.click();
-      document.getElementById('acc-username-form')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      host.navigate('/configuracoes');
       return;
     }
     if (e.target.closest('[data-avatar-edit]')) {
@@ -621,122 +589,6 @@ async function viewProfile(host, user, initial) {
   // perfil está aberto; para ao sair (cleanup) e com a aba oculta.
   import('./sound.js').then((m) => { if (host.current()) host.cleanup.push(m.playSoundTrack('ambient')); }).catch(() => { /* sem som */ });
 
-  // ── Ações de conta (app: _buildAccountActions + settings) ──────────────
-  const accMsg = document.getElementById('acc-msg');
-  const sayAcc = (text, kind = '') => {
-    if (!accMsg) return;
-    accMsg.textContent = text || '';
-    accMsg.className = `pf-account__msg${kind === 'ok' ? ' is-ok' : kind === 'err' ? ' is-err' : ' muted'}`;
-  };
-
-  // Editar nome de exibição.
-  const nameForm = document.getElementById('acc-name-form');
-  const nameInput = document.getElementById('acc-name');
-  document.getElementById('acc-edit-name').addEventListener('click', () => {
-    nameInput.value = displayNameOf(currentD, user);
-    setErr('acc-name', '');
-    nameForm.hidden = false; document.getElementById('acc-username-form').hidden = true;
-    nameInput.focus();
-  });
-  nameForm.querySelector('[data-cancel]').addEventListener('click', () => { nameForm.hidden = true; });
-  nameForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const err = M.validateDisplayName(nameInput.value);
-    setErr('acc-name', err); if (err) { nameInput.focus(); return; }
-    busy(nameForm, true, 'Salvando…'); sayAcc('');
-    try {
-      await F.updateDisplayName(user.uid, nameInput.value);
-      busy(nameForm, false); nameForm.hidden = true; sayAcc('Nome atualizado!', 'ok');
-    } catch (err2) { busy(nameForm, false); sayAcc(M.errorMessage(err2), 'err'); }
-  });
-
-  // Editar ID de usuário (com verificação de disponibilidade ao digitar).
-  const unameForm = document.getElementById('acc-username-form');
-  const unameInput = document.getElementById('acc-username');
-  const unameStatus = document.getElementById('acc-username-status');
-  document.getElementById('acc-edit-username').addEventListener('click', () => {
-    unameInput.value = currentD?.username || '';
-    setErr('acc-username', ''); unameStatus.textContent = '';
-    unameForm.hidden = false; nameForm.hidden = true; unameInput.focus();
-  });
-  unameForm.querySelector('[data-cancel]').addEventListener('click', () => { unameForm.hidden = true; });
-  let unameTimer = 0, unameSeq = 0;
-  unameInput.addEventListener('input', () => {
-    clearTimeout(unameTimer); const my = ++unameSeq;
-    const v = unameInput.value, err = M.validateUsername(v);
-    unameStatus.className = 'field__status'; setErr('acc-username', '');
-    if (!v || M.normalizeUsername(v) === M.normalizeUsername(currentD?.username || '')) { unameStatus.textContent = ''; return; }
-    if (err) { unameStatus.textContent = err; unameStatus.classList.add('is-bad'); return; }
-    unameStatus.textContent = 'Verificando…';
-    unameTimer = setTimeout(async () => {
-      try {
-        const free = await F.usernameAvailable(v);
-        if (my !== unameSeq) return;
-        unameStatus.textContent = free ? '✓ ID disponível!' : '✗ Este ID já está em uso.';
-        unameStatus.classList.add(free ? 'is-ok' : 'is-bad');
-      } catch { if (my === unameSeq) unameStatus.textContent = ''; }
-    }, 450);
-  });
-  unameForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const err = M.validateUsername(unameInput.value);
-    setErr('acc-username', err); if (err) { unameInput.focus(); return; }
-    if (M.normalizeUsername(unameInput.value) === M.normalizeUsername(currentD?.username || '')) { unameForm.hidden = true; return; }
-    busy(unameForm, true, 'Salvando…'); sayAcc('');
-    try {
-      await F.changeUsername(user.uid, unameInput.value, currentD?.username || '');
-      busy(unameForm, false); unameForm.hidden = true; sayAcc('ID atualizado!', 'ok');
-    } catch (err2) {
-      busy(unameForm, false);
-      if (err2?.code === 'username-taken') setErr('acc-username', M.errorMessage(err2));
-      else sayAcc(M.errorMessage(err2), 'err');
-    }
-  });
-
-  // "Mostrar minha idade" — igual ao app (settings): se a conta não tem
-  // data de nascimento salva, pede a data antes de ativar (mínimo 16 anos).
-  const ageBox = document.getElementById('acc-show-age');
-  const birthWrap = document.getElementById('acc-birth');
-  const birthInput = document.getElementById('acc-birth-date');
-  birthInput.max = maxBirth();
-  let birthISO = null; // "AAAA-MM-DD" da data salva, se houver
-  const birthToISO = (v) => {
-    if (!v) return null;
-    const d = typeof v.toDate === 'function' ? v.toDate() : (v instanceof Date ? v : null);
-    if (!d || Number.isNaN(d.getTime())) return null;
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
-  ageBox.disabled = true; // até carregar a data privada
-  F.getPrivateProfile(user.uid).then((priv) => {
-    birthISO = birthToISO(priv?.birthDate) || birthToISO(currentD?.birthDate);
-    ageBox.checked = currentD?.showAge === true;
-    ageBox.disabled = false;
-  }).catch(() => { ageBox.checked = currentD?.showAge === true; ageBox.disabled = false; });
-  ageBox.addEventListener('change', async () => {
-    sayAcc('');
-    if (ageBox.checked && !birthISO) { ageBox.checked = false; birthWrap.hidden = false; birthInput.focus(); return; }
-    ageBox.disabled = true;
-    try {
-      await F.setShowAge(user.uid, ageBox.checked, ageBox.checked ? birthISO : null);
-      sayAcc(ageBox.checked ? 'Sua idade agora aparece no seu perfil.' : 'Sua idade não aparece mais no seu perfil.', 'ok');
-    } catch (err) { ageBox.checked = !ageBox.checked; sayAcc(M.errorMessage(err), 'err'); }
-    ageBox.disabled = false;
-  });
-  document.getElementById('acc-birth-save').addEventListener('click', async () => {
-    const v = birthInput.value;
-    if (!v) { setErr('acc-birth-date', 'Informe sua data de nascimento.'); return; }
-    if (!canShowAge(v)) { setErr('acc-birth-date', 'Você precisa ter pelo menos 16 anos para usar este recurso.'); return; }
-    setErr('acc-birth-date', '');
-    const btn = document.getElementById('acc-birth-save');
-    btn.disabled = true; btn.textContent = 'Salvando…';
-    try {
-      await F.setShowAge(user.uid, true, v);
-      birthISO = v; birthWrap.hidden = true; ageBox.checked = true;
-      sayAcc('Sua idade agora aparece no seu perfil.', 'ok');
-    } catch (err) { sayAcc(M.errorMessage(err), 'err'); }
-    btn.disabled = false; btn.textContent = 'Salvar e mostrar idade';
-  });
-
   // Sair da conta — com a confirmação do app (_LogoutDialog).
   document.getElementById('logout').addEventListener('click', async () => {
     const ok = await confirmDialog({
@@ -748,52 +600,6 @@ async function viewProfile(host, user, initial) {
     await F.logout(); await refreshHeader(); host.navigate('/');
   });
 
-  // Excluir a conta — com a confirmação do app (settings_screen.dart).
-  document.getElementById('acc-delete').addEventListener('click', async () => {
-    const ok = await confirmDialog({
-      title: 'Excluir conta permanentemente?',
-      message: 'Todos os seus dados serão apagados:\n\n• Perfil e nome de usuário\n• Nível e pontos de XP\n• Favoritos salvos\n• Comentários\n• Histórico de visualizações\n\nEssa ação não pode ser desfeita.',
-      confirmLabel: 'Excluir',
-      danger: true,
-    });
-    if (!ok) return;
-    const btn = document.getElementById('acc-delete');
-    btn.disabled = true; btn.textContent = 'Excluindo…'; sayAcc('');
-    try {
-      await deleteOwnAccount(user.uid);
-      await refreshHeader();
-      host.navigate('/');
-    } catch (err) {
-      btn.disabled = false; btn.textContent = 'Excluir minha conta';
-      if (err?.code === 'requires-recent-login') sayAcc('Por segurança, saia e entre novamente antes de excluir sua conta.', 'err');
-      else sayAcc('Não foi possível excluir a conta. Tente novamente.', 'err');
-    }
-  });
-
-  // Check-in do dia: o XP e a sequência atualizam sozinhos via watchXpProfile acima.
-  const checkinBtn = document.getElementById('checkin-btn'), checkinMsg = document.getElementById('checkin-msg');
-  checkinBtn.addEventListener('click', async () => {
-    checkinBtn.disabled = true; checkinBtn.textContent = 'Fazendo check-in…'; checkinMsg.textContent = '';
-    const res = await doCheckin();
-    if (!res) { checkinMsg.textContent = 'Não foi possível fazer o check-in. Verifique sua conexão e tente novamente.'; checkinBtn.disabled = false; checkinBtn.textContent = 'Fazer check-in de hoje'; return; }
-    if (res.ok && res.credited) {
-      checkinMsg.textContent = `+${nf(num(res.xp))} XP · sequência de ${num(res.streak)} ${num(res.streak) === 1 ? 'dia' : 'dias'}${res.reward ? ` · Recompensa desbloqueada: ${res.reward.name}` : ''}`;
-      checkinBtn.textContent = 'Check-in feito!';
-    } else if (res.reason === 'already_done') {
-      checkinMsg.textContent = 'Check-in de hoje já feito.';
-      checkinBtn.textContent = 'Check-in feito!';
-    } else if (res.reason === 'clock_invalid') {
-      checkinMsg.textContent = 'Não foi possível validar a data. Verifique o relógio do aparelho e tente novamente.';
-      checkinBtn.disabled = false; checkinBtn.textContent = 'Fazer check-in de hoje';
-    } else {
-      checkinMsg.textContent = 'Não foi possível fazer o check-in. Tente novamente.';
-      checkinBtn.disabled = false; checkinBtn.textContent = 'Fazer check-in de hoje';
-    }
-  });
-  document.getElementById('resend')?.addEventListener('click', async (e) => {
-    e.target.disabled = true;
-    try { await F.resendVerification(); e.target.textContent = 'E-mail enviado!'; } catch (err) { e.target.disabled = false; alert(M.errorMessage(err)); }
-  });
   if (needsPw) {
     bindPasswordToggles(host.$app);
     // Veio do login com Google sem senha na conta: leva direto ao quadro
