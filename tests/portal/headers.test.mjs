@@ -39,6 +39,19 @@ test('CSP do firebase.json é idêntica à CSP_PORTAL do Worker (sem divergênci
   assert.equal(byKey('Content-Security-Policy'), cspFromUtil('CSP_PORTAL'));
 });
 
+test('CSP frame-src libera o iframe de ajuda do Firebase Auth (login com Google)', () => {
+  // 2026-12-11: o SDK do Firebase lê o resultado do login com Google num
+  // iframe oculto (__/auth/iframe) carregado na página de retorno. Com
+  // frame-src só com YouTube, o navegador recusava o iframe e o
+  // getRedirectResult falhava com auth/internal-error — no popup (o iframe
+  // é aberto antes da janela) e no redirecionamento (na leitura do
+  // resultado). 'self' cobre o authDomain do próprio domínio; o
+  // firebaseapp.com fica para páginas em cache que ainda usam o antigo.
+  const csp = byKey('Content-Security-Policy');
+  assert.match(csp, /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/www\.youtube\.com https:\/\/www\.youtube-nocookie\.com/);
+  assert.match(cspFromUtil('CSP_PORTAL'), /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/www\.youtube\.com https:\/\/www\.youtube-nocookie\.com/);
+});
+
 test('Worker usa as constantes: portal CSP_PORTAL, share CSP_SHARE com unsafe-inline', () => {
   assert.match(portalSrc, /import \{[^}]*CSP_PORTAL[^}]*\} from '\.\/util\.js'/);
   assert.match(portalSrc, /'content-security-policy': CSP_PORTAL/);
