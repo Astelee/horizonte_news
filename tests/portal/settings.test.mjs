@@ -121,16 +121,21 @@ test('settings.js: interruptor REAL de push web (OneSignal); sem texto "só pelo
   assert.match(settingsJs, /CONFIG\.playStoreUrl/);
 });
 
-test('settings.js: Conta só logado, com links para /perfil (sem duplicar editores)', () => {
-  assert.match(settingsJs, /Editar nome/);
-  assert.match(settingsJs, /Editar ID/);
-  assert.match(settingsJs, /Mostrar minha idade/);
-  assert.match(settingsJs, /href: '\/perfil'/);
-  // Nenhum editor duplicado aqui: sem formulário de nome/ID nesta tela.
-  assert.equal(settingsJs.includes('acc-name-form'), false);
-  assert.equal(settingsJs.includes('acc-username-form'), false);
+test('settings.js: Conta só logado, com os editores de verdade (account-settings.js)', () => {
+  const acc = fs.readFileSync(new URL('../../public/portal/js/account-settings.js', import.meta.url), 'utf8');
+  assert.match(settingsJs, /accountSectionsHtml\(\{ user \}\)/);
+  assert.match(settingsJs, /bindAccountSettings/);
+  assert.match(acc, /Editar nome/);
+  assert.match(acc, /Editar ID/);
+  assert.match(acc, /Mostrar minha idade/);
+  assert.match(acc, /Confirme seu e-mail/);
+  assert.match(acc, /CHECK-IN DIÁRIO/);
+  assert.match(acc, /acc-name-form/);
+  assert.match(acc, /acc-username-form/);
+  assert.equal(settingsJs.includes("href: '/perfil'"), false);
   assert.match(settingsJs, /Sair da conta/);
-  assert.match(settingsJs, /Excluir minha conta/);
+  assert.match(settingsJs, /accountDeleteRowHtml/);
+  assert.match(acc, /Excluir minha conta/);
   assert.match(settingsJs, /F\.logout\(\)/);
   assert.match(settingsJs, /Sair da conta\?/); // confirmação, como o perfil
   assert.match(settingsJs, /Entre para gerenciar sua conta/);
