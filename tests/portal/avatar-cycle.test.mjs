@@ -163,3 +163,28 @@ test('CSS: fade de 600 ms na camada do avatar; sem transição com movimento red
   assert.match(portalCss, /\.av__img--cycle\.av__cycle--photo \.av__premium-layer\{opacity:0\}/);
   assert.match(portalCss, /@media \(prefers-reduced-motion: reduce\)\{\.av__img--cycle \.av__premium-layer\{transition:none\}\}/);
 });
+
+// ── Re-ligar não zera o ciclo (a tela refaz o HTML a cada atualização) ──────
+test('re-ligar no meio do ciclo mantém o lado visível e o tempo restante', () => {
+  let clock = 0;
+  const env = fakeTimers();
+  env.now = () => clock;
+  const el1 = fakeEl(), el2 = fakeEl(), el3 = fakeEl();
+  try {
+    startAvatarPhotoCycles({ querySelectorAll: () => [el1] }, env);
+    assert.deepEqual(env.delays(), [6000]); // início: avatar por 6 s
+    clock = 2000; // a tela refaz o avatar 2 s depois
+    startAvatarPhotoCycles({ querySelectorAll: () => [el2] }, env);
+    assert.equal(el2.classList.contains('av__cycle--photo'), false);
+    assert.deepEqual(env.delays(), [4000]); // faltam 4 s para a foto, não 6
+    clock = 7000; // já na fase da foto (6..9 s)
+    startAvatarPhotoCycles({ querySelectorAll: () => [el3] }, env);
+    assert.equal(el3.classList.contains('av__cycle--photo'), true);
+    assert.deepEqual(env.delays(), [2000]); // faltam 2 s para voltar ao avatar
+    env.runOne();
+    assert.equal(el3.classList.contains('av__cycle--photo'), false);
+    assert.deepEqual(env.delays(), [6000]);
+  } finally {
+    stopAvatarPhotoCycles(env);
+  }
+});
