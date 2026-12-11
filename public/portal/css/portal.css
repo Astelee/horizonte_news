@@ -376,6 +376,11 @@ video.cover{aspect-ratio:16/9;background:#000}
 .av__img{position:relative;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,#ff6b00,#cc4400);display:grid;place-items:center;border:2px solid rgba(255,255,255,.14)}
 .av__img img{width:100%;height:100%;object-fit:cover}
 .av__img canvas{width:100%;height:100%;display:block}
+/* Centralização: o <canvas> do avatar Premium recebe width/height inline = tamanho
+   total (96px), mas a caixa .av__img tem borda de 2px (conteúdo = 92px). Sem
+   forçar 100% o desenho ficava 2px deslocado p/ baixo/direita e a aura/anel
+   parecia fora do centro. !important vence o estilo inline do render. */
+.av__img>canvas{width:100%!important;height:100%!important;max-width:none}
 /* Alternância avatar Premium ↔ foto (app_avatar.dart _PremiumAvatarPhotoCycle):
    a foto fica por baixo e a camada do avatar some/reaparece em fade de
    600 ms (AVATAR_CYCLE_FADE_MS, em avatar-cycle.js). A classe
@@ -427,17 +432,48 @@ video.cover{aspect-ratio:16/9;background:#000}
 .alert--err{background:rgba(255,77,77,.1);border-color:rgba(255,77,77,.45);color:#ffb3b3}
 .alert--ok{background:rgba(90,214,111,.1);border-color:rgba(90,214,111,.45);color:#b6f0c0}
 .alert--info{background:var(--glow-s);border-color:rgba(255,107,0,.4);color:#ffd2b0}
-.profile__head{display:flex;gap:16px;align-items:center;margin:8px 0 18px;flex-wrap:wrap}
-.profile__id h1{font-size:1.5rem;line-height:1.15}
-.profile__id .lvl{display:inline-flex;margin:8px 0;padding:5px 14px;border-radius:999px;background:linear-gradient(90deg,var(--or),var(--or-l));color:#fff;font-weight:700;font-size:.86rem;box-shadow:0 0 16px var(--glow)}
-.profile__id .lvl strong{font-weight:800}
-.xpcard{margin-bottom:16px;background:linear-gradient(160deg,rgba(255,107,0,.08),var(--card) 55%);border-color:rgba(255,107,0,.35)}
-.xpcard__top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;font-size:1.1rem}
-.xpbar{height:12px;border-radius:99px;background:var(--elev);overflow:hidden;margin-bottom:8px}
-.xpbar span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--or),var(--or-l));box-shadow:0 0 12px var(--glow)}
-.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--r-s);padding:12px 14px;display:flex;flex-direction:column;gap:2px}
-.stat strong{font-size:1.15rem}.stat span{font-size:.78rem;color:var(--mute)}
+/* ── Perfil — espelha lib/screens/profile_screen.dart ─────────────────────
+   Cabeçalho centralizado (fundo #1A0800→#000, brilho radial na cor do nível,
+   avatar 84px, nome, @id, pílula do título no gradiente do nível + PetTag),
+   cartão de XP e grade 3×2 de estatísticas. As cores do nível chegam por
+   --lvl-c / --lvl-g1 / --lvl-g2 (LEVEL_COLORS / LEVEL_GRADIENTS). */
+.profile__head{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;margin:8px 0 18px;padding:12px 16px 16px;border-radius:20px;background:linear-gradient(180deg,#1a0800,#000);isolation:isolate}
+.profile__head::before{content:"";position:absolute;left:50%;top:50%;width:280px;height:280px;max-width:100%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--lvl-c,#ff6b00) 12%,transparent),transparent 70%);animation:pf-glow 3s ease-in-out infinite alternate;z-index:-1;pointer-events:none}
+@keyframes pf-glow{from{opacity:.4}to{opacity:1}}
+@media (prefers-reduced-motion: reduce){.profile__head::before,.xpcard__lvl{animation:none}}
+.profile__avatar-wrap{position:relative;display:inline-block;line-height:0}
+.profile__wand{position:absolute;left:50%;top:50%;transform:translate(calc(-50% + var(--wand,60px)),calc(-50% - var(--wand,60px)));display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:#141414;border:1.4px solid rgba(255,107,0,.7);box-shadow:0 0 8px rgba(255,107,0,.35);color:var(--or);z-index:3;line-height:0}
+.profile__id{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;max-width:100%}
+.profile__id h1{font-size:1.25rem;line-height:1.2;font-weight:900;letter-spacing:.03em}
+.profile__user{margin:0}
+.profile__user .profile__set-username{color:rgba(255,107,0,.85);font-size:.81rem;font-weight:600;text-decoration:none}
+.profile__tags{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.profile__tags .pet-tag{margin:0}
+.profile__id .lvl{display:inline-flex;align-items:center;margin:0;padding:7px 16px;border-radius:30px;background:linear-gradient(90deg,var(--lvl-g1,var(--or)),var(--lvl-g2,var(--or-l)));border:1px solid rgba(255,255,255,.15);color:#fff;font-weight:800;font-size:.81rem;letter-spacing:.03em;box-shadow:0 0 12px color-mix(in srgb,var(--lvl-c,var(--or)) 35%,transparent)}
+.profile__id .lvl--epic{border-color:rgba(255,255,255,.3);box-shadow:0 0 20px color-mix(in srgb,var(--lvl-c,var(--or)) 60%,transparent)}
+.xpcard{margin-bottom:16px;padding:20px;border-radius:20px;background:#0a0a0a;border:1px solid rgba(255,107,0,.25);box-shadow:0 0 30px rgba(255,107,0,.06)}
+.xpcard__top{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+.xpcard__eyebrow{display:block;color:var(--or);font-size:10px;font-weight:800;letter-spacing:2px}
+.xpcard__xp{margin:4px 0 0;display:flex;align-items:flex-end;line-height:1}
+.xpcard__xp strong{font-size:34px;font-weight:900}
+.xpcard__xp span{color:var(--or);font-size:14px;font-weight:700;margin:0 0 4px 4px}
+.xpcard__lvl{width:68px;height:68px;flex:0 0 auto;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--lvl-g1,var(--or)),var(--lvl-g2,var(--or-l)));box-shadow:0 0 20px 2px color-mix(in srgb,var(--lvl-c,var(--or)) 50%,transparent);animation:pf-glow 3s ease-in-out infinite alternate}
+.xpcard__lvl small{font-size:9px;font-weight:700;letter-spacing:1px;color:rgba(255,255,255,.7);line-height:1}
+.xpcard__lvl b{font-size:24px;font-weight:900;line-height:1.1}
+.xpcard__row{display:flex;justify-content:space-between;align-items:baseline;gap:4px 8px;flex-wrap:wrap;margin-bottom:8px}
+.xpcard__a{color:#9e9e9e;font-size:12px}
+.xpcard__b{color:var(--or);font-size:11px;font-weight:700}
+.xpbar{height:12px;border-radius:99px;background:#1a1a1a;overflow:hidden;margin-bottom:16px}
+.xpbar span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--lvl-g1,var(--or)),var(--lvl-g2,var(--or-l)));box-shadow:0 0 10px color-mix(in srgb,var(--lvl-c,var(--or)) 70%,transparent)}
+.xpcard__time{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:rgba(255,107,0,.08);border:1px solid rgba(255,107,0,.2);font-size:12px;color:#9e9e9e}
+.xpcard__time .pf-ic{color:var(--or);width:16px;height:16px}
+.xpcard__time strong{color:#fff;font-weight:700}
+.xpcard__time em{margin-left:auto;color:var(--or);font-size:11px;font-weight:600;font-style:normal}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
+.stat{align-items:center;text-align:center;padding:16px 10px;background:#0a0a0a;border:1px solid color-mix(in srgb,var(--stat-c,#ff6b00) 25%,transparent);border-radius:16px;box-shadow:0 0 12px color-mix(in srgb,var(--stat-c,#ff6b00) 5%,transparent);display:flex;flex-direction:column;gap:0}
+.stat .pf-ic{width:20px;height:20px;color:var(--stat-c,#ff6b00);margin-bottom:8px}
+.stat strong{font-size:20px;font-weight:900;color:#fff}
+.stat span{margin-top:4px;font-size:10px;line-height:1.3;color:#757575}
 .profile .panel{margin-bottom:16px}
 .panel__h{font-size:1rem;margin-bottom:8px;color:var(--tx)}
 .panel p{margin-bottom:10px}
@@ -554,7 +590,7 @@ video.cover{aspect-ratio:16/9;background:#000}
 /* Incorporado na integração (etapa perfil): os blocos .pf- (missões/
    emblemas) e .ns- (personalizar nome) viviam em arquivos próprios e
    foram dobrados aqui para manter o portal com um só CSS. */
-.profile__name{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.profile__name{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
 .name-style-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--tx);cursor:pointer}
 .name-style-btn:hover,.name-style-btn:focus-visible{border-color:#ff6b00;color:#ff6b00;outline:none}
 .name-style-btn svg{display:block}
