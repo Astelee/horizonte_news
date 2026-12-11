@@ -139,10 +139,10 @@ test('configurações: nome, ID, idade, e-mail, check-in e excluir conta vivem e
     'F.getPrivateProfile(user.uid)', 'doCheckin()']) assert.ok(acc.includes(frag), frag);
 });
 
-test('rodapé do site some na rota /perfil', () => {
+test('rodapé do site some nas rotas /perfil e /check-in', () => {
   const app = fs.readFileSync(new URL('../../public/portal/js/app.js', import.meta.url), 'utf8');
-  assert.ok(app.includes("classList.toggle('route-perfil', path === '/perfil')"));
-  assert.ok(/body\.route-perfil \.ftr[^{]*\{display:none\}/.test(css));
+  assert.ok(app.includes("classList.toggle('route-sem-rodape', path === '/perfil' || path === '/check-in')"));
+  assert.ok(/body\.route-sem-rodape \.ftr[^{]*\{display:none\}/.test(css));
 });
 
 test('CSS: classes das novas seções existem', () => {
