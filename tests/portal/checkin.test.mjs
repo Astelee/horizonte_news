@@ -496,3 +496,24 @@ test('CHECKIN_CSS: contém os seletores principais da página', () => {
     assert.ok(CHECKIN_CSS.includes(sel), `CSS deve conter ${sel}`);
   }
 });
+
+// ── Selo flutuante ao lado do avatar (app_avatar.dart) ──────────────────────
+import { checkinAvatarBadgeHtml, checkinBadgeSize, CHECKIN_EMBLEMS } from '../../public/portal/js/checkin-art.js';
+test('emblema equipado: flutua no canto inferior direito, tamanho 42 % do avatar (14–28 px)', () => {
+  assert.equal(checkinBadgeSize(20), 14);
+  assert.equal(checkinBadgeSize(84), 28);
+  assert.equal(checkinBadgeSize(40), 16.8);
+  const html = checkinAvatarBadgeHtml('checkin_faisca', 84, 120);
+  assert.match(html, /class="av__checkin"/);
+  assert.match(html, /data-av-checkin="checkin_faisca"/);
+  // right/bottom = (total − size)/2 − 12 % do selo = 18 − 3,36
+  assert.match(html, /right:14\.64px;bottom:14\.64px/);
+  assert.equal(checkinAvatarBadgeHtml('checkin_inexistente', 84, 120), '');
+  assert.equal(checkinAvatarBadgeHtml(null, 84, 120), '');
+});
+test('CHECKIN_EMBLEMS: mesma chave, id e cor do catálogo do check-in', () => {
+  for (const r of CHECKIN_REWARDS) {
+    assert.equal(CHECKIN_EMBLEMS[r.storageKey]?.id, r.id);
+    assert.equal(CHECKIN_EMBLEMS[r.storageKey]?.accent, r.accentColor);
+  }
+});
