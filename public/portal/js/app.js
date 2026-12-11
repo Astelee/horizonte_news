@@ -1,8 +1,8 @@
 // Roteador e telas do portal (SPA leve, sem bibliotecas).
 import { CONFIG, categoryBySlug, getCategories, setCategories } from './config.js';
-import { fetchFeed, fetchPost, searchPosts, fetchMostRead, fetchAd, fetchVideos, fetchCategories, fetchAppConfig, xpEventNextChange } from './api.js';
+import { fetchFeed, fetchPost, fetchPostStats, searchPosts, fetchMostRead, fetchAd, fetchVideos, fetchCategories, fetchAppConfig, xpEventNextChange } from './api.js';
 import { findUrgentPost, urgentBannerHtml, xpEventBannerHtml } from './banners.js';
-import { esc, imgUrl, postUrl, postPath, categoryPath, fmtFull, picture, coverFigure, adHtml, heroSlide, card, row, rankItem,
+import { esc, imgUrl, postUrl, postPath, categoryPath, fmtAgo, formatCount, picture, coverFigure, adHtml, heroSlide, card, row, rankItem,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
 import { PAGES } from './pages.js';
 import { loadMore, nextPage } from './paging.js';
@@ -318,6 +318,12 @@ async function viewSearch(id) {
       : emptyState('Nada encontrado', 'Tente outras palavras ou veja as categorias.', catChips())}</div>`;
 }
 
+// Ícones da linha de dados da matéria (relógio, olho, balão — cor de destaque, como no app).
+const META_SVG = (d) => `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="currentColor">${d}</svg>`;
+const META_CLOCK = META_SVG('<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/>');
+const META_EYE = META_SVG('<path d="M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>');
+const META_CHAT = META_SVG('<path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>');
+
 // Botão único de compartilhar (igual ao app: ícone ao lado do de salvar).
 // Usa o compartilhamento nativo do aparelho; sem suporte, copia o link.
 const SHARE_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>';
@@ -364,10 +370,15 @@ async function viewPost(id, postId) {
       <nav class="crumbs" aria-label="Você está em"><a href="/" data-link>Início</a>${catHref ? `<a href="${catHref}" data-link>${esc(cat)}</a>` : ''}</nav>
       ${cat ? `<span class="badge badge--lg">${esc(cat)}</span>` : ''}
       <h1 class="article__title">${esc(p.title)}</h1>
+      <p class="artmeta">
+        <span class="artmeta__i">${META_CLOCK}<time datetime="${esc(p.publishedAt)}">${fmtAgo(p.publishedAt)}</time></span>
+        <span class="artmeta__i" aria-label="Visualizações">${META_EYE}<span id="artviews">0</span></span>
+        <span class="artmeta__i" aria-label="Comentários">${META_CHAT}<span id="artcomments">0</span></span>
+      </p>
       ${p.summary ? `<p class="article__sub">${esc(p.summary)}</p>` : ''}
-      <p class="byline">${p.author ? `Por <strong>${esc(p.author)}</strong> · ` : ''}<time datetime="${esc(p.publishedAt)}">${fmtFull(p.publishedAt)}</time></p>
       <div class="artbar"><div class="favslot" id="favslot"></div>${shareButton(p)}</div>${media}
       <div class="prose">${renderContent(p.content, adHtml(ad, 'inline'))}</div>
+      ${p.author ? `<p class="artauthor">Redator: <strong>${esc(p.author)}</strong></p>` : ''}
       ${gallery}
       <section class="block" id="comments"></section>
       <section class="block" id="related"></section></article>${sidebar(mostRead, ad)}</div></div>`;
@@ -389,6 +400,14 @@ async function viewPost(id, postId) {
   const onShare = (e) => { if (e.target.closest('[data-share]') && hasSessionHint()) awardShare(p.id); };
   $app.addEventListener('click', onShare);
   cleanup.push(() => $app.removeEventListener('click', onShare));
+
+  // Visualizações e comentários (como no app). Carregamento tardio: a matéria nunca espera.
+  fetchPostStats(p.id).then((st) => {
+    if (id !== navId) return;
+    const v = document.getElementById('artviews'), c = document.getElementById('artcomments');
+    if (v) v.textContent = formatCount(st.views);
+    if (c) c.textContent = formatCount(st.comments);
+  }).catch(() => { /* sem contadores: ficam em 0 */ });
 
   // Favoritar (só local, como no app): botão de marcador na matéria.
   // Carregamento tardio — a matéria nunca espera os favoritos, e uma
