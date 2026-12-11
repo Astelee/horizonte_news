@@ -26,13 +26,51 @@ export function fmtFull(iso) {
   return new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric',
     hour: '2-digit', minute: '2-digit', timeZone: TZ }).format(new Date(iso)).replace(',', ' às');
 }
-export function fmtShort(iso) {
+/** Data de fallback do app: dd/mm/aaaa<sep>hh:mm (fuso de Fortaleza). */
+function fmtDateTimeShort(d, sep) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: TZ }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${parts.day}/${parts.month}/${parts.year}${sep}${parts.hour}:${parts.minute}`;
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+/** Tempo relativo dos cards — igual ao app (RelativeTimeText): Agora, Há alguns segundos,
+ *  Há N minutos/horas/dias (até 6 dias) e, depois, dd/mm/aaaa • hh:mm. */
+export function fmtShort(iso, nowMs = Date.now()) {
   if (!iso) return '';
-  const d = new Date(iso), diff = (Date.now() - d.getTime()) / 60000;
-  if (diff < 1) return 'agora';
-  if (diff < 60) return `há ${Math.floor(diff)} min`;
-  if (diff < 1440) return `há ${Math.floor(diff / 60)} h`;
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: TZ }).format(d);
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const sec = Math.floor((nowMs - d.getTime()) / 1000);
+  if (sec < 5) return 'Agora';
+  if (sec < 60) return 'Há alguns segundos';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `Há ${plural(min, 'minuto', 'minutos')}`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `Há ${plural(h, 'hora', 'horas')}`;
+  const days = Math.floor(h / 24);
+  if (days < 7) return `Há ${plural(days, 'dia', 'dias')}`;
+  return fmtDateTimeShort(d, ' • ');
+}
+/** Tempo relativo da matéria — igual ao app (DateFormatter.formatTimeAgo da tela da matéria). */
+export function fmtAgo(iso, nowMs = Date.now()) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const sec = Math.floor((nowMs - d.getTime()) / 1000);
+  if (sec < 60) return 'Agora';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `Há ${plural(min, 'minuto', 'minutos')}`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `Há ${plural(h, 'hora', 'horas')}`;
+  const days = Math.floor(h / 24);
+  if (days < 7) return `Há ${plural(days, 'dia', 'dias')}`;
+  return fmtDateTimeShort(d, ' · ');
+}
+/** 1200 -> 1.2K, 2500000 -> 2.5M (igual ao _formatCount do app). */
+export function formatCount(n) {
+  n = Number(n) || 0;
+  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+  return String(n);
 }
 
 // ── Imagens (Cloudinary: WebP/AVIF automático e tamanho sob medida) ─────────
