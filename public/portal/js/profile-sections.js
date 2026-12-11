@@ -293,44 +293,14 @@ export function premiumSectionHtml(xp, now = Date.now()) {
 // O portal não tem tela de Configurações (Etapa 5): o botão do app vira os
 // dois formulários inline de edição + o seletor de idade.
 // ---------------------------------------------------------------------------
-export function accountActionsHtml() {
+export function profileActionsHtml() {
+  // Como no app (_buildAccountActions): só "Configurações" e "Sair da conta".
+  // Nome, ID, idade, e-mail, check-in e exclusão ficam em /configuracoes.
   return `<section class="panel pf-account" aria-label="Conta">
-    <h2 class="panel__h">Conta</h2>
-    <div class="pf-account__rows">
-      <button type="button" class="pf-account__row" id="acc-edit-name"><span>Editar nome</span><span class="muted">Nome de exibição</span></button>
-      <button type="button" class="pf-account__row" id="acc-edit-username"><span>Editar ID</span><span class="muted">Seu @ de usuário</span></button>
-      <div class="pf-account__row pf-account__row--age">
-        <label class="check"><input type="checkbox" id="acc-show-age"> Mostrar minha idade</label>
-        <span class="muted pf-account__hint">Sua idade aparece no seu perfil público.</span>
-      </div>
-      <div class="pf-account__birth" id="acc-birth" hidden>
-        <div class="field"><label for="acc-birth-date">Data de nascimento</label>
-          <input id="acc-birth-date" name="acc-birth-date" type="date">
-          <p class="field__err" id="err-acc-birth-date" role="alert" hidden></p></div>
-        <button class="btn" id="acc-birth-save" type="button">Salvar e mostrar idade</button>
-      </div>
-    </div>
-    <form id="acc-name-form" class="pf-account__form" hidden novalidate>
-      <div class="field"><label for="acc-name">Nome de exibição</label>
-        <input id="acc-name" name="acc-name" type="text" autocomplete="name" maxlength="40" required>
-        <p class="field__err" id="err-acc-name" role="alert" hidden></p></div>
-      <div class="pf-account__form-actions"><button class="btn" type="submit">Salvar nome</button>
-      <button class="btn btn--ghost" type="button" data-cancel>Cancelar</button></div>
-    </form>
-    <form id="acc-username-form" class="pf-account__form" hidden novalidate>
-      <div class="field"><label for="acc-username">ID de usuário</label>
-        <input id="acc-username" name="acc-username" type="text" autocomplete="username" maxlength="20" autocapitalize="off" spellcheck="false" required>
-        <p class="field__hint">3 a 20 caracteres: letras minúsculas, números e _.</p>
-        <p class="field__err" id="err-acc-username" role="alert" hidden></p></div>
-      <p class="field__status" id="acc-username-status" aria-live="polite"></p>
-      <div class="pf-account__form-actions"><button class="btn" type="submit">Salvar ID</button>
-      <button class="btn btn--ghost" type="button" data-cancel>Cancelar</button></div>
-    </form>
-    <p class="pf-account__msg muted" id="acc-msg" role="status" aria-live="polite"></p>
     <div class="pf-account__danger">
+      <a class="btn btn--ghost" href="/configuracoes" data-link id="open-settings">Configurações</a>
       <a class="btn btn--ghost" href="/ranking" data-link>Ver ranking</a>
       <button class="btn btn--ghost" id="logout" type="button">Sair da conta</button>
-      <button class="btn btn--danger" id="acc-delete" type="button">Excluir minha conta</button>
     </div>
   </section>`;
 }
