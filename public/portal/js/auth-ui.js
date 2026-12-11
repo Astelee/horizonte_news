@@ -628,7 +628,7 @@ async function viewProfile(host, user, initial) {
 // ouro/prata/bronze), lista a partir do 4º com PetInline + nome estilizado +
 // selo de assinante, barra fixa "SUA POSIÇÃO" e partículas de fundo.
 // meUid = null no Top 10 público (sem destaque de "você").
-// Linhas do ranking (mesma marcação para o Top 10 público e o Top 100 logado).
+// Linhas do ranking (mesma marcação para o Top 10 público e o Top 10 logado).
 // startRank = posição da primeira linha da lista (4, quando há pódio acima).
 function rankingRows(list, meUid, startRank = 1) {
   return list.map((u, i) => {
@@ -736,7 +736,7 @@ async function viewRanking(host, user, myXp, { refresh = false } = {}) {
     if (!list.length) { mount(`<div class="wrap narrow rank-wrap"><canvas class="rank-particles" aria-hidden="true"></canvas><div class="rank-body">${rankHeadHtml}<div class="empty"><h2>O ranking ainda está vazio</h2></div></div></div>`); return; }
     const model = podiumModel(list);
     mount(`<div class="wrap narrow rank-wrap"><canvas class="rank-particles" aria-hidden="true"></canvas><div class="rank-body">${rankHeadHtml}
-      <p class="muted">Top 10 — o mesmo ranking do aplicativo. Entre para ver o ranking completo e a sua posição.</p>
+      <p class="muted">Top 10 — o mesmo ranking do aplicativo.</p>
       ${podiumHtml(model, null)}
       ${listHeadHtml(list.length)}
       <ol class="rank-table">${rankingRows(model.rest, null, 4)}</ol>
@@ -756,7 +756,7 @@ async function viewRanking(host, user, myXp, { refresh = false } = {}) {
   const model = podiumModel(list);
   const mine = myPositionModel(list, user.uid);
   mount(`<div class="wrap narrow rank-wrap"><canvas class="rank-particles" aria-hidden="true"></canvas><div class="rank-body">${rankHeadHtml}
-    <p class="muted">Top 100 — o mesmo ranking do aplicativo.${mine ? ` Você está em <strong>#${mine.rank}</strong>.` : ''}</p>
+    <p class="muted">Top 10 — o mesmo ranking do aplicativo.${mine ? ` Você está em <strong>#${mine.rank}</strong>.` : ''}</p>
     ${podiumHtml(model, user.uid)}
     ${listHeadHtml(list.length)}
     <ol class="rank-table${mine ? ' rank-table--spaced' : ''}">${rankingRows(model.rest, user.uid, 4)}</ol>
