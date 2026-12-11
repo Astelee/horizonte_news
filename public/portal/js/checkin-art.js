@@ -321,15 +321,25 @@ export function paintCheckinCanvas(canvas, id, accent, t = 0, locked = false) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return false;
   const size = canvas.__chkSize || (canvas.__chkSize = canvas.width || 96);
+  // O app desenha sem recorte: o glow (blur) vaza para fora do quadrado de
+  // `size`. No portal o canvas é maior (margem de 75 % do size em cada lado) e
+  // volta ao tamanho de layout com margem negativa — assim o brilho não é
+  // cortado em quadrado e nada se desloca.
+  const pad = Math.round(size * 0.75);
+  const total = size + 2 * pad;
   const dpr = Math.min((typeof devicePixelRatio === 'number' && devicePixelRatio) || 1, 2);
-  const px = Math.round(size * dpr);
+  const px = Math.round(total * dpr);
   if (canvas.width !== px) {
     canvas.width = px; canvas.height = px;
-    if (canvas.style) { canvas.style.width = `${size}px`; canvas.style.height = `${size}px`; }
+    if (canvas.style) {
+      canvas.style.width = `${total}px`; canvas.style.height = `${total}px`;
+      canvas.style.margin = `${-pad}px`; canvas.style.display = 'block';
+      canvas.style.maxWidth = 'none'; canvas.style.pointerEvents = 'none';
+    }
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, px, px);
-  ctx.setTransform(px / size, 0, 0, px / size, 0, 0);
+  ctx.setTransform(px / total, 0, 0, px / total, pad * (px / total), pad * (px / total));
   ctx.save();
   if (locked) {
     ctx.globalAlpha = 0.55;
