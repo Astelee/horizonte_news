@@ -225,8 +225,9 @@ test('google: retorno do redirecionamento roteia como afterAuth e erro aparece c
   assert.match(route, /if \(redir\?\.user\) \{/);
   assert.match(route, /user = redir\.user;/);
   assert.match(route, /catch \(e\) \{ redirectError = e; \}/);
-  assert.match(route, /case '\/entrar': if \(user\) return go\(safeNext\(host\) \|\| \(complete \? '\/perfil' : '\/completar-perfil'\)\); viewLogin\(host\); return showRedirectError\(redirectError\);/);
-  assert.match(route, /case '\/cadastro': if \(user\) return go\(complete \? '\/perfil' : '\/completar-perfil'\); viewRegister\(host\); return showRedirectError\(redirectError\);/);
+  // Sucesso vai ao perfil (ou ao quadro de senha se a conta veio do Google sem senha) ou ao completar-perfil.
+  assert.match(route, /case '\/entrar': if \(user\) return go\(safeNext\(host\) \|\| \(complete \? \(googleJustDone && !F\.hasPassword\(user\) \? '\/perfil\?senha=1' : '\/perfil'\) : '\/completar-perfil'\)\); viewLogin\(host\); return showRedirectError\(redirectError\);/);
+  assert.match(route, /case '\/cadastro': if \(user\) return go\(complete \? \(googleJustDone && !F\.hasPassword\(user\) \? '\/perfil\?senha=1' : '\/perfil'\) : '\/completar-perfil'\); viewRegister\(host\); return showRedirectError\(redirectError\);/);
   const helper = sliceFn(authUi, 'function showRedirectError(', 'async function googleFlow(');
   assert.ok(helper.includes("showMsg('err', M.errorMessage(e) + (e?.code ? ` (${e.code})` : ''))"));
   assert.match(helper, /if \(e\?\.code === 'auth\/account-exists-with-different-credential'\) return;/);
@@ -253,4 +254,27 @@ test('google: authDomain é o domínio do site (mesma origem) — sem ele o redi
   // O handler que o Google precisa ter autorizado como URI de
   // redirecionamento no cliente OAuth (Google Cloud Console).
   assert.equal(`https://${authDomain}/__/auth/handler`, 'https://horizontenews.app.br/__/auth/handler');
+});
+
+// ── Conta sem senha depois do Google (2026-12-11) ────────────────────────
+test('google: volta do redirecionamento sem senha na conta leva ao quadro "Definir senha"', () => {
+  // Conta com e-mail não verificado perde o provedor de senha quando o dono
+  // entra pelo Google; o app só entra com e-mail+senha. Depois do Google, o
+  // portal leva direto ao quadro de senha (a mesma conta, sem redefinir).
+  const route = sliceFn(authUi, 'let googleJustDone', 'function titleFor');
+  assert.match(route, /googleJustDone = true/);
+  assert.match(route, /googleJustDone && !F\.hasPassword\(user\) \? '\/perfil\?senha=1' : '\/perfil'/);
+  // /entrar com ?next= continua mandando para o destino pedido.
+  assert.match(route, /case '\/entrar': if \(user\) return go\(safeNext\(host\) \|\|/);
+  const view = sliceFn(authUi, 'async function viewProfile', '// ── Ranking');
+  assert.match(view, /get\('senha'\) === '1'/);
+  assert.match(view, /getElementById\('pwbox'\)/);
+});
+
+test('app: cadastro por e-mail envia a verificação (conta verificada mantém a senha ao usar o Google)', () => {
+  const dart = fs.readFileSync(new URL('../../lib/screens/register_screen.dart', import.meta.url), 'utf8');
+  const i = dart.indexOf('saveRegistrationData');
+  assert.ok(i > 0);
+  const after = dart.slice(i, dart.indexOf('AppRoutes.home', i));
+  assert.match(after, /user\.sendEmailVerification\(\)/);
 });
