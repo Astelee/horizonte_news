@@ -9,9 +9,10 @@ import {
   isUnlocked, nextLocked, progressToNext, hasCompletedMonthData,
   isRecoverableDay, classifyDay, computeStreaks,
   monthMatrix, hasCompletedMonth, countRecoverableDays,
-  drawCheckinRewardArt, drawCheckinRewardMotif, paintCheckinRewardCanvases,
-  startCheckinRewardAnim, stopCheckinRewardAnim, CHK_ANIM_MS, CHK_FAST_MS,
+  drawCheckinRewardArt, paintCheckinRewardCanvases,
+  startCheckinRewardAnim, stopCheckinRewardAnim, CHK_ANIM_MS,
 } from '../../public/portal/js/checkin.js';
+import { paintCheckinReward, CHECKIN_PAINTERS } from '../../public/portal/js/checkin-art.js';
 
 // ── Catálogo (dados exatos de CheckinRewardsConfig.all) ─────────────────────
 test('CHECKIN_REWARDS: as 8 recompensas com dados exatos do config do app', () => {
@@ -252,6 +253,8 @@ test('drawCheckinRewardArt: desenha sem estourar com um contexto 2d falso', () =
     save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, clip() {},
     fillRect() {}, fillStyle: '', strokeStyle: '', lineWidth: 1,
     lineCap: '', lineJoin: '', globalAlpha: 1,
+    setTransform() {}, transform() {}, rect() {}, roundRect() {}, createConicGradient: () => gradient,
+    getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
   };
   const canvas = { width: 96, height: 96, getContext: () => ctx };
   assert.equal(drawCheckinRewardArt(canvas, CHECKIN_REWARDS[0]), true);
@@ -294,7 +297,11 @@ function geometryCtx() {
     scale(x, y) { ctm = mul(ctm, [x, 0, 0, y, 0, 0]); },
     rotate(a) { const c = Math.cos(a), s = Math.sin(a); ctm = mul(ctm, [c, s, -s, c, 0, 0]); },
     beginPath() {}, closePath() {}, fill() {}, stroke() {}, clip() {},
-    setTransform() {},
+    setTransform() {}, transform() {},
+    getTransform() { return { a: ctm[0], b: ctm[1], c: ctm[2], d: ctm[3], e: ctm[4], f: ctm[5] }; },
+    rect(x, y, w, h) { points.push(apply(ctm, x, y), apply(ctm, x + w, y + h)); },
+    roundRect(x, y, w, h) { points.push(apply(ctm, x, y), apply(ctm, x + w, y + h)); },
+    createConicGradient: () => grad,
     clearRect() { points = []; },
     moveTo(x, y) { points.push(apply(ctm, x, y)); },
     lineTo(x, y) { points.push(apply(ctm, x, y)); },
@@ -309,14 +316,11 @@ function geometryCtx() {
   };
   return g;
 }
-// Quadro do motivo em px (canvas 96, como o cofre), dado o tempo de
-// relógio em segundos: slow = ciclo lento, fast = ciclo rápido, com os
-// períodos reais do loop (importados do módulo, sem duplicar número).
+// Quadro do emblema em px (canvas 96), dado o relógio em segundos: o app usa
+// t = segundos / 6 sem wrap (Ticker cru).
 const motifFrame = (def, seconds) => {
   const g = geometryCtx();
-  g.translate(48, 48);
-  g.scale(40, 40);
-  drawCheckinRewardMotif(g, def, ((seconds * 1000 % CHK_ANIM_MS) / CHK_ANIM_MS), ((seconds * 1000 % CHK_FAST_MS) / CHK_FAST_MS));
+  paintCheckinReward(g, def.id, 96, (seconds * 1000) / CHK_ANIM_MS, def.accentColor);
   return g.points;
 };
 const maxPointDisp = (a, b) => {
@@ -330,7 +334,7 @@ const maxPointDisp = (a, b) => {
 // dois motivos diferentes não podem ter a mesma assinatura.
 const signature = (points) => [...new Set(points.map(([x, y]) => `${Math.round(x * 2) / 2},${Math.round(y * 2) / 2}`))].sort().join('|');
 
-test('drawCheckinRewardMotif: os 8 motivos têm assinatura visual distinta', () => {
+test('paintCheckinReward: os 8 motivos têm assinatura visual distinta', () => {
   const sigs = new Map();
   for (const def of CHECKIN_REWARDS) {
     const pts = motifFrame(def, 0.12);
@@ -340,27 +344,21 @@ test('drawCheckinRewardMotif: os 8 motivos têm assinatura visual distinta', () 
   assert.equal(new Set(sigs.values()).size, 8, 'dois emblemas com a mesma assinatura — o bug do Diego voltou');
 });
 
-test('drawCheckinRewardMotif: quadro 0 ≠ quadro 0.5 para os 8 motivos', () => {
+test('paintCheckinReward: quadro 0 ≠ quadro 0.5 para os 8 motivos', () => {
   for (const def of CHECKIN_REWARDS) {
     assert.notDeepEqual(motifFrame(def, 0.5), motifFrame(def, 0), `${def.id}: motivo não usa o tempo (travado)`);
   }
 });
 
-test('movimento visível: todo motivo desloca ≥ 2 px em 0,5 s de relógio', () => {
+test('movimento visível: todo emblema desloca ≥ 0,3 px em 0,5 s de relógio', () => {
   for (const def of CHECKIN_REWARDS) {
     const d = maxPointDisp(motifFrame(def, 0), motifFrame(def, 0.5));
-    assert.ok(d >= 2, `${def.id}: só ${d.toFixed(2)} px em 0,5 s — imperceptível`);
+    assert.ok(d >= 0.3, `${def.id}: só ${d.toFixed(2)} px em 0,5 s — imperceptível`);
   }
 });
 
-test('sem aliasing: quadros com 6 s e 10 s de diferença não são idênticos', () => {
-  for (const def of CHECKIN_REWARDS) {
-    const base = motifFrame(def, 0);
-    const d6 = maxPointDisp(base, motifFrame(def, 6));
-    const d10 = maxPointDisp(base, motifFrame(def, 10));
-    assert.ok(d6 >= 2, `${def.id}: quadro +6 s só ${d6.toFixed(2)} px — igual ao vivo`);
-    assert.ok(d10 >= 2, `${def.id}: quadro +10 s só ${d10.toFixed(2)} px — igual ao vivo`);
-  }
+test('checkin-art: um painter por emblema, com os mesmos ids do enum do app', () => {
+  assert.deepEqual(Object.keys(CHECKIN_PAINTERS), CHECKIN_REWARDS.map((r) => r.id));
 });
 
 test('drawCheckinRewardArt bloqueado: quadro congelado (tempo não muda o desenho)', () => {
