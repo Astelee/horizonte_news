@@ -29,7 +29,7 @@ import { CONFIG } from './config.js';
 import * as F from './firebase.js';
 import { doCheckin, postWorker, todayLocalDate } from './xp.js';
 import { isPremiumActive } from './name-style.js';
-import { paintCheckinReward } from './checkin-art.js';
+import { paintCheckinCanvas } from './checkin-art.js';
 
 // ── Catálogo (cópia exata de CheckinRewardsConfig.all) ────────────────────
 // id = nome do enum CheckinRewardId; storageKey = id de armazenamento
@@ -325,28 +325,8 @@ export const CHK_ANIM_MS = 6000; // t vale 1.0 a cada 6 s (Ticker do app)
  *  Bloqueado: quadro congelado (t = 0), escurecido como o ColorFilter do app. */
 export function drawCheckinRewardArt(canvas, def, { locked = false, time = 0 } = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') return false;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return false;
-  const size = canvas.__chkSize || (canvas.__chkSize = canvas.width || 96);
-  const dpr = Math.min((typeof devicePixelRatio === 'number' && devicePixelRatio) || 1, 2);
-  const px = Math.round(size * dpr);
-  if (canvas.width !== px) {
-    canvas.width = px; canvas.height = px;
-    if (canvas.style) { canvas.style.width = `${size}px`; canvas.style.height = `${size}px`; }
-  }
   const safe = (def && typeof def === 'object' && (def.motif || def.id)) ? def : CHECKIN_REWARDS[0];
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, px, px);
-  ctx.setTransform(px / size, 0, 0, px / size, 0, 0);
-  ctx.save();
-  if (locked) {
-    // ColorFilter do app: RGB = 0.12·(r+g+b), alfa × 0.55.
-    ctx.globalAlpha = 0.55;
-    if ('filter' in ctx) ctx.filter = 'grayscale(1) brightness(0.36)';
-  }
-  paintCheckinReward(ctx, safe.id || safe.motif, size, locked ? 0 : time, safe.accentColor);
-  ctx.restore();
-  return true;
+  return paintCheckinCanvas(canvas, safe.id || safe.motif, safe.accentColor, time, locked);
 }
 
 /** Pinta todos os canvas[data-checkin-art] de um elemento (mesmo padrão
