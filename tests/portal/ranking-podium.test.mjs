@@ -84,9 +84,10 @@ test('petInlineHtml/petTagHtml: pet desconhecido usa o fallback do nível', () =
 test('subscriberBadgeHtml: losango dourado com rótulo de assinante', () => {
   const html = subscriberBadgeHtml(13);
   assert.match(html, /class="sub-badge"/);
-  assert.match(html, /width="13"/);
+  assert.match(html, /width:13px;height:13px/); // compact: ocupa só size × size
   assert.match(html, /aria-label="Assinante Premium"/);
-  assert.match(html, /<svg/);
+  assert.match(html, /<canvas data-sub-badge data-size="13"/); // porte do CustomPainter do app
+  assert.match(subscriberBadgeHtml(13, { compact: false }), /width:23px;height:23px/); // 1,8 × size
 });
 
 // ── Partículas ──────────────────────────────────────────────────────────────
@@ -128,7 +129,7 @@ test('auth-ui: /ranking tem pódio, cabeçalho com atualizar, barra de posição
   assert.match(ui, /rankingRows\(model\.rest, user\.uid, 4\)/);
   assert.match(ui, /styledNameHtml\(name, parseNameStyle\(u\.nameStyle, u\)\)/);
   assert.match(ui, /petInlineHtml\(\{ level, petId: u\.equippedPetId \}\)/);
-  assert.match(ui, /subscriberBadgeHtml\(13\)/);
+  assert.match(ui, /subscriberBadgeHtml\(13, \{ compact: false \}\)/);
   assert.match(ui, /<span class="rankrow__you">VOCÊ<\/span>/);
   assert.match(ui, /animation-delay:\$\{150 \+ rank \* 120\}ms/); // entrada escalonada do pódio
   assert.match(ui, /animation-delay:\$\{Math\.min\(i \* 40, 500\)\}ms/); // entrada escalonada da lista
@@ -149,7 +150,7 @@ test('portal.css: pódio, barra de posição, partículas e pílulas', () => {
     assert.ok(css.includes(sel), `falta ${sel}`);
   }
   for (const key of ['@keyframes podium-in', '@keyframes rankrow-in', '@keyframes mypos-glow',
-    '@keyframes trophy-pulse', '@keyframes crown-flicker', '@keyframes champ-glow', '@keyframes sub-pulse']) {
+    '@keyframes trophy-pulse', '@keyframes crown-flicker', '@keyframes champ-glow']) {
     assert.ok(css.includes(key), `falta ${key}`);
   }
   assert.match(css, /\.podium__base\{[^}]*var\(--medal\)/); // coluna na cor da medalha
@@ -173,4 +174,17 @@ test('pets.js: herói e detalhe animam (ciclo de 5 s, como o PetDisplay do app)'
 test('portal.css: brilho do pet no herói e no detalhe', () => {
   assert.match(css, /\.pets__hero canvas\{[^}]*drop-shadow/);
   assert.match(css, /\.pets__sheet canvas\{[^}]*drop-shadow/);
+});
+
+// ── Selo de assinante: porte fiel do SubscriberBadge (subscriber_badge.dart) ──
+import { paintSubscriberBadge } from '../../public/portal/js/subscriber-badge.js';
+test('paintSubscriberBadge: desenha losango, facetas, varredura e estrela sem estourar', () => {
+  const calls = [];
+  const grad = { addColorStop() {} };
+  const g = new Proxy({}, {
+    get: (_, k) => (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => grad : (...a) => { calls.push(k); }),
+    set: () => true,
+  });
+  assert.doesNotThrow(() => paintSubscriberBadge(g, 40, 18, 0.5, 7.3));
+  for (const op of ['clip', 'rect', 'moveTo', 'lineTo', 'arc', 'fill', 'stroke']) assert.ok(calls.includes(op), op);
 });
