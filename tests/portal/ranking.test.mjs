@@ -51,14 +51,14 @@ test('fetchPublicRanking: force=true busca de novo e grava no cache (botão Atua
   } finally { globalThis.fetch = realFetch; }
 });
 
-test('auth-ui: /ranking usa o Top 10 público sem login; logado continua no Top 100', () => {
+test('auth-ui: /ranking usa o Top 10 público sem login; logado também mostra só o Top 10', () => {
   const ui = fs.readFileSync(new URL('../../public/portal/js/auth-ui.js', import.meta.url), 'utf8');
   assert.match(ui, /import \{ fetchPublicRanking \} from '\.\/api\.js';/);
   assert.match(ui, /fetchPublicRanking\(\{ force: refresh \}\)/); // com cache, salvo no "Atualizar"
   assert.equal(ui.includes('<h2>Entre para ver o ranking</h2>'), false); // sem bloqueio de login
   assert.match(ui, /Top 10 — o mesmo ranking do aplicativo/);
-  assert.match(ui, /Top 100 — o mesmo ranking do aplicativo/);
-  assert.match(ui, /loadRanking\(\)/); // logado: Top 100 direto do Firestore, como antes
+  assert.equal(ui.includes('Top 100'), false);
+  assert.match(ui, /loadRanking\(\)/); // logado: Top 10 direto do Firestore
   assert.match(ui, /robots: path === '\/ranking' \? 'index,follow' : 'noindex,nofollow'/);
   const robots = fs.readFileSync(new URL('../../public/robots.txt', import.meta.url), 'utf8');
   assert.equal(robots.includes('Disallow: /ranking'), false);
