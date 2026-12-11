@@ -299,3 +299,101 @@ export function paintCheckinReward(g, id, size, t = 0, accent = '#FF8C3A') {
   g.save();
   try { paint(new Fx(g, size), t, accent); } finally { g.restore(); }
 }
+
+// ── Catálogo mínimo (chave de gravação → id do painter + cor de destaque) ──
+// Espelha CheckinRewardsConfig (accentColor) sem importar checkin.js (que é
+// pesado): o selo ao lado do avatar é usado em todas as telas.
+export const CHECKIN_EMBLEMS = {
+  checkin_faisca: { id: 'faisca', accent: '#FF8C3A' },
+  checkin_brasa_viva: { id: 'brasaViva', accent: '#FF6B00' },
+  checkin_anel_de_fogo: { id: 'anelDeFogo', accent: '#FF9100' },
+  checkin_chama_dupla: { id: 'chamaDupla', accent: '#FF5722' },
+  checkin_coroa_ignea: { id: 'coroaIgnea', accent: '#FFC107' },
+  checkin_eclipse: { id: 'eclipse', accent: '#FF7A1A' },
+  checkin_fenix_de_cinzas: { id: 'fenixDeCinzas', accent: '#FF5722' },
+  checkin_sol_do_horizonte: { id: 'solDoHorizonte', accent: '#FFD54F' },
+};
+
+/** Desenha o emblema num <canvas>, nítido em telas retina (dpr ≤ 2).
+ *  `locked`: quadro congelado e escurecido (ColorFilter do app). */
+export function paintCheckinCanvas(canvas, id, accent, t = 0, locked = false) {
+  if (!canvas || typeof canvas.getContext !== 'function') return false;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  const size = canvas.__chkSize || (canvas.__chkSize = canvas.width || 96);
+  const dpr = Math.min((typeof devicePixelRatio === 'number' && devicePixelRatio) || 1, 2);
+  const px = Math.round(size * dpr);
+  if (canvas.width !== px) {
+    canvas.width = px; canvas.height = px;
+    if (canvas.style) { canvas.style.width = `${size}px`; canvas.style.height = `${size}px`; }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, px, px);
+  ctx.setTransform(px / size, 0, 0, px / size, 0, 0);
+  ctx.save();
+  if (locked) {
+    ctx.globalAlpha = 0.55;
+    if ('filter' in ctx) ctx.filter = 'grayscale(1) brightness(0.36)';
+  }
+  paintCheckinReward(ctx, id, size, locked ? 0 : t, accent);
+  ctx.restore();
+  return true;
+}
+
+// ── Selo flutuante ao lado do avatar (app_avatar.dart) ─────────────────────
+/** Tamanho do emblema: (size · 0.42) limitado a 14–28 px. */
+export const checkinBadgeSize = (avatarSize) => Math.min(28, Math.max(14, avatarSize * 0.42));
+
+/** HTML do selo (canto inferior direito do avatar, sobre um disco #0A0A0A com
+ *  1,5 px de folga). `total` = lado da caixa do avatar com a aura.
+ *  Chave desconhecida/vazia → '' (o app também não desenha nada). */
+export function checkinAvatarBadgeHtml(key, avatarSize, total) {
+  const e = CHECKIN_EMBLEMS[key];
+  if (!e) return '';
+  const bs = checkinBadgeSize(avatarSize);
+  const off = (total - avatarSize) / 2 - bs * 0.12;
+  ensureCheckinBadgeLoop();
+  return `<span class="av__checkin" style="right:${off.toFixed(2)}px;bottom:${off.toFixed(2)}px" aria-hidden="true"><canvas data-av-checkin="${key}" width="${bs.toFixed(2)}" height="${bs.toFixed(2)}"></canvas></span>`;
+}
+
+// Um único rAF para todos os selos da página (o app anima cada um com seu
+// Ticker de 6 s). Pausa com a aba oculta, desenha 1 quadro com movimento
+// reduzido e se desliga sozinho quando não há mais selos na tela.
+let badgeRaf = 0;
+let badgeIdle = 0;
+let badgeLast = 0;
+const BADGE_FRAME_MS = 33;
+
+function reducedMotion() {
+  try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
+}
+
+function onScreen(cv) {
+  try {
+    const r = cv.getBoundingClientRect();
+    return r.bottom > 0 && r.top < (innerHeight || 0) + 40 && r.right > 0;
+  } catch { return true; }
+}
+
+export function ensureCheckinBadgeLoop() {
+  if (badgeRaf || typeof requestAnimationFrame !== 'function' || typeof document === 'undefined') return;
+  badgeIdle = 0;
+  const tick = (now) => {
+    badgeRaf = 0;
+    const list = document.querySelectorAll('canvas[data-av-checkin]');
+    if (!list.length) { if (++badgeIdle > 90) return; } else badgeIdle = 0;
+    if (!document.hidden && now - badgeLast >= BADGE_FRAME_MS) {
+      badgeLast = now;
+      const still = reducedMotion();
+      for (const cv of list) {
+        if (still && cv.__chkDrawn) continue;
+        if (!onScreen(cv)) continue;
+        const e = CHECKIN_EMBLEMS[cv.getAttribute('data-av-checkin')];
+        if (!e) continue;
+        try { paintCheckinCanvas(cv, e.id, e.accent, still ? 0.12 : now / 6000); cv.__chkDrawn = true; } catch { /* mantém o quadro */ }
+      }
+    }
+    badgeRaf = requestAnimationFrame(tick);
+  };
+  badgeRaf = requestAnimationFrame(tick);
+}
