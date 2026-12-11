@@ -455,6 +455,7 @@ function route() {
   stopCarousel(); cleanup.splice(0).forEach((f) => f());
   closeDrawer();
   const path = decodeURIComponent(location.pathname).replace(/\/+$/, '') || '/';
+  document.body.classList.toggle('route-perfil', path === '/perfil'); // sem rodapé no perfil
   let m;
   const run = async () => {
     if (path === '/') return viewHome(id);
