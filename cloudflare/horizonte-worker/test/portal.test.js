@@ -571,7 +571,7 @@ test('home/categoria/matéria pré-renderizada: CSP + HSTS nos cabeçalhos', asy
     // frame-src libera o iframe de ajuda do Firebase Auth (login com Google,
     // 2026-12-11): 'self' (authDomain do próprio domínio) + firebaseapp.com
     // (páginas em cache com o authDomain antigo); YouTube continua liberado.
-    assert.match(csp, /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/www\.youtube\.com/);
+    assert.match(csp, /frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/content\.googleapis\.com https:\/\/www\.youtube\.com/);
     assert.equal(res.headers.get('strict-transport-security'), 'max-age=31536000');
   }
   const { get: getPost } = make();
