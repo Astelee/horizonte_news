@@ -47,7 +47,7 @@ const BLACK = '#000000';
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // ── Pincel estilo Flutter sobre CanvasRenderingContext2D ───────────────────
-class Fx {
+export class Fx {
   constructor(g, S) {
     this.g = g;
     this.S = S;
