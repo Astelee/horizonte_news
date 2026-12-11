@@ -30,7 +30,7 @@ export function podiumModel(list = []) {
   };
 }
 
-/** Posição do usuário logado para a barra fixa — só quando está no Top 100
+/** Posição do usuário logado para a barra fixa — só quando está no Top 10
  *  a partir do 4º lugar (igual ao app: `myIndex >= 3`). No pódio ou fora da
  *  lista, o app não mostra a barra: devolve null. */
 export function myPositionModel(list = [], meUid) {
