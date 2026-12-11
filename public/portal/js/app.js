@@ -145,14 +145,17 @@ async function viewHome(id) {
     cleanup.push(() => clearTimeout(t));
   }
 
-  const hero = feed.slice(0, 5), side = feed.slice(5, 8), rest = feed.slice(8);
+  // Igual ao app (home_screen.dart): os 3 primeiros são os destaques do
+  // carrossel e TODO o resto vai em "Últimas notícias", na ordem do feed.
+  // Antes eram 5 slides + 3 linhas laterais + lista a partir da nona, e as
+  // notícias 4 a 8 ficavam fora da lista (a ordem não batia com a do app).
+  const hero = feed.slice(0, 3), rest = feed.slice(3);
   const heroHtml = `<section class="hero" aria-label="Destaques">
     <div class="carousel" role="region" aria-roledescription="carrossel" aria-label="Notícias em destaque">
       <div class="carousel__track" tabindex="0">${hero.map(heroSlide).join('')}</div>
       ${hero.length > 1 ? `<button class="nav prev" aria-label="Anterior">‹</button><button class="nav next" aria-label="Próxima">›</button>
       <div class="dots">${hero.map((_, i) => `<button aria-label="Ir para ${i + 1}" aria-current="${i === 0}"></button>`).join('')}</div>` : ''}
-    </div>
-    ${side.length ? `<div class="hero__side">${side.map(row).join('')}</div>` : ''}</section>`;
+    </div></section>`;
 
   const latest = rest.slice(0, 6).map(row).join('') + adHtml(ad, 'feed') + rest.slice(6).map(row).join('');
   const groups = getCategories().map((c) => ({ c, items: feed.filter((p) => p.category === c.name).slice(0, 4) }))
