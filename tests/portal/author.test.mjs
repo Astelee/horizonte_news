@@ -35,9 +35,9 @@ test('card, heroSlide e row exibem o autor no meta; sem autor, só a data', () =
   assert.match(sem, /<span class="meta"><time /);
 });
 
-test('byline da matéria mostra "Por <autor>" no app.js e no pré-render do Worker', () => {
+test('autor da matéria mostra "Redator: <autor>" no app.js e no pré-render do Worker', () => {
   const app = fs.readFileSync(new URL('../../public/portal/js/app.js', import.meta.url), 'utf8');
-  assert.match(app, /Por <strong>\$\{esc\(p\.author\)\}<\/strong>/);
+  assert.match(app, /Redator: <strong>\$\{esc\(p\.author\)\}<\/strong>/);
   const portal = fs.readFileSync(new URL('../../cloudflare/horizonte-worker/src/portal.js', import.meta.url), 'utf8');
   assert.match(portal, /Por \$\{escapeHtml\(post\.autorNome\)\}/);
   // O pré-render também leva o autor ao JSON-LD NewsArticle.
