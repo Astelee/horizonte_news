@@ -41,6 +41,7 @@ function defaultEnv() {
   return {
     setTimeout: (fn, ms) => setTimeout(fn, ms),
     clearTimeout: (id) => clearTimeout(id),
+    now: () => Date.now(),
     matchMedia: (q) => {
       try {
         if (typeof matchMedia === 'function') return matchMedia(q);
@@ -67,6 +68,22 @@ export function prefersReducedMotion(env = defaultEnv()) {
 // foto, em render.js). O CSS também desliga a transição com
 // prefers-reduced-motion, para o caso de a classe mudar por outro caminho.
 let cycleCleanups = [];
+// Relógio do ciclo: marca o início da alternância na página. As telas
+// refazem o HTML do avatar a cada atualização ao vivo (snapshot do perfil,
+// posição no ranking, selo de aprovação...) e re-ligam o ciclo; sem um
+// relógio comum, cada re-ligação voltava ao avatar e zerava os 6 s — a foto
+// quase nunca aparecia. Com o relógio, o lado visível continua o mesmo
+// depois do novo desenho. Sem `env.now` (testes antigos), recomeça no avatar.
+let cycleClockStart = null;
+
+/** Posição (ms) dentro do ciclo avatar+foto agora; 0 sem relógio. */
+function cyclePhaseMs(env) {
+  if (typeof env.now !== 'function') return 0;
+  const now = env.now();
+  if (cycleClockStart == null) cycleClockStart = now;
+  const period = AVATAR_CYCLE_AVATAR_MS + AVATAR_CYCLE_PHOTO_MS;
+  return Math.max(0, now - cycleClockStart) % period;
+}
 
 /** Para todos os ciclos ligados (chamar antes de re-montar a tela). */
 export function stopAvatarPhotoCycles(env = defaultEnv()) {
@@ -85,18 +102,24 @@ export function startAvatarPhotoCycles(root, env = defaultEnv()) {
   if (!scope || typeof scope.querySelectorAll !== 'function') return;
   if (prefersReducedMotion(env)) return;
   const els = scope.querySelectorAll('[data-avatar-cycle]');
+  const phase = cyclePhaseMs(env);
   for (const el of els) {
-    let showAvatar = true; // começa no avatar, como o app (_showAvatar = true)
+    // Sem relógio ou no início: começa no avatar, como o app (_showAvatar = true).
+    let showAvatar = phase < AVATAR_CYCLE_AVATAR_MS;
     let timer = 0;
-    const schedule = () => {
+    if (!showAvatar) el.classList.add('av__cycle--photo');
+    const schedule = (first = false) => {
+      const delay = first
+        ? (showAvatar ? AVATAR_CYCLE_AVATAR_MS - phase : AVATAR_CYCLE_AVATAR_MS + AVATAR_CYCLE_PHOTO_MS - phase)
+        : cycleDelayFor(showAvatar);
       timer = env.setTimeout(() => {
         showAvatar = nextCycleShowAvatar(showAvatar);
         if (showAvatar) el.classList.remove('av__cycle--photo');
         else el.classList.add('av__cycle--photo');
         schedule();
-      }, cycleDelayFor(showAvatar));
+      }, delay);
     };
-    schedule();
+    schedule(true);
     cycleCleanups.push(() => env.clearTimeout(timer));
   }
 }
