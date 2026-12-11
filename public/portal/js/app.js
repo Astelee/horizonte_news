@@ -455,7 +455,7 @@ function route() {
   stopCarousel(); cleanup.splice(0).forEach((f) => f());
   closeDrawer();
   const path = decodeURIComponent(location.pathname).replace(/\/+$/, '') || '/';
-  document.body.classList.toggle('route-perfil', path === '/perfil'); // sem rodapé no perfil
+  document.body.classList.toggle('route-sem-rodape', path === '/perfil' || path === '/check-in'); // sem rodapé no perfil e no check-in
   let m;
   const run = async () => {
     if (path === '/') return viewHome(id);
