@@ -142,11 +142,13 @@ export async function renderAuthRoute(path, host) {
   // Só vale nas telas com botão do Google e sem usuário (com usuário, o
   // retorno já foi processado e não há erro a mostrar).
   let redirectError = null;
+  let googleJustDone = false; // acabou de voltar do Google (usado para levar ao quadro de senha)
   if (!user && (path === '/entrar' || path === '/cadastro')) {
     try {
       const redir = await F.completeGoogleRedirect();
       if (redir?.user) {
         user = redir.user;
+        googleJustDone = true;
         try { xp = await F.getXpProfile(user.uid); } catch { /* segue sem perfil */ }
         if (!current()) return;
       }
@@ -155,8 +157,8 @@ export async function renderAuthRoute(path, host) {
   const complete = F.profileIsComplete(xp);
 
   switch (path) {
-    case '/entrar': if (user) return go(safeNext(host) || (complete ? '/perfil' : '/completar-perfil')); viewLogin(host); return showRedirectError(redirectError);
-    case '/cadastro': if (user) return go(complete ? '/perfil' : '/completar-perfil'); viewRegister(host); return showRedirectError(redirectError);
+    case '/entrar': if (user) return go(safeNext(host) || (complete ? (googleJustDone && !F.hasPassword(user) ? '/perfil?senha=1' : '/perfil') : '/completar-perfil')); viewLogin(host); return showRedirectError(redirectError);
+    case '/cadastro': if (user) return go(complete ? (googleJustDone && !F.hasPassword(user) ? '/perfil?senha=1' : '/perfil') : '/completar-perfil'); viewRegister(host); return showRedirectError(redirectError);
     case '/recuperar-senha': return viewReset(host);
     case '/completar-perfil': if (!user) return go('/entrar'); if (complete) return go('/perfil'); return viewComplete(host, user);
     case '/perfil': if (!user) return go('/entrar?next=/perfil'); if (!complete) return go('/completar-perfil'); return viewProfile(host, user, xp);
@@ -777,6 +779,13 @@ async function viewProfile(host, user, initial) {
   });
   if (needsPw) {
     bindPasswordToggles(host.$app);
+    // Veio do login com Google sem senha na conta: leva direto ao quadro
+    // "Definir senha" (o app só entra com e-mail e senha).
+    if (new URLSearchParams(location.search).get('senha') === '1') {
+      const box = document.getElementById('pwbox');
+      try { box?.scrollIntoView({ block: 'center' }); } catch { /* ignora */ }
+      document.getElementById('newpw')?.focus({ preventScroll: true });
+    }
     const f = document.getElementById('pwform');
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
