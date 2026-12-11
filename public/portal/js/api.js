@@ -169,6 +169,27 @@ export async function fetchPost(id) {
   });
 }
 
+/** Contadores da matéria, como no app: visualizações únicas (post_views/{id}.uniqueViewers) e
+ *  comentários = comentários-raiz + respostas (soma de repliesCount). Falha = 0, nunca quebra a leitura. */
+export async function fetchPostStats(id) {
+  const out = { views: 0, comments: 0 };
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) return out;
+  const [v, c] = await Promise.allSettled([
+    http(`${ROOT}/post_views/${id}?${KEY}`),
+    http(`${ROOT}/comments/${id}:runQuery?${KEY}`, {
+      structuredQuery: { from: [{ collectionId: 'postComments' }], select: { fields: [{ fieldPath: 'repliesCount' }] } },
+    }),
+  ]);
+  if (v.status === 'fulfilled' && v.value) out.views = Number(fromDoc(v.value).uniqueViewers) || 0;
+  if (c.status === 'fulfilled' && Array.isArray(c.value)) {
+    for (const r of c.value) {
+      if (!r.document) continue;
+      out.comments += 1 + (Number(fromDoc(r.document).repliesCount) || 0);
+    }
+  }
+  return out;
+}
+
 /** Busca por palavras, com a mesma normalização do app (sem acento, minúscula). */
 export function normalize(s) {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
