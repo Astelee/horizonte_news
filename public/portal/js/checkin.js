@@ -498,8 +498,12 @@ export async function setEquippedCheckinReward(uid, storageKey) {
 export const CHECKIN_CSS = `
 .checkin{max-width:640px;margin:0 auto}
 .checkin-hero{display:flex;gap:14px;align-items:center;padding:14px;border-radius:22px;background:linear-gradient(180deg,rgba(42,17,0,.78),rgba(5,5,5,.9));border:1px solid rgba(255,145,0,.45);box-shadow:0 0 26px rgba(255,107,0,.14)}
-.checkin-hero__art{flex:0 0 64px;width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,#FF9100,#CC3300);border:1.3px solid #FFB74D;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.checkin-hero__art canvas{width:64px;height:64px}
+.checkin-hero__art{position:relative;flex:0 0 64px;width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,#FF9100,#CC3300);border:1.3px solid #FFB74D;display:flex;align-items:center;justify-content:center;overflow:hidden}
+/* Recompensa equipada: sem disco laranja (o disco é só o fallback do app); halo laranja atrás, como no app. */
+.checkin-hero__art--emblem{background:none;border:0;overflow:visible}
+.checkin-hero__art--emblem::before{content:"";position:absolute;left:4px;top:4px;width:56px;height:56px;border-radius:50%;box-shadow:0 0 24px 3px rgba(255,107,0,.35);animation:chk-hero-glow 2.4s ease-in-out infinite alternate}
+.checkin-hero__art--emblem canvas{position:relative}
+@keyframes chk-hero-glow{from{opacity:.45}to{opacity:1}}
 .checkin-hero__num{font-size:34px;font-weight:900;line-height:1;letter-spacing:-1px;background:linear-gradient(180deg,#fff,#FFB74D);-webkit-background-clip:text;background-clip:text;color:transparent}
 .checkin-hero__label{color:#FF9100;font-size:10px;font-weight:900;letter-spacing:1.6px}
 .checkin-hero__pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
@@ -544,7 +548,7 @@ export const CHECKIN_CSS = `
 .checkin-vault__tile{position:relative;padding:6px 4px;border-radius:14px;text-align:center;cursor:pointer;background:#111;border:1px solid #232323;color:#fff}
 .checkin-vault__tile--unlocked{background:linear-gradient(180deg,rgba(255,145,0,.16),#0A0A0A)}
 .checkin-vault__tile--equipped{border-width:1.6px}
-.checkin-vault__tile canvas{width:42px;height:42px}
+.checkin-vault__art{display:flex;justify-content:center;width:42px;height:42px;margin:0 auto}
 .checkin-vault__tile--locked canvas{opacity:1} /* o escurecimento já é desenhado no canvas, como o ColorFilter do app */
 .checkin-vault__name{font-size:10.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .checkin-vault__rarity{font-size:9px;font-weight:700}
@@ -555,8 +559,7 @@ export const CHECKIN_CSS = `
 .checkin-sheet--recover{border-top:2px solid #E53935}
 .checkin-sheet h2{font-size:16px;font-weight:800;margin:12px 0 8px}
 .checkin-sheet p{color:rgba(255,255,255,.6);font-size:12.5px;line-height:1.45;margin:0 0 8px}
-.checkin-sheet__art{width:88px;height:88px;margin:0 auto}
-.checkin-sheet__art canvas{width:88px;height:88px}
+.checkin-sheet__art{display:flex;justify-content:center;width:88px;height:88px;margin:0 auto}
 .checkin-sheet__meta{color:#FF9100;font-size:9.5px;font-weight:900;letter-spacing:1.3px}
 .checkin-sheet__bonus{color:#FFCA28;font-size:11px;font-weight:800}
 .checkin-sheet__btn{display:flex;align-items:center;justify-content:center;width:100%;height:42px;margin-top:16px;border:0;border-radius:13px;font-size:13px;font-weight:900;cursor:pointer;text-decoration:none;color:#fff;background:#FF6B00}
@@ -665,7 +668,7 @@ export async function mountCheckinPage(host) {
     const equipped = state.xp?.equippedCheckinRewardId
       ? defForStorageKey(state.xp.equippedCheckinRewardId) : null;
     return `<section class="checkin-hero">
-      <div class="checkin-hero__art">${equipped
+      <div class="checkin-hero__art${equipped ? ' checkin-hero__art--emblem' : ''}">${equipped
         ? `<canvas data-checkin-art="${esc(equipped.storageKey)}" width="64" height="64" aria-label="${esc(equipped.name)}"></canvas>`
         : '<span style="font-size:22px" aria-hidden="true">🔥</span>'}</div>
       <div style="min-width:0;flex:1">
@@ -734,7 +737,7 @@ export async function mountCheckinPage(host) {
       const border = equipped ? ` style="border-color:${r.accentColor}"` : '';
       return `<button type="button" class="checkin-vault__tile${unlocked ? ' checkin-vault__tile--unlocked' : ' checkin-vault__tile--locked'}${equipped ? ' checkin-vault__tile--equipped' : ''}" data-checkin-reward="${esc(r.storageKey)}"${border}>
         ${equipped ? `<span class="checkin-vault__check" style="color:${r.accentColor}">✓</span>` : !unlocked ? '<span class="checkin-vault__lock">🔒</span>' : ''}
-        <canvas data-checkin-art="${esc(r.storageKey)}" data-checkin-locked="${unlocked ? '0' : '1'}" width="42" height="42" aria-label="${esc(r.name)}"></canvas>
+        <span class="checkin-vault__art"><canvas data-checkin-art="${esc(r.storageKey)}" data-checkin-locked="${unlocked ? '0' : '1'}" width="42" height="42" aria-label="${esc(r.name)}"></canvas></span>
         <div class="checkin-vault__name">${unlocked ? esc(r.name) : `${r.requiredStreak} dias`}</div>
         <div class="checkin-vault__rarity" style="color:${unlocked ? r.accentColor : 'rgba(255,255,255,.25)'}">${unlocked ? rarityLabel(r) : 'Bloqueado'}</div>
       </button>`;
