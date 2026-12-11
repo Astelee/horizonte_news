@@ -52,12 +52,9 @@ export function activePremiumTier(doc, nowMs = Date.now()) {
 
 // ── Pílulas ─────────────────────────────────────────────────────────────────
 
-/** Selo de assinante — adaptação do SubscriberBadge do app (losango facetado
- *  dourado com aura pulsante; a varredura de brilho do CustomPainter vira um
- *  pulso em CSS, `.sub-badge`). */
-export function subscriberBadgeHtml(size = 13) {
-  return `<svg class="sub-badge" width="${size}" height="${size}" viewBox="0 0 24 24" role="img" aria-label="Assinante Premium"><path fill="currentColor" d="M12 1.5 22.5 12 12 22.5 1.5 12Z"/><path fill="#fff" opacity=".45" d="M12 6.5 17.5 12 12 17.5 6.5 12Z"/></svg>`;
-}
+/** Selo de assinante — porte fiel do SubscriberBadge do app (subscriber-badge.js):
+ *  losango facetado animado, com aura pulsante e varredura de brilho. */
+export { subscriberBadgeHtml } from './subscriber-badge.js';
 
 /** PetInline do app: pílula com a cor do pet (fundo 10%, borda 45%, glow
  *  10%), miniatura do pet (22 px) e o nome do pet. O canvas é pintado por
