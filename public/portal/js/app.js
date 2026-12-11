@@ -318,15 +318,11 @@ async function viewSearch(id) {
       : emptyState('Nada encontrado', 'Tente outras palavras ou veja as categorias.', catChips())}</div>`;
 }
 
-function shareBar(p) {
-  const url = postUrl(p), t = encodeURIComponent(p.title), u = encodeURIComponent(url);
-  return `<div class="share" aria-label="Compartilhar">
-    <a class="share__wa" href="https://wa.me/?text=${encodeURIComponent(p.title + ' ' + url)}" target="_blank" rel="noopener">WhatsApp</a>
-    <a href="https://www.facebook.com/sharer/sharer.php?u=${u}" target="_blank" rel="noopener">Facebook</a>
-    <a href="https://twitter.com/intent/tweet?text=${t}&url=${u}" target="_blank" rel="noopener">X</a>
-    <a href="https://t.me/share/url?url=${u}&text=${t}" target="_blank" rel="noopener">Telegram</a>
-    <button type="button" data-copy="${esc(url)}">Copiar link</button>
-    ${navigator.share ? `<button type="button" data-native="${esc(url)}" data-title="${esc(p.title)}">Mais…</button>` : ''}</div>`;
+// Botão único de compartilhar (igual ao app: ícone ao lado do de salvar).
+// Usa o compartilhamento nativo do aparelho; sem suporte, copia o link.
+const SHARE_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>';
+function shareButton(p) {
+  return `<button type="button" class="share-btn" data-share="${esc(postUrl(p))}" data-title="${esc(p.title)}" aria-label="Compartilhar">${SHARE_SVG}</button>`;
 }
 
 async function viewPost(id, postId) {
@@ -370,10 +366,9 @@ async function viewPost(id, postId) {
       <h1 class="article__title">${esc(p.title)}</h1>
       ${p.summary ? `<p class="article__sub">${esc(p.summary)}</p>` : ''}
       <p class="byline">${p.author ? `Por <strong>${esc(p.author)}</strong> · ` : ''}<time datetime="${esc(p.publishedAt)}">${fmtFull(p.publishedAt)}</time></p>
-      ${shareBar(p)}<div class="favslot" id="favslot"></div>${media}
+      <div class="artbar"><div class="favslot" id="favslot"></div>${shareButton(p)}</div>${media}
       <div class="prose">${renderContent(p.content, adHtml(ad, 'inline'))}</div>
       ${gallery}
-      <div class="share share--end"><strong>Gostou? Compartilhe</strong>${shareBar(p)}</div>
       <section class="block" id="comments"></section>
       <section class="block" id="related"></section></article>${sidebar(mostRead, ad)}</div></div>`;
 
@@ -390,8 +385,8 @@ async function viewPost(id, postId) {
   addEventListener('scroll', onScroll, { passive: true }); cleanup.push(() => removeEventListener('scroll', onScroll));
 
   // XP de compartilhamento: qualquer link/botão de compartilhamento da matéria
-  // (os dois shareBar). Fire-and-forget, sem preventDefault: a navegação segue normal.
-  const onShare = (e) => { if (e.target.closest('.share a, .share button') && hasSessionHint()) awardShare(p.id); };
+  // (botão de compartilhar). Fire-and-forget, sem preventDefault: a navegação segue normal.
+  const onShare = (e) => { if (e.target.closest('[data-share]') && hasSessionHint()) awardShare(p.id); };
   $app.addEventListener('click', onShare);
   cleanup.push(() => $app.removeEventListener('click', onShare));
 
@@ -516,14 +511,16 @@ document.addEventListener('click', async (e) => {
     e.preventDefault(); navigate(a.getAttribute('href')); return;
   }
   if (e.target.closest('[data-retry]')) { route(); return; }
-  const copy = e.target.closest('[data-copy]');
-  if (copy) {
-    try { await navigator.clipboard.writeText(copy.dataset.copy); copy.textContent = 'Link copiado!'; }
-    catch { copy.textContent = 'Copie pela barra do navegador'; }
-    setTimeout(() => { copy.textContent = 'Copiar link'; }, 2000); return;
+  const sh = e.target.closest('[data-share]');
+  if (sh) {
+    const url = sh.dataset.share, title = sh.dataset.title;
+    if (navigator.share) { try { await navigator.share({ title, url }); } catch { /* cancelado */ } return; }
+    const label = sh.getAttribute('aria-label');
+    try { await navigator.clipboard.writeText(url); sh.setAttribute('aria-label', 'Link copiado!'); sh.classList.add('is-done'); }
+    catch { sh.setAttribute('aria-label', 'Copie pela barra do navegador'); }
+    setTimeout(() => { sh.setAttribute('aria-label', label); sh.classList.remove('is-done'); }, 2000);
+    return;
   }
-  const nat = e.target.closest('[data-native]');
-  if (nat) { try { await navigator.share({ title: nat.dataset.title, url: nat.dataset.native }); } catch { /* cancelado */ } }
 });
 document.addEventListener('submit', (e) => {
   const f = e.target.closest('form[data-search]');
