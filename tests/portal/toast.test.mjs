@@ -2,7 +2,7 @@
 // Rodar:  node --test tests/portal/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { showToast } from '../../public/portal/js/toast.js';
+import { showToast, TOAST_MS, TOAST_GAP_MS } from '../../public/portal/js/toast.js';
 
 // DOM mínimo: o suficiente para o toast criar/reusar o elemento.
 class FakeEl {
@@ -31,22 +31,23 @@ function fakeDoc() {
   };
 }
 
-test('showToast: cria o elemento uma vez, mostra a mensagem e reutiliza', () => {
+test('showToast: um elemento só; o segundo aviso espera a vez', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const doc = fakeDoc();
-  assert.equal(showToast('Olá!', doc), true);
-  assert.equal(doc.els.length, 1);
+  assert.equal(showToast('Missão', doc), true);
   const el = doc.els[0];
-  assert.equal(el.className, 'hn-toast');
-  assert.equal(el.textContent, 'Olá!');
   assert.equal(el.attrs.role, 'status');
-  assert.equal(el.classList.contains('hn-toast--show'), true);
-  clearTimeout(el._t);
-  // Segunda chamada: mesmo elemento, texto novo.
-  assert.equal(showToast('De novo', doc), true);
+  assert.equal(showToast('Comentário', doc), true);
   assert.equal(doc.els.length, 1);
-  assert.equal(doc.els[0], el);
-  assert.equal(el.textContent, 'De novo');
-  clearTimeout(el._t);
+  assert.equal(el.textContent, 'Missão');
+  t.mock.timers.tick(TOAST_MS);
+  assert.equal(el.classList.contains('hn-toast--show'), false);
+  t.mock.timers.tick(TOAST_GAP_MS);
+  assert.equal(el.textContent, 'Comentário');
+  assert.equal(el.classList.contains('hn-toast--show'), true);
+  t.mock.timers.tick(TOAST_MS);
+  t.mock.timers.tick(TOAST_GAP_MS);
+  assert.equal(el.classList.contains('hn-toast--show'), false);
 });
 
 test('showToast: sem documento ou sem mensagem não faz nada', () => {
