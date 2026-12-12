@@ -6,6 +6,7 @@
 //   POST /v1/xp/read | share | comment | checkin | checkin/recover (XP por ação)
 //   POST /v1/xp/online | mission/claim   (tempo online do portal e resgate de missão)
 //   POST /v1/views                                (visualização do portal, anônima)
+//   POST /v1/visit                                (visita do portal, anônima)
 //   POST /v1/billing/verify                            (compra do Google Play)
 //   POST /v1/billing/status                            (estado da assinatura do usuário)
 //   POST /v1/billing/rtdn?secret=...                   (avisos do Google Play via Pub/Sub)
@@ -26,6 +27,7 @@ import { createNotifyHandlers } from './notify.js';
 import { createBilling, createPlayClient } from './billing.js';
 import { createXpHandlers } from './xp.js';
 import { createViewHandlers } from './views.js';
+import { createVisitHandlers } from './visit.js';
 import { createScheduledHandler } from './scheduled.js';
 import { createShareHandler } from './share.js';
 import { createPortalHandler } from './portal.js';
@@ -57,12 +59,14 @@ async function readJson(request) {
   }
 }
 
-export function createApp({ env, verifyIdToken, notify, billing, xp = {}, views = {}, share = null, portal = null, scheduled = null, passthrough = (req) => fetch(req), now = () => Date.now() }) {
+export function createApp({ env, verifyIdToken, notify, billing, xp = {}, views = {}, visit = {}, share = null, portal = null, scheduled = null, passthrough = (req) => fetch(req), now = () => Date.now() }) {
   const limitNotify = createRateLimiter({ max: 60, windowMs: 60_000, now });
   const limitBilling = createRateLimiter({ max: 20, windowMs: 60_000, now });
   const limitXp = createRateLimiter({ max: 60, windowMs: 60_000, now });
   // Visualizações são anônimas: o limite é por IP (melhor esforço, por instância).
   const limitViews = createRateLimiter({ max: 60, windowMs: 60_000, now });
+  // Visitas são anônimas como as views: mesmo limite, por IP.
+  const limitVisit = createRateLimiter({ max: 60, windowMs: 60_000, now });
 
   async function authenticate(request) {
     const header = request.headers.get('authorization') || '';
@@ -217,6 +221,14 @@ export function createApp({ env, verifyIdToken, notify, billing, xp = {}, views 
         return jsonResponse(await views.record(body, request.headers.get('user-agent') || ''));
       }
 
+      // Visita do portal: pública (sem login) e anônima — o dedupe é
+      // por visitorId no corpo e o anti-robô é pelo User-Agent (ver visit.js).
+      if (path === '/v1/visit') {
+        limitVisit(request.headers.get('cf-connecting-ip') || 'unknown');
+        const body = await readJson(request);
+        return jsonResponse(await visit.record(body, request.headers.get('user-agent') || ''));
+      }
+
       const notifyMatch = /^\/v1\/notify\/([a-z-]+)$/.exec(path);
       if (notifyMatch && NOTIFY_ROUTES[notifyMatch[1]]) {
         const caller = await authenticate(request);
@@ -255,6 +267,7 @@ function createDefaultApp(env) {
     billing: createBilling({ fs, play }),
     xp: createXpHandlers({ fs }),
     views: createViewHandlers({ fs }),
+    visit: createVisitHandlers({ fs }),
     share: createShareHandler({ fs, env }),
     portal: createPortalHandler({ fs, env }),
     scheduled: createScheduledHandler({ fs, sendNewsPush: notify.sendNewsPush }),

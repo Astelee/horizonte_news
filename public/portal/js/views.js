@@ -56,3 +56,32 @@ export function recordViewOnce(postId, session = sessionStorage) {
   } catch { /* sessionStorage indisponível: conta mesmo assim */ }
   return recordView(postId);
 }
+
+/** Registra uma visita ao site. Devolve o JSON do servidor ou null em falha. */
+export async function recordVisit() {
+  const visitorId = getVisitorId();
+  if (!visitorId) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), VIEW_TIMEOUT_MS);
+  try {
+    const res = await fetch('/v1/visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visitorId }),
+      keepalive: true,
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
+/** Uma vez por sessão: a segunda entrada na mesma aba não reenvia.
+ *  Fire-and-forget — devolve null se já contou nesta sessão, senão o JSON do servidor ou null. */
+export function recordVisitOnce(session = sessionStorage) {
+  try {
+    if (session.getItem('hn:visited')) return Promise.resolve(null);
+    try { session.setItem('hn:visited', '1'); } catch { /* modo privado */ }
+  } catch { /* sessionStorage indisponível: conta mesmo assim */ }
+  return recordVisit();
+}

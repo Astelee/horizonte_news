@@ -19,8 +19,10 @@ import { HttpError, requireDocId } from './util.js';
 /** 1 view por visitante por post a cada 24 h. */
 export const VIEW_COOLDOWN_MS = 24 * 3600 * 1000;
 
-/** Id de visitante: o UUID que o portal gera e guarda no navegador. */
-const VISITOR_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+/** Id de visitante: o UUID que o portal gera e guarda no navegador.
+ *  Exportado para a contagem de visitantes do site (visit.js) usar a
+ *  MESMA validação — um id que vale para views vale para visitas. */
+export const VISITOR_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 /** Robôs e buscadores + prévia de redes sociais e rastreadores de IA. */
 const BOT_RE = /bot|crawl|spider|slurp|facebookexternalhit|twitterbot|whatsapp|telegrambot|linkedinbot|pinterest|redditbot|applebot|googlebot|bingbot|yandex|duckduck|baidu|sogou|exabot|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|chatgpt|ia_archiver/i;
@@ -31,7 +33,10 @@ export function isBot(userAgent) {
   return BOT_RE.test(userAgent);
 }
 
-function toMs(value) {
+/** Milissegundos de um valor de data do Firestore (Date, ISO, número ou
+ *  {seconds}). Exportado para a contagem de visitantes (visit.js) ler
+ *  lastSeenAt com a mesma conversão. */
+export function toMs(value) {
   if (value instanceof Date) return value.getTime();
   if (typeof value === 'string' || typeof value === 'number') {
     const ms = Date.parse(value);
