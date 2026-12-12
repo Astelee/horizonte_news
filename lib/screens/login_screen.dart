@@ -5,7 +5,6 @@ import '../config/app_colors.dart';
 import '../config/app_routes.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
-import '../widgets/hn_fire_logo.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({Key? key}) : super(key: key);
@@ -249,12 +248,6 @@ class _LoginScreenState extends State<LoginScreen>
   Widget _buildLogo() {
     return Column(
       children: [
-        // Logo animado "HN": fogo, relâmpagos, órbitas e brasas.
-        const HnFireLogo(
-          width: 120,
-          delay: Duration(milliseconds: 500),
-        ),
-        const SizedBox(height: 16),
         ShaderMask(
           shaderCallback: (bounds) => const LinearGradient(
             colors: [Color(0xFFFF6D00), Color(0xFFFFB74D), Color(0xFFE65100)],
