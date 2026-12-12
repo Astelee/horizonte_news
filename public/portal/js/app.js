@@ -569,15 +569,6 @@ function repaintStaticNavs() {
       + cats.map((c) => `<li><a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a></li>`).join('')
       + `<li><a href="/videos" data-link>Vídeos</a></li><li><a href="/ranking" data-link>Ranking</a></li>`;
   }
-  const guest = document.getElementById('drawer-guest');
-  if (guest) {
-    guest.innerHTML = `<h2>Categorias</h2>`
-      + cats.map((c) => `<a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a>`).join('')
-      + `<h2>Portal</h2>`
-      + `<a href="/entrar" data-link>Entrar / Minha conta</a><a href="/videos" data-link>Vídeos</a><a href="/ranking" data-link>Ranking</a>`
-      + `<a href="/mais-lidas" data-link>Mais Lidas</a><a href="/favoritos" data-link>Notícias Salvas</a><a href="/premium" data-link>Premium</a>`
-      + `<a href="/sobre" data-link>Sobre</a><a href="/contato" data-link>Contato</a><a href="/anuncie" data-link>Anuncie</a>`;
-  }
   const ftr = document.querySelector('.ftr__cats');
   if (ftr) {
     ftr.innerHTML = cats.map((c) => `<li><a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a></li>`).join('');
