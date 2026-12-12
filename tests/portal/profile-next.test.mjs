@@ -131,12 +131,12 @@ test('perfil: sem check-in, confirmação de e-mail, editar nome/ID nem excluir;
   }
 });
 
-test('configurações: nome, ID, idade, e-mail, check-in e excluir conta vivem em account-settings.js', () => {
+test('configurações: nome, ID, idade e excluir conta vivem em account-settings.js', () => {
   const acc = fs.readFileSync(new URL('../../public/portal/js/account-settings.js', import.meta.url), 'utf8');
   for (const frag of ['acc-edit-name', 'acc-edit-username', 'acc-show-age', 'id="acc-birth"', 'id="acc-name-form"',
-    'id="acc-username-form"', 'id="checkin-btn"', 'id="resend"', 'id="acc-delete"', 'Excluir conta permanentemente?',
+    'id="acc-username-form"', 'id="acc-delete"', 'Excluir conta permanentemente?',
     'deleteOwnAccount(user.uid)', 'F.updateDisplayName(user.uid', 'F.changeUsername(user.uid', 'F.setShowAge(user.uid',
-    'F.getPrivateProfile(user.uid)', 'doCheckin()']) assert.ok(acc.includes(frag), frag);
+    'F.getPrivateProfile(user.uid)']) assert.ok(acc.includes(frag), frag);
 });
 
 test('rodapé do site some nas rotas /perfil e /check-in', () => {
