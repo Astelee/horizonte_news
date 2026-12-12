@@ -189,9 +189,6 @@ export function mountSettingsPage(host) {
           <span class="stg__txt"><strong>Notificações neste navegador</strong><small id="stg-push-sub">Verificando…</small></span>
           <input type="checkbox" class="stg__switch" id="stg-push" role="switch" aria-label="Notificações neste navegador" disabled></div>
         <p class="stg__msg" id="stg-push-msg" role="status" aria-live="polite" hidden></p>
-        <div class="stg__row"><span class="stg__ic" aria-hidden="true">${ICON.bell}</span>
-          <span class="stg__txt"><strong>Receber alertas no celular</strong><small>Baixe o app Horizonte News para receber os alertas.</small></span>
-          <a class="btn btn--ghost" href="${esc(CONFIG.playStoreUrl)}" target="_blank" rel="noopener">Baixar o app</a></div>
       </section>
       <section class="stg__sec" aria-label="Som"><h2>SOM</h2>
         <div class="stg__row"><span class="stg__ic" aria-hidden="true">${ICON.sound}</span>
