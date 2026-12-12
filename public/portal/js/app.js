@@ -9,7 +9,7 @@ import { legalPageHtml, initLegalPage } from './legal.js';
 import { loadMore, nextPage } from './paging.js';
 import { awardRead, awardShare } from './xp.js';
 import { startOnlineHeartbeat } from './online.js';
-import { recordViewOnce } from './views.js';
+import { recordViewOnce, recordVisitOnce } from './views.js';
 import { hasSessionHint } from './firebase.js';
 
 const $app = document.getElementById('app');
@@ -587,6 +587,10 @@ async function boot() {
     new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
   ]);
   if (list) { setCategories(list); repaintStaticNavs(); }
+  // Contagem de visitantes do site: uma vez por sessão, em segundo plano.
+  // Fire-and-forget, sem travar o boot — o servidor dedupa (24 h) e ignora
+  // robôs; falha nunca quebra a página (ver views.js).
+  recordVisitOnce();
   // XP por tempo online: batimento de 60 s (só com aba visível, online e
   // logado); o servidor mede o tempo e desconta o que o app creditou.
   startOnlineHeartbeat();

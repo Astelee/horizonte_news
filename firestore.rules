@@ -425,6 +425,21 @@ service cloud.firestore {
       }
     }
 
+    // ── Contagem de visitantes do site ──────────────────────────
+    // Documento único site_stats/visitors (uniqueVisitors, totalVisits,
+    // lastVisitAt, createdAt), atualizado SÓ pelo Worker (service account,
+    // ignora as regras). O app lê pelo painel ADM (isAdmin); nenhum
+    // cliente escreve. site_visitors/{visitorId} guarda só firstSeenAt /
+    // lastSeenAt do id anônimo — nenhum cliente lê ou escreve, nem o
+    // admin pelo app (só o Worker, pelo service account).
+    match /site_stats/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /site_visitors/{visitorId} {
+      allow read, write: if false;
+    }
+
     // ── Log ADM ───────────────────────────────────────────────────
     match /admin_logs/{logId} {
       allow read, write: if isAdmin();
