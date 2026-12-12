@@ -72,31 +72,17 @@ test('missionsHtml: tiles, contagem e XP; concluída ganha selo', () => {
   assert.ok(html.includes('width:100%')); // barra 1/1
   const done = (missionsHtml(FULL).match(/pf-mission--done/g) || []).length;
   assert.equal(done, 3); // comentários, compartilhamento e minutos completos
-  // O resgate agora é no portal (botão RESGATAR), não mais "feito no app".
-  assert.ok(!html.includes('feito no app'));
-  assert.ok(html.includes('resgate o XP aqui mesmo'));
-  assert.ok(html.includes('expira à meia-noite'));
+  // Resgate automático, como no app.
+  assert.ok(html.includes('creditado automaticamente'));
 });
 
-test('missões: 3 estados — pendente, completa sem resgatar, completa resgatada', () => {
-  const claimBtn = '<button type="button" class="pf-mission__claim"';
-  // Pendente: barra + selo +N XP, sem botão nem selo de resgatado.
-  const pending = missionsHtml({ dailyMissions: { articlesRead: 1, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [] } });
-  assert.ok(pending.includes('pf-mission__xp'));
-  assert.ok(!pending.includes(claimBtn));
-  assert.ok(!pending.includes('Resgatado'));
-  // Completa sem resgatar: botão RESGATAR +N XP com data-mission.
-  const toClaim = missionsHtml({ dailyMissions: { articlesRead: 2, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: [] } });
-  assert.ok(toClaim.includes('RESGATAR +25 XP'));
-  assert.ok(toClaim.includes('data-mission="articles"'));
-  assert.ok(toClaim.includes(claimBtn));
-  assert.ok(!toClaim.includes('Resgatado'));
-  // Completa resgatada: selo "Resgatado ✓", sem botão.
-  const claimed = missionsHtml({ dailyMissions: { articlesRead: 2, commentsPosted: 0, articlesShared: 0, minutesOnline: 0, rewardsCollected: ['articles'] } });
+test('missões: nunca há botão de resgate (é automático)', () => {
+  const done = missionsHtml({ dailyMissions: { articlesRead: 2, rewardsCollected: [] } });
+  assert.ok(!done.includes('<button'));
+  assert.ok(!done.includes('RESGATAR'));
+  assert.ok(!done.includes('Resgatado'));
+  const claimed = missionsHtml({ dailyMissions: { articlesRead: 2, rewardsCollected: ['articles'] } });
   assert.ok(claimed.includes('Resgatado ✓'));
-  assert.ok(claimed.includes('pf-mission__claimed'));
-  assert.ok(!claimed.includes(claimBtn));
-  assert.ok(!claimed.includes('RESGATAR'));
 });
 
 test('missionProgress: claimed só quando a chave está em rewardsCollected', () => {
@@ -189,7 +175,7 @@ test('ícones: SVG inline, sem emoji; desconhecido usa fallback', () => {
 test('CSS das seções existe, com prefixo .pf-', () => {
   // O CSS das seções foi juntado ao portal.css (não há arquivo próprio).
   const css = fs.readFileSync(new URL('../../public/portal/css/portal.css', import.meta.url), 'utf8');
-  for (const sel of ['.pf-panel', '.pf-missions', '.pf-emblems', '.pf-mission', '.pf-mission--done', '.pf-medal', '.pf-medal--locked', '.pf-mission__bar', '.pf-mission__xp', '.pf-medal-grid', '.pf-mission__claim', '.pf-mission__claimed', '.hn-toast']) {
+  for (const sel of ['.pf-panel', '.pf-missions', '.pf-emblems', '.pf-mission', '.pf-mission--done', '.pf-medal', '.pf-medal--locked', '.pf-mission__bar', '.pf-mission__xp', '.pf-medal-grid', '.pf-mission__claimed', '.hn-toast']) {
     assert.ok(css.includes(sel), sel);
   }
   assert.ok(!/\.pf-[a-z-]+\s*\{[^}]*!important/.test(css)); // sem !important
