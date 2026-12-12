@@ -3,10 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../config/app_colors.dart';
+import '../config/app_links_config.dart';
 import '../config/app_routes.dart';
 import '../config/premium_config.dart';
+import '../services/in_app_browser.dart';
 import '../services/purchase_service.dart';
 import '../services/subscription_state_service.dart';
 import 'my_subscription_screen.dart';
@@ -14,8 +15,9 @@ import 'premium_avatar_gallery_screen.dart';
 import '../widgets/app_messenger.dart';
 
 // ── URLs oficiais (mesmas usadas no cadastro) ────────────────────────
-const String _kTermsUrl = 'https://astelee.github.io/horizonte_termos/';
-const String _kPrivacyUrl = 'https://astelee.github.io/horizonte-news-privacy/';
+// Páginas oficiais do portal (abertas no navegador interno do app).
+final String _kTermsUrl = AppLinksConfig.termosUrl;
+final String _kPrivacyUrl = AppLinksConfig.privacidadeUrl;
 
 // ═══════════════════════════════════════════════════════════════════
 // TELA PREMIUM — planos PRO e ULTRA
@@ -699,18 +701,11 @@ class _PremiumScreenState extends State<PremiumScreen>
     );
   }
 
-  // ── Abre Termos / Privacidade no navegador ───────────────────────
+  // ── Abre Termos / Privacidade no navegador interno ───────────────────────
   Future<void> _openUrl(BuildContext context, String url) async {
-    final uri = Uri.parse(url);
-    try {
-      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!ok && context.mounted) {
-        _showSnack(context, 'Não foi possível abrir o link.');
-      }
-    } catch (_) {
-      if (context.mounted) {
-        _showSnack(context, 'Não foi possível abrir o link.');
-      }
+    final ok = await InAppBrowser.open(url);
+    if (!ok && context.mounted) {
+      _showSnack(context, 'Não foi possível abrir o link.');
     }
   }
 
