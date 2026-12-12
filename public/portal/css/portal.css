@@ -57,6 +57,16 @@ button{font:inherit;color:inherit;cursor:pointer}
   .brand b{font-size:clamp(.8rem,3.6vw,1.1rem);font-weight:900;letter-spacing:.1em;white-space:nowrap}
   .brand b span{display:inline;margin-left:.35em;font-size:inherit;font-weight:300;letter-spacing:inherit;color:#fff;-webkit-text-fill-color:#fff}
 }
+/* Brilho que passa pelo nome, da esquerda para a direita: primeiro por
+   "HORIZONTE" e, na sequência, por "NEWS", repetindo a cada 5 s. Cada palavra
+   tem uma cópia do texto por cima, só com a faixa de luz (o resto é transparente). */
+.brand b,.brand b span{position:relative}
+.brand b::after,.brand b span::after{position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;color:transparent;-webkit-text-fill-color:transparent;background-repeat:no-repeat;background-size:250% 100%;background-position:130% 0;-webkit-background-clip:text;background-clip:text}
+.brand b::after{content:"Horizonte";background-image:linear-gradient(100deg,transparent 38%,#fff6e6 50%,transparent 62%);animation:brand-shine-a 5s ease-in-out infinite}
+.brand b span::after{top:50%;transform:translateY(-50%);content:"News";background-image:linear-gradient(100deg,transparent 38%,#ffb74d 50%,transparent 62%);animation:brand-shine-b 5s ease-in-out infinite}
+@keyframes brand-shine-a{0%{background-position:130% 0}50%,100%{background-position:-30% 0}}
+@keyframes brand-shine-b{0%,45%{background-position:130% 0}75%,100%{background-position:-30% 0}}
+@media (prefers-reduced-motion:reduce){.brand b::after,.brand b span::after{animation:none;background-image:none}}
 @media (max-width:440px){
   .hdr__in{gap:6px}
   .hdr .ibtn{width:40px;height:40px}
@@ -246,10 +256,13 @@ main{flex:1;display:block}
 .nav{display:none;position:absolute;top:38%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.55);font-size:1.6rem;line-height:1}
 .nav:hover{border-color:var(--or)}
 .prev{left:12px}.next{right:12px}
-.dots{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:4px}
-.dots button{width:24px;height:24px;background:none;border:0;padding:0;display:grid;place-items:center}
-.dots button::before{content:"";width:8px;height:8px;border-radius:99px;background:rgba(255,255,255,.4);transition:width .2s,background .2s}
-.dots button[aria-current="true"]::before{width:22px;background:var(--or)}
+/* Bolinhas iguais às do app (_PageDot em featured_carousel.dart): 6 px de altura,
+   inativa 6 px, ativa 22 px com gradiente laranja e brilho, margem de 3 px de cada lado.
+   O botão mantém 24 px de altura para ser fácil de tocar. */
+.dots{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;align-items:center;gap:0}
+.dots button{background:none;border:0;padding:9px 3px;display:grid;place-items:center;cursor:pointer}
+.dots button::before{content:"";width:6px;height:6px;border-radius:3px;background:rgba(255,255,255,.4);transition:width .3s ease-out,background .3s ease-out,box-shadow .3s ease-out}
+.dots button[aria-current="true"]::before{width:22px;background:var(--grad-brand);box-shadow:0 0 8px 1px rgba(255,107,0,.55)}
 .hero__side{display:flex;flex-direction:column;gap:12px}
 .hero__side .row{flex:1}
 .hero__side .row>a{height:100%}
