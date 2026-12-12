@@ -72,7 +72,7 @@ test('CSP libera o Google Fonts (Roboto do app) no Hosting e no Worker', () => {
 test('index.html não tem script inline e os módulos do portal têm ?v= (cache)', () => {
   assert.equal(/<script(?![^>]*src=)/.test(indexHtml), false);
   const scripts = [...indexHtml.matchAll(/<script type="module" src="([^"]+)"><\/script>/g)].map((m) => m[1]);
-  assert.deepEqual(scripts, ['/portal/js/app.js?v=20261213', '/portal/js/drawer.js?v=20261213']);
+  assert.deepEqual(scripts, ['/portal/js/app.js?v=20261214', '/portal/js/drawer.js?v=20261214']);
 });
 
 test('CSP libera o loader do gapi (apis.google.com): sem ele o getRedirectResult falha com auth/internal-error', () => {
