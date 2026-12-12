@@ -182,8 +182,8 @@ export function mountSettingsPage(host) {
   const render = (logged, user = null) => {
     const cacheBytes = storageUsage(session);
     $app.innerHTML = `<div class="wrap narrow stg"><h1>Configurações</h1>
-      ${logged ? '' : `<div class="stg__invite"><p><strong>Entre para gerenciar sua conta.</strong><br><span class="muted">Nome, ID, idade, check-in e exclusão da conta ficam aqui.</span></p><a class="btn" href="/entrar?next=/configuracoes" data-link>Entrar</a></div>`}
-      ${logged ? accountSectionsHtml({ user }) : ''}
+      ${logged ? '' : `<div class="stg__invite"><p><strong>Entre para gerenciar sua conta.</strong><br><span class="muted">Nome, ID, idade e exclusão da conta ficam aqui.</span></p><a class="btn" href="/entrar?next=/configuracoes" data-link>Entrar</a></div>`}
+      ${logged ? accountSectionsHtml() : ''}
       <section class="stg__sec" aria-label="Notificações"><h2>NOTIFICAÇÕES</h2>
         <div class="stg__row"><span class="stg__ic" aria-hidden="true">${ICON.bell}</span>
           <span class="stg__txt"><strong>Notificações neste navegador</strong><small id="stg-push-sub">Verificando…</small></span>
