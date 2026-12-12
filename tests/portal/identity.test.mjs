@@ -95,12 +95,12 @@ test('pré-render: todas as classes que o Worker injeta existem no CSS', () => {
 });
 
 test('index.html: CSS versionado (?v=) e só um script externo (OneSignal), nenhum inline', () => {
-  assert.ok(html.includes('<link rel="stylesheet" href="/portal/css/portal.css?v=20261213">'));
+  assert.ok(html.includes('<link rel="stylesheet" href="/portal/css/portal.css?v=20261214">'));
   const scripts = [...html.matchAll(/<script[^>]*>/g)].map((m) => m[0]);
   assert.deepEqual(scripts, [
     '<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer>',
-    '<script type="module" src="/portal/js/app.js?v=20261213">',
-    '<script type="module" src="/portal/js/drawer.js?v=20261213">',
+    '<script type="module" src="/portal/js/app.js?v=20261214">',
+    '<script type="module" src="/portal/js/drawer.js?v=20261214">',
   ]);
   assert.equal(html.includes('<script>'), false); // nada de JS inline (CSP)
 });
