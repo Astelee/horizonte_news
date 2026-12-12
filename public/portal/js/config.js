@@ -36,6 +36,8 @@ export const CONFIG = {
     whatsappAds: 'https://wa.me/5585994130806?text=Ol%C3%A1!%20Gostaria%20de%20anunciar%20no%20Horizonte%20News.',
     instagram: 'https://instagram.com/horizontenews',
     email: 'diego.magno321@gmail.com',
+    // Mesmo link do card "Fale Conosco Oficial" do app (contact_screen.dart).
+    siteOficial: 'https://astelee.github.io/horizonte_site/#contato',
   },
 
   // Google Analytics 4 (ex.: 'G-XXXXXXXXXX'). Vazio = nada é carregado.
