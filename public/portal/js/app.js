@@ -5,6 +5,7 @@ import { findUrgentPost, urgentBannerHtml, xpEventBannerHtml } from './banners.j
 import { esc, imgUrl, postUrl, postPath, categoryPath, fmtAgo, formatCount, picture, coverFigure, adHtml, heroSlide, card, row, rankItem,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
 import { PAGES } from './pages.js';
+import { legalPageHtml, initLegalPage } from './legal.js';
 import { loadMore, nextPage } from './paging.js';
 import { awardRead, awardShare } from './xp.js';
 import { startOnlineHeartbeat } from './online.js';
@@ -442,6 +443,8 @@ function viewPage(key) {
   setMeta({ title: pg.title, description: pg.description, path: '/' + key });
   // Fale Conosco: layout próprio (hero + cartões), igual à tela do app; o <h1> fica no hero.
   if (pg.layout === 'contact') { $app.innerHTML = `<div class="wrap narrow">${pg.html}</div>`; return; }
+  // Termos / Privacidade: layout próprio (hero, índice, seções), texto único em legal-content.js.
+  if (pg.layout === 'legal') { $app.innerHTML = legalPageHtml(key); cleanup.push(initLegalPage($app)); return; }
   $app.innerHTML = `<div class="wrap narrow"><nav class="crumbs" aria-label="Você está em"><a href="/" data-link>Início</a><span>${esc(pg.title)}</span></nav>
     <h1 class="page-title">${esc(pg.title)}</h1><div class="prose">${pg.html}</div></div>`;
 }
