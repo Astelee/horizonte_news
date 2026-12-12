@@ -9,15 +9,28 @@ import { legalPageHtml } from '../../public/portal/js/legal.js';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 
-test('documentos completos: 18 seções nos Termos e 27 na Política', () => {
+test('documentos completos: 18 seções nos Termos e 28 na Política', () => {
   assert.equal(LEGAL_DOCS.termos.sections.length, 18);
-  assert.equal(LEGAL_DOCS.privacidade.sections.length, 27);
+  assert.equal(LEGAL_DOCS.privacidade.sections.length, 28);
+  assert.equal(LEGAL_DOCS.termos.updatedISO, '2026-09-14');
+  assert.equal(LEGAL_DOCS.termos.updated, '14 de setembro de 2026');
+  assert.equal(LEGAL_DOCS.privacidade.updatedISO, '2026-12-12');
+  assert.equal(LEGAL_DOCS.privacidade.updated, '12 de dezembro de 2026');
   for (const d of Object.values(LEGAL_DOCS)) {
-    assert.equal(d.updatedISO, '2026-09-14');
-    assert.equal(d.updated, '14 de setembro de 2026');
     assert.equal(new Set(d.sections.map((s) => s.id)).size, d.sections.length, 'ids únicos');
     for (const s of d.sections) assert.ok(s.html.trim().length > 40, s.id);
   }
+});
+
+test('Política: contagem de visitantes do site, após Analytics', () => {
+  const sections = LEGAL_DOCS.privacidade.sections;
+  const idx = sections.findIndex((s) => s.id === 'visitantes-site');
+  assert.ok(idx > 0, 'seção visitantes-site existe');
+  assert.equal(sections[idx - 1].id, 'analytics');
+  assert.equal(sections[idx].title, 'Contagem de visitantes do site');
+  const html = sections[idx].html;
+  for (const x of ['identificador anônimo de visitante', 'Não gravamos e-mail, nome, endereço IP',
+    'exibidos apenas ao administrador do portal', 'A contagem é aproximada']) assert.ok(html.includes(x), x);
 });
 
 test('cláusulas-chave preservadas', () => {
