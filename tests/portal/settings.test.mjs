@@ -117,8 +117,7 @@ test('settings.js: interruptor REAL de push web (OneSignal); sem texto "só pelo
   // Agora são 3 switches: economia de dados + push web + som ambiente.
   assert.match(settingsJs, /id="stg-datasaver"[^>]*role="switch"/);
   assert.equal((settingsJs.match(/role="switch"/g) || []).length, 3);
-  assert.match(settingsJs, /Baixar o app/);
-  assert.match(settingsJs, /CONFIG\.playStoreUrl/);
+  assert.equal(settingsJs.includes('Baixar o app'), false);
 });
 
 test('settings.js: Conta só logado, com os editores de verdade (account-settings.js)', () => {
