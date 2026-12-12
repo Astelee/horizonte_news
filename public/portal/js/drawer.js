@@ -8,13 +8,12 @@ const drawer = document.getElementById('drawer');
 const guest = document.getElementById('drawer-guest');
 const userView = document.getElementById('drawer-user');
 
-let state = { user: null, xp: null, supportUnread: 0 };
+let state = { user: null, xp: null };
 let unwatch = null;
-let unwatchSupport = null;
 
 function paint() {
   if (!drawer || !guest || !userView) return;
-  const model = buildDrawerModel({ user: state.user, xp: state.xp, path: location.pathname, supportUnread: state.supportUnread });
+  const model = buildDrawerModel({ user: state.user, xp: state.xp, path: location.pathname });
   guest.hidden = model.loggedIn;
   userView.hidden = !model.loggedIn;
   if (!model.loggedIn) {
@@ -33,9 +32,6 @@ function paint() {
   if (levelEl) { levelEl.textContent = model.levelBadge || ''; levelEl.hidden = !model.levelBadge; }
   const streakEl = userView.querySelector('[data-badge="streak"]');
   if (streakEl) { streakEl.textContent = model.streakBadge || ''; streakEl.hidden = !model.streakBadge; }
-  // Selo do atendimento: mensagens não lidas do suporte (99+, some em 0).
-  const supportEl = userView.querySelector('[data-badge="support"]');
-  if (supportEl) { supportEl.textContent = model.supportBadge || ''; supportEl.hidden = !model.supportBadge; }
   // Item ativo conforme o caminho atual.
   userView.querySelectorAll('[data-drawer-item]').forEach((a) => {
     const on = a.dataset.drawerItem === model.activeId;
@@ -46,8 +42,6 @@ function paint() {
 
 function stopWatch() {
   if (unwatch) { try { unwatch(); } catch { /* ignora */ } unwatch = null; }
-  if (unwatchSupport) { try { unwatchSupport(); } catch { /* ignora */ } unwatchSupport = null; }
-  state.supportUnread = 0;
 }
 
 async function boot() {
@@ -70,11 +64,6 @@ async function boot() {
       try { // Missões concluídas são resgatadas sozinhas (como no app).
         const M = await import('./missions-auto.js').catch(() => null);
         unwatch = await F.watchXpProfile(u.uid, (d) => { state.xp = d; paint(); if (d) M?.autoClaimMissions(d, u.uid); }); } catch { /* sem tempo real */ }
-      // Selo do atendimento: mesmas não-lidas do sino.
-      try {
-        const N = await import('./notifications.js');
-        unwatchSupport = N.watchSupportUnread(u.uid, (n) => { state.supportUnread = n; paint(); });
-      } catch { /* sem selo */ }
     });
   } catch { /* SDK indisponível: mantém o drawer deslogado */ }
 }
