@@ -122,13 +122,12 @@ test('settings.js: interruptor REAL de push web (OneSignal); sem texto "só pelo
 
 test('settings.js: Conta só logado, com os editores de verdade (account-settings.js)', () => {
   const acc = fs.readFileSync(new URL('../../public/portal/js/account-settings.js', import.meta.url), 'utf8');
-  assert.match(settingsJs, /accountSectionsHtml\(\{ user \}\)/);
+  assert.match(settingsJs, /accountSectionsHtml\(\)/);
   assert.match(settingsJs, /bindAccountSettings/);
   assert.match(acc, /Editar nome/);
   assert.match(acc, /Editar ID/);
   assert.match(acc, /Mostrar minha idade/);
-  assert.match(acc, /Confirme seu e-mail/);
-  assert.match(acc, /CHECK-IN DIÁRIO/);
+  assert.doesNotMatch(acc, /Confirme seu e-mail|CHECK-IN DIÁRIO|Calendário, marcos/);
   assert.match(acc, /acc-name-form/);
   assert.match(acc, /acc-username-form/);
   assert.equal(settingsJs.includes("href: '/perfil'"), false);
