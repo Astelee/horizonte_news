@@ -16,7 +16,6 @@ const ROUTES = [
   ['/notificacoes', 'viewNotifications', 'mountNotificationsPage'],
   ['/favoritos', 'viewFavorites', 'mountFavoritesPage'],
   ['/check-in', 'viewCheckin', 'mountCheckinPage'],
-  ['/atendimento', 'viewSupport', 'mountSupportPage'],
   ['/premium', 'viewPremium', 'mountPremiumPage'],
   ['/minha-assinatura', 'viewSubscription', 'mountSubscriptionPage'],
   ['/configuracoes', 'viewSettings', 'mountSettingsPage'],
@@ -24,14 +23,17 @@ const ROUTES = [
 ];
 
 // ── Rotas ───────────────────────────────────────────────────────────────────
-test('Etapa 5: as 8 rotas existem no roteador e montam o módulo certo', () => {
+test('Etapa 5: as 7 rotas existem no roteador e montam o módulo certo', () => {
   for (const [path, view, mount] of ROUTES) {
     assert.ok(appJs.includes(`if (path === '${path}') return ${view}(id);`), path);
     assert.ok(appJs.includes(`async function ${view}(id)`), view);
     assert.ok(appJs.includes(mount), mount);
   }
   // Nenhuma rota nova cai no 404 por falta de ramo: todas as telas têm view.
-  assert.equal(ROUTES.length, 8);
+  assert.equal(ROUTES.length, 7);
+  // Atendimento foi removido: sem rota nem tela.
+  assert.equal(appJs.includes('/atendimento'), false);
+  assert.equal(appJs.includes('viewSupport'), false);
 });
 
 test('Etapa 5: drawer e sino no HTML estático', () => {
@@ -39,7 +41,7 @@ test('Etapa 5: drawer e sino no HTML estático', () => {
   assert.ok(html.includes('href="/notificacoes"'), 'sino liga para /notificacoes');
   for (const [id, href] of [
     ['checkin', '/check-in'], ['favoritos', '/favoritos'], ['mais-lidas', '/mais-lidas'],
-    ['atendimento', '/atendimento'], ['fale-conosco', '/contato'], ['configuracoes', '/configuracoes'],
+    ['fale-conosco', '/contato'], ['configuracoes', '/configuracoes'],
   ]) {
     assert.ok(html.includes(`data-drawer-item="${id}"`), id);
     assert.ok(html.includes(`data-drawer-item="${id}" href="${href}"`), `${id} → ${href}`);
@@ -53,7 +55,7 @@ test('Etapa 5: drawer-model na ordem do app', () => {
   assert.match(drawerJs, /checkin.*href: '\/check-in'/);
   assert.match(drawerJs, /favoritos.*href: '\/favoritos'/);
   assert.match(drawerJs, /mais-lidas.*href: '\/mais-lidas'/);
-  assert.match(drawerJs, /atendimento.*href: '\/atendimento'/);
+  assert.equal(drawerJs.includes('/atendimento'), false);
   assert.match(drawerJs, /configuracoes.*href: '\/configuracoes'/);
 });
 
@@ -105,7 +107,7 @@ test('Etapa 5: fetchMostReadWithViews existe e usa post_views', () => {
 // check-in só equipa a recompensa; suporte só na própria conversa; nada
 // grava XP, nível, conquistas, foto, plano ou ranking.
 test('Etapa 5: módulos novos nunca gravam campos protegidos', () => {
-  const mods = ['notifications.js', 'favorites.js', 'checkin.js', 'support.js', 'premium.js', 'settings.js', 'mostread.js'];
+  const mods = ['notifications.js', 'favorites.js', 'checkin.js', 'premium.js', 'settings.js', 'mostread.js'];
   const forbidden = ['totalXp', 'premiumTier', 'premiumExpiresAt', 'adminOverride', 'photoUrl:', 'hiddenFromRanking:', 'level:'];
   for (const f of mods) {
     const src = fs.readFileSync(new URL(`../../public/portal/js/${f}`, import.meta.url), 'utf8');
@@ -117,19 +119,9 @@ test('Etapa 5: módulos novos nunca gravam campos protegidos', () => {
   }
 });
 
-test('Etapa 5: check-in só grava equippedCheckinRewardId; suporte só a própria conversa', () => {
+test('Etapa 5: check-in só grava equippedCheckinRewardId', () => {
   const chk = fs.readFileSync(new URL('../../public/portal/js/checkin.js', import.meta.url), 'utf8');
   const sets = [...chk.matchAll(/fsM\.setDoc\(ref, \{ ([^}]+) \}/g)].map((m) => m[1]);
   assert.ok(sets.length >= 1);
   for (const s of sets) assert.ok(s.includes('equippedCheckinRewardId'), s);
-  const sup = fs.readFileSync(new URL('../../public/portal/js/support.js', import.meta.url), 'utf8');
-  assert.ok(sup.includes("conversationId != authUser.uid") || sup.includes('uid'), 'conversa do próprio usuário');
-  // Mensagens são imutáveis (regras): o usuário só atualiza o DOCUMENTO DA
-  // CONVERSA (marcar lida / limpar) — nunca uma mensagem, nunca apaga nada.
-  const writes = [...sup.matchAll(/fsM\.(updateDoc|deleteDoc)\(([^,]+),/g)];
-  assert.ok(writes.length > 0, 'marca lida/limpa existem');
-  for (const [, op, target] of writes) {
-    assert.equal(op, 'updateDoc', 'nenhum deleteDoc no suporte');
-    assert.ok(/^convRef\(/.test(target.trim()), `só a conversa é atualizada: ${target}`);
-  }
 });
