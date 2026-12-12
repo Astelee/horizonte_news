@@ -21,6 +21,7 @@
 //    portal só assina as respostas quando o usuário expande a thread.
 import { esc } from './render.js';
 import * as F from './firebase.js';
+import { showToast } from './toast.js';
 import { fetchAppConfig } from './api.js';
 import { awardComment, awardLike, postWorker } from './xp.js';
 import { avatarHtml } from './auth-ui.js';
@@ -653,19 +654,8 @@ function confirmModal({ title, message }) {
 
 // ── Montagem ────────────────────────────────────────────────────────────────
 
-function toast(msg) {
-  let el = document.querySelector('.cm-toast');
-  if (!el) {
-    el = document.createElement('div');
-    el.className = 'cm-toast';
-    el.setAttribute('role', 'status');
-    document.body.appendChild(el);
-  }
-  el.textContent = msg;
-  el.classList.add('cm-toast--show');
-  clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove('cm-toast--show'), 4000);
-}
+// Usa a fila compartilhada (toast.js): não sobrepõe os outros avisos.
+const toast = (msg) => showToast(msg);
 
 /** Monta a seção de comentários numa matéria. Devolve a função de desmontar
  *  (para o roteador chamar ao trocar de tela). Deep-link de notificação:
