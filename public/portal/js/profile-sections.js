@@ -4,11 +4,8 @@
 // Módulo ES puro (sem DOM global na importação): só gera HTML a partir do
 // documento cru de users_xp (o mesmo que watchXpProfile entrega).
 //
-// O resgate da recompensa ESTÁ aqui: missão completa e não resgatada mostra
-// o botão RESGATAR; o clique é tratado na delegação de viewProfile (auth-ui.js),
-// que chama POST /v1/xp/mission/claim no Worker — o portal nunca escreve XP
-// direto. O repaint ao vivo (watchXpProfile) troca o botão pelo selo
-// "Resgatado ✓" quando o servidor confirma.
+// O resgate da recompensa é automático (missions-auto.js): aqui só se mostra
+// o progresso e o selo "Resgatado ✓" quando o servidor confirma.
 import { levelColor, levelGradient, levelTitle, nextLevelUnlock, MAX_LEVEL } from './levels.js';
 import { isPremiumActive, premiumExpiresAtMs } from './name-style.js';
 import { ageOn, parseBirthDate, MIN_AGE } from './user-model.js';
@@ -56,8 +53,8 @@ export function iconSvg(name) {
 //  rewardsCollected}.
 // rewardKey é a chave em rewardsCollected — IGUAL à do app
 // (XpService._claimMissionReward: 'articles', 'comments', 'shares' e
-// 'time' para minutos). O portal resgata pelo Worker; o app resgata
-// sozinho conferindo a mesma chave, então um resgate num lado bloqueia
+// 'time' para minutos). Portal (pelo Worker) e app resgatam
+// sozinhos conferindo a mesma chave, então um resgate num lado bloqueia
 // o outro (sem pagar 2×).
 export const MISSIONS = [
   { id: 'articles', key: 'articlesRead', rewardKey: 'articles', label: 'Ver 2 notícias', xp: 25, target: 2, color: '#FF6B00', icon: 'newspaper' },
@@ -102,14 +99,10 @@ export function missionsHtml(xp, now) {
   const missions = missionProgress(xp);
   const tiles = missions.map((m) => {
     const pct = Math.round((m.progress / m.target) * 100);
-    // Três estados: incompleta → barra + selo +N XP; completa sem resgatar →
-    // botão RESGATAR (o clique é tratado na delegação de viewProfile, em
-    // auth-ui.js); completa resgatada → selo "Resgatado ✓".
+    // Sem botão: o resgate é automático (missions-auto.js), como no app.
     const tail = m.claimed
       ? '<span class="pf-mission__claimed">Resgatado ✓</span>'
-      : m.completed
-        ? `<button type="button" class="pf-mission__claim" data-mission="${escapeHtml(m.id)}">RESGATAR +${m.xp} XP</button>`
-        : `<span class="pf-mission__xp">+${m.xp} XP</span>`;
+      : `<span class="pf-mission__xp">+${m.xp} XP</span>`;
     return `<div class="pf-mission${m.completed ? ' pf-mission--done' : ''}${m.claimed ? ' pf-mission--claimed' : ''}" data-mission="${escapeHtml(m.id)}" style="--pf-c:${m.color}">
       <span class="pf-mission__icon">${m.completed ? iconSvg('check') : iconSvg(m.icon)}</span>
       <span class="pf-mission__body">
@@ -126,7 +119,7 @@ export function missionsHtml(xp, now) {
       <span class="pf-pill pf-pill--green">${escapeHtml(resetLabel(now))}</span>
     </header>
     <div class="pf-missions__list">${tiles}</div>
-    <p class="pf-panel__note">Complete as missões e resgate o XP aqui mesmo — o que não for resgatado expira à meia-noite.</p>
+    <p class="pf-panel__note">Complete as missões e o XP é creditado automaticamente. Elas reiniciam à meia-noite.</p>
   </section>`;
 }
 
@@ -254,13 +247,13 @@ export function formatDatePt(ms) {
 export function premiumSectionHtml(xp, now = Date.now()) {
   if (!isPremiumActive(xp, now)) {
     return `<section class="pf-panel pf-premium" aria-label="Premium">
-      <div class="pf-premium__offer" style="background:linear-gradient(90deg, #F2B705, #E08E00)">
+      <a class="pf-premium__offer" href="/premium" data-link style="background:linear-gradient(90deg, #F2B705, #E08E00)">
         <span class="pf-premium__disc">${iconSvg('crown')}</span>
         <span class="pf-premium__body">
           <span class="pf-premium__title">Seja Premium</span>
           <span class="pf-premium__sub">Suba de nível mais rápido e remova anúncios</span>
         </span>
-      </div>
+      </a>
       <p class="pf-panel__note">Assinatura gerenciada no aplicativo Horizonte News.</p>
     </section>`;
   }
@@ -272,7 +265,7 @@ export function premiumSectionHtml(xp, now = Date.now()) {
       ? `${xp.premiumTrial === true ? 'Cortesia de teste' : 'Cortesia'} até ${formatDatePt(until)}`
       : 'Plano ativo');
   return `<section class="pf-panel pf-premium" aria-label="Minha assinatura">
-    <div class="pf-premium__card" style="border-color:${tier.accent}73;box-shadow:0 0 18px ${tier.accent}1a;background:linear-gradient(135deg, ${tier.accent}29, #0A0A0A)">
+    <a class="pf-premium__card" href="/minha-assinatura" data-link style="border-color:${tier.accent}73;box-shadow:0 0 18px ${tier.accent}1a;background:linear-gradient(135deg, ${tier.accent}29, #0A0A0A)">
       <span class="pf-premium__disc" style="background:linear-gradient(135deg, ${tier.gradient[0]}, ${tier.gradient[1]})">${iconSvg(tier.icon)}</span>
       <span class="pf-premium__body">
         <span class="pf-premium__title">Minha assinatura
@@ -280,7 +273,7 @@ export function premiumSectionHtml(xp, now = Date.now()) {
         </span>
         <span class="pf-premium__sub">${escapeHtml(subtitle)}</span>
       </span>
-    </div>
+    </a>
     <p class="pf-panel__note">Assinatura gerenciada no aplicativo Horizonte News.</p>
   </section>`;
 }
