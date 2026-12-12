@@ -6,15 +6,16 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../config/app_colors.dart';
+import '../config/app_links_config.dart';
 import '../config/app_routes.dart';
 import '../config/badge_config.dart';
 import '../config/premium_config.dart';
+import '../services/in_app_browser.dart';
 import '../services/notification_service.dart';
 import '../services/auth_service.dart';
 import '../services/xp_service.dart';
@@ -53,13 +54,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // idade" pede a data antes de ativar (ver _toggleShowAge).
   bool _hasBirthDate = false;
 
-  // Link oficial da Política de Privacidade
-  static const String _privacyPolicyUrl =
-      'https://astelee.github.io/horizonte-news-privacy/';
-
-  // Link oficial dos Termos de Uso
-  static const String _termsOfUseUrl =
-      'https://astelee.github.io/horizonte_termos/';
+  // Termos de Uso e Política de Privacidade: páginas oficiais do portal
+  // (horizontenews.app.br), abertas no navegador interno do app.
 
   @override
   void initState() {
@@ -658,27 +654,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // ================================================================
 
   Future<void> _openUrl(String url) async {
-    final uri = Uri.parse(url);
+    final opened = await InAppBrowser.open(url);
 
-    try {
-      final opened = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
+    if (!opened && mounted) {
+      _showSnack(
+        'Não foi possível abrir o link.',
+        icon: Icons.error_outline_rounded,
       );
-
-      if (!opened && mounted) {
-        _showSnack(
-          'Não foi possível abrir o link.',
-          icon: Icons.error_outline_rounded,
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        _showSnack(
-          'Não foi possível abrir o link.',
-          icon: Icons.error_outline_rounded,
-        );
-      }
     }
   }
 
@@ -941,7 +923,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle:
                 'Leia nossa política de privacidade',
             onTap: () => _openUrl(
-              _privacyPolicyUrl,
+              AppLinksConfig.privacidadeUrl,
             ),
           ),
 
@@ -951,7 +933,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: 'Termos de uso',
             subtitle: 'Leia nossos termos de uso',
             onTap: () => _openUrl(
-              _termsOfUseUrl,
+              AppLinksConfig.termosUrl,
             ),
           ),
 
