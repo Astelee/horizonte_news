@@ -17,8 +17,6 @@ import 'tabs/news_tab.dart';
 import 'tabs/avatar_approvals_tab.dart';
 import 'tabs/config_tab.dart';
 import 'tabs/ads_bar_tab.dart';
-import 'tabs/support_tab.dart';
-import '../../../providers/support_provider.dart';
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({Key? key}) : super(key: key);
@@ -48,13 +46,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
     'FOTOS PENDENTES',
     'CONFIGURAÇÕES',
     'BARRA DE ANÚNCIOS',
-    'ATENDIMENTO',
   ];
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 10, vsync: this);
+    _tabController = TabController(length: 9, vsync: this);
     _tabController.addListener(() {
       // Reconstrói o AppBar (título + botão voltar) ao trocar de aba,
       // mesmo durante o gesto (sem esperar a animação terminar).
@@ -71,8 +68,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
   bool get _atRootTab =>
       _tabController.index == 0 || _tabController.index == _directTab;
 
-  /// Abre direto em uma aba quando a rota recebe {'tab': n} — usado
-  /// pelo botão "Fale conosco" e pelo menu lateral (aba Atendimento).
+  /// Abre direto em uma aba quando a rota recebe {'tab': n}.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -200,7 +196,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                         child: ConfigTab(configService: _configService)),
                     _TabScaffold(
                         child: AdsBarTab(configService: _configService)),
-                    const _TabScaffold(child: SupportTab()),
                   ],
                 ),
               ),
@@ -228,46 +223,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
         tooltip: onOverview ? 'Voltar' : 'Voltar à Central de Gestão',
         onPressed: _handleBack,
       ),
-      actions: [
-        // Atalho para o Atendimento com contador de conversas não lidas.
-        if (_tabController.index != 9)
-          Consumer<SupportProvider>(
-            builder: (context, support, _) => Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                IconButton(
-                  tooltip: 'Atendimento',
-                  icon: const Icon(Icons.chat_bubble_rounded,
-                      color: AppColors.primaryOrange),
-                  onPressed: () => _goToTab(9),
-                ),
-                if (support.unreadCount > 0)
-                  Positioned(
-                    top: 6,
-                    right: 4,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: AppColors.emergencyRed,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Text(
-                        support.unreadCount > 99
-                            ? '99+'
-                            : '${support.unreadCount}',
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-      ],
       title: Row(
         children: [
           Container(
