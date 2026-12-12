@@ -614,3 +614,7 @@ import('./onesignal-web.js').then(async (m) => {
     else m.oneSignalLogout(os);
   });
 }).catch(() => { /* sem push web */ });
+// Aviso suave de notificações: o site pergunta poucos segundos depois da
+// entrada; o pedido oficial do navegador só aparece se a pessoa tocar em
+// "Ativar notificações" (ver push-prompt.js).
+import('./push-prompt.js').then((m) => m.initPushPrompt()).catch(() => { /* sem aviso de push */ });
