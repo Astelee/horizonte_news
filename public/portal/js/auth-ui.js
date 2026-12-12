@@ -524,8 +524,7 @@ async function viewProfile(host, user, initial) {
       ${field({ id: 'newpw2', label: 'Confirmar senha', type: 'password', autocomplete: 'new-password', extra: 'required' })}
       <button class="btn" type="submit">Definir senha</button></form></section>` : ''}
     <section class="panel cta"><h2 class="panel__h">Mesma conta no aplicativo</h2>
-      <p>Entre no app Horizonte News com o e-mail <strong>${esc(user.email || '')}</strong>${needsPw ? ' e a senha que você definir acima' : ' e a mesma senha'}. Seu nível, XP e ranking são os mesmos.</p>
-      <p><a class="btn" href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Baixar o app</a></p></section>
+      <p>Entre no app Horizonte News com o e-mail <strong>${esc(user.email || '')}</strong>${needsPw ? ' e a senha que você definir acima' : ' e a mesma senha'}. Seu nível, XP e ranking são os mesmos.</p></section>
     ${profileActionsHtml()}</div>`;
   const live = document.getElementById('live');
   let rank = null, lastXp = -1, currentD = initial, approvalStatus = null;
