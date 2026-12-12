@@ -1,7 +1,6 @@
 // Ações de conta do portal — vivem nas CONFIGURAÇÕES (/configuracoes), não no
 // perfil (como no app: o perfil só tem "Configurações" e "Sair da conta").
-// Aqui ficam: editar nome, editar ID, mostrar idade, confirmação de e-mail,
-// check-in diário e excluir a conta. O HTML sai de `accountSectionsHtml` /
+// Aqui ficam: editar nome, editar ID, mostrar idade e excluir a conta. O HTML sai de `accountSectionsHtml` /
 // `accountDeleteRowHtml` (usados por settings.js) e a fiação dos eventos de
 // `bindAccountSettings`, que devolve o cleanup.
 import * as M from './user-model.js';
@@ -9,11 +8,8 @@ import * as F from './firebase.js';
 import { esc } from './render.js';
 import { canShowAge } from './profile-sections.js';
 import { deleteOwnAccount } from './account-delete.js';
-import { doCheckin } from './xp.js';
 import { confirmDialog } from './confirm-dialog.js';
 
-const nf = (n) => new Intl.NumberFormat('pt-BR').format(Number(n) || 0);
-const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const maxBirth = () => { const d = new Date(); d.setFullYear(d.getFullYear() - M.MIN_AGE); return d.toISOString().slice(0, 10); };
 const displayNameOf = (d, user) => (d?.displayName || '').trim() || (d?.username || '').trim() || user?.displayName || '';
 
@@ -21,8 +17,6 @@ const IC = {
   user: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5Zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5Z"/></svg>',
   id: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm-1 14.5v-1.2h2v1.2Zm1-3.2a3.5 3.5 0 1 1 1.8-6.6 3.5 3.5 0 0 1-1.8 6.6Z"/></svg>',
   age: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6a2 2 0 1 0 2 2 2 2 0 0 0-2-2Zm0-4a8 8 0 0 0-8 8 8 8 0 0 0 8 8 8 8 0 0 0 8-8 8 8 0 0 0-8-8Zm0 14a6 6 0 1 1 6-6 6 6 0 0 1-6 6Z"/></svg>',
-  mail: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm9 7.2L4.6 7H4v.6l8 5.6 8-5.6V7h-.6Z"/></svg>',
-  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 16H5V9h14Zm-8.2-3.6-2.5-2.5 1.4-1.4 1.1 1.1 3-3 1.4 1.4Z"/></svg>',
   trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7Zm3-4h6l1 2h4v2H4V5h4Zm-2 6h2v8H7Zm4 0h2v8h-2Zm4 0h2v8h-2Z"/></svg>',
 };
 
@@ -33,9 +27,8 @@ const field = ({ id, label, type = 'text', autocomplete = '', extra = '', hint =
 const navRow = ({ id, icon, title, sub }) => `<button type="button" class="stg__row" id="${id}"><span class="stg__ic" aria-hidden="true">${icon}</span>`
   + `<span class="stg__txt"><strong>${esc(title)}</strong><small>${esc(sub)}</small></span><span class="stg__chev" aria-hidden="true">›</span></button>`;
 
-/** Seções CONTA, E-MAIL (só se ainda não confirmado) e CHECK-IN DIÁRIO. */
-export function accountSectionsHtml({ user } = {}) {
-  const verified = !!user?.emailVerified;
+/** Seção CONTA. */
+export function accountSectionsHtml() {
   return `<section class="stg__sec" aria-label="Conta" id="stg-account"><h2>CONTA</h2>
       ${navRow({ id: 'acc-edit-name', icon: IC.user, title: 'Editar nome', sub: 'Nome de exibição' })}
       <form id="acc-name-form" class="pf-account__form" hidden novalidate>
@@ -60,19 +53,6 @@ export function accountSectionsHtml({ user } = {}) {
         <button class="btn" id="acc-birth-save" type="button">Salvar e mostrar idade</button>
       </div>
       <p class="pf-account__msg muted" id="acc-msg" role="status" aria-live="polite"></p>
-    </section>
-    ${verified ? '' : `<section class="stg__sec" aria-label="E-mail" id="verify"><h2>E-MAIL</h2>
-      <div class="stg__row"><span class="stg__ic" aria-hidden="true">${IC.mail}</span>
-        <span class="stg__txt"><strong>Confirme seu e-mail</strong><small>Verifique ${esc(user?.email || '')} e clique no link que enviamos.</small></span>
-        <button type="button" class="btn btn--ghost" id="resend">Reenviar e-mail</button></div>
-    </section>`}
-    <section class="stg__sec" aria-label="Check-in diário" id="checkin"><h2>CHECK-IN DIÁRIO</h2>
-      <div class="stg__row"><span class="stg__ic" aria-hidden="true">${IC.check}</span>
-        <span class="stg__txt"><strong>Check-in de hoje</strong><small>Faça check-in todos os dias para ganhar XP e aumentar sua sequência.</small></span>
-        <button class="btn" id="checkin-btn" type="button">Fazer check-in</button></div>
-      <p class="stg__msg" id="checkin-msg" role="status" aria-live="polite"></p>
-      <a class="stg__row" href="/check-in" data-link><span class="stg__ic" aria-hidden="true">${IC.check}</span>
-        <span class="stg__txt"><strong>Calendário, marcos e recompensas</strong><small>Veja sua sequência completa</small></span><span class="stg__chev" aria-hidden="true">›</span></a>
     </section>`;
 }
 
@@ -240,38 +220,6 @@ export function bindAccountSettings({ root, user, getXp = () => null, setXpPatch
       if (err?.code === 'requires-recent-login') sayAcc('Por segurança, saia e entre novamente antes de excluir sua conta.', 'err');
       else sayAcc('Não foi possível excluir a conta. Tente novamente.', 'err');
     }
-  });
-
-  // ── Check-in do dia ───────────────────────────────────────────────────
-  const checkinBtn = $('checkin-btn'), checkinMsg = $('checkin-msg');
-  const sayCheckin = (text) => { if (checkinMsg) checkinMsg.textContent = text || ''; };
-  const idleLabel = 'Fazer check-in';
-  checkinBtn?.addEventListener('click', async () => {
-    checkinBtn.disabled = true; checkinBtn.textContent = 'Fazendo check-in…'; sayCheckin('');
-    const res = await doCheckin();
-    if (dead) return;
-    if (!res) { sayCheckin('Não foi possível fazer o check-in. Verifique sua conexão e tente novamente.'); checkinBtn.disabled = false; checkinBtn.textContent = idleLabel; return; }
-    if (res.ok && res.credited) {
-      sayCheckin(`+${nf(num(res.xp))} XP · sequência de ${num(res.streak)} ${num(res.streak) === 1 ? 'dia' : 'dias'}${res.reward ? ` · Recompensa desbloqueada: ${res.reward.name}` : ''}`);
-      checkinBtn.textContent = 'Check-in feito!';
-    } else if (res.reason === 'already_done') {
-      sayCheckin('Check-in de hoje já feito.');
-      checkinBtn.textContent = 'Check-in feito!';
-    } else if (res.reason === 'clock_invalid') {
-      sayCheckin('Não foi possível validar a data. Verifique o relógio do aparelho e tente novamente.');
-      checkinBtn.disabled = false; checkinBtn.textContent = idleLabel;
-    } else {
-      sayCheckin('Não foi possível fazer o check-in. Tente novamente.');
-      checkinBtn.disabled = false; checkinBtn.textContent = idleLabel;
-    }
-  });
-
-  // ── Reenviar e-mail de confirmação ────────────────────────────────────
-  $('resend')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    try { await F.resendVerification(); btn.textContent = 'E-mail enviado!'; }
-    catch (err) { btn.disabled = false; sayAcc(M.errorMessage(err), 'err'); }
   });
 
   return () => { dead = true; timers.forEach((f) => f()); };
