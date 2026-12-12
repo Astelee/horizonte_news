@@ -37,7 +37,7 @@ export const pushSwitchChecked = (s) => !!(s?.supported && s?.permission && s?.o
 /** Subtítulo do interruptor conforme o estado real do SDK. */
 export function pushSwitchSubtitle(s) {
   if (!s.supported) return 'Este navegador não aceita notificações push.';
-  if (s.optedIn) return 'Ativadas neste navegador — notícias, comentários e atendimento chegam aqui.';
+  if (s.optedIn) return 'Ativadas neste navegador — notícias e comentários chegam aqui.';
   if (s.permissionNative === 'denied') return 'Permissão negada neste navegador — libere nas configurações do navegador para ativar.';
   return 'Ative para receber os alertas aqui, sem precisar do app.';
 }
