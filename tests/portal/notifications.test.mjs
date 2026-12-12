@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import {
   NOTIFICATIONS_LIMIT,
   timeAgo, notificationFromDoc, notificationHref,
-  notificationTileHtml, supportRowHtml, NOTIFICATIONS_CSS, formatUnreadBadge,
+  notificationTileHtml, NOTIFICATIONS_CSS,
 } from '../../public/portal/js/notifications.js';
 
 const src = fs.readFileSync(new URL('../../public/portal/js/notifications.js', import.meta.url), 'utf8');
@@ -149,20 +149,6 @@ test('notificationTileHtml: escapa HTML no nome e na prévia; selo por tipo', ()
   })), /ntile__badge--like/);
 });
 
-// ── supportRowHtml ──────────────────────────────────────────────────────────
-test('supportRowHtml: textos do app, singular/plural, usuário e atendente', () => {
-  assert.match(supportRowHtml(1), /Você tem 1 mensagem do atendimento/);
-  assert.match(supportRowHtml(3), /Você tem 3 mensagens do atendimento/);
-  assert.match(supportRowHtml(1, true), /1 conversa com mensagens não lidas/);
-  assert.match(supportRowHtml(5, true), /5 conversas com mensagens não lidas/);
-  for (const html of [supportRowHtml(1), supportRowHtml(2, true)]) {
-    assert.match(html, /Atendimento Horizonte News/);
-    assert.match(html, /href="\/atendimento"/);
-    assert.match(html, /ntile--support/);
-    assert.match(html, /ntile--unread/);
-  }
-});
-
 // ── CSS ─────────────────────────────────────────────────────────────────────
 test('NOTIFICATIONS_CSS: contém os seletores principais e as variáveis do portal', () => {
   assert.equal(NOTIFICATIONS_LIMIT, 100);
@@ -202,18 +188,6 @@ test('notifications.js: monta a tela, o sino e o estado vazio do app', () => {
   assert.match(src, /style\.id = 'notifications-css'/);
   assert.match(src, /markAllAsRead\(uid\)/); // marca tudo ao abrir
   assert.match(src, /data-notification-id/);
-  assert.match(src, /getSupportUnread/);
-  assert.match(src, /support_conversations/);
-  assert.match(src, /unreadUser/);
+  assert.equal(/support|atendimento|unreadUser/i.test(src), false); // Atendimento removido
   assert.match(src, /9\+/); // badge "9+" igual ao app
-});
-
-test('formatUnreadBadge: selo do atendimento/FAB — some em 0, teto 99+', () => {
-  assert.equal(formatUnreadBadge(0), '');
-  assert.equal(formatUnreadBadge(5), '5');
-  assert.equal(formatUnreadBadge(99), '99');
-  assert.equal(formatUnreadBadge(100), '99+');
-  assert.equal(formatUnreadBadge(1000), '99+');
-  assert.equal(formatUnreadBadge(-1), '');
-  assert.equal(formatUnreadBadge(null), '');
 });
