@@ -4,12 +4,10 @@
 // - Check-in Diário → /check-in (tela dedicada, Etapa 5).
 // - Notícias Salvas → /favoritos (só local, como no app).
 // - Mais Lidas → /mais-lidas (página dedicada, Etapa 5).
-// - Atendimento → /atendimento (chat de suporte, Etapa 5).
 // - Fale Conosco → /contato (página institucional, como antes).
 // - Configurações → /configuracoes (Etapa 5).
 // - Administração omitida: o portal não tem detecção de admin nem painel admin web.
 import { buildProgress } from './levels.js';
-import { formatUnreadBadge } from './notifications.js';
 
 export function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,12 +30,11 @@ const MAIN = [
   { id: 'mais-lidas', label: 'Mais Lidas', href: '/mais-lidas', icon: 'flame' },
 ];
 const SUPPORT = [
-  { id: 'atendimento', label: 'Atendimento', href: '/atendimento', icon: 'chat', badge: 'support' },
   { id: 'fale-conosco', label: 'Fale Conosco', href: '/contato', icon: 'mail' },
   { id: 'configuracoes', label: 'Configurações', href: '/configuracoes', icon: 'gear' },
 ];
 
-export function buildDrawerModel({ user = null, xp = null, path = '/', supportUnread = 0 } = {}) {
+export function buildDrawerModel({ user = null, xp = null, path = '/' } = {}) {
   const loggedIn = !!user;
   const current = normPath(path);
   // Sem documento de XP (ou sem totalXp/nível nele), não há selos (nunca inventar nível/sequência).
@@ -46,8 +43,6 @@ export function buildDrawerModel({ user = null, xp = null, path = '/', supportUn
   const streak = loggedIn && xp ? Math.max(0, Math.trunc(Number(xp.checkinStreak) || 0)) : 0;
   const levelBadge = level === null ? null : `Nv. ${level}`;
   const streakBadge = streak > 0 ? `🔥 ${streak}` : null;
-  // Selo do atendimento: mensagens não lidas do suporte (99+, some em 0).
-  const supportBadge = formatUnreadBadge(supportUnread) || null;
 
   const sections = [];
   if (loggedIn) {
@@ -55,11 +50,11 @@ export function buildDrawerModel({ user = null, xp = null, path = '/', supportUn
     const withActive = (items) => items.map((it) => {
       const active = !activeTaken && it.href === current;
       if (active) activeTaken = true;
-      return { ...it, active, badgeText: it.badge === 'level' ? levelBadge : it.badge === 'streak' ? streakBadge : it.badge === 'support' ? supportBadge : null };
+      return { ...it, active, badgeText: it.badge === 'level' ? levelBadge : it.badge === 'streak' ? streakBadge : null };
     });
     sections.push({ title: 'Menu Principal', items: withActive(MAIN) });
     sections.push({ title: 'Suporte', items: withActive(SUPPORT) });
   }
   const activeItem = sections.flatMap((s) => s.items).find((it) => it.active) || null;
-  return { loggedIn, level, levelBadge, streak, streakBadge, supportBadge, sections, activeId: activeItem ? activeItem.id : null };
+  return { loggedIn, level, levelBadge, streak, streakBadge, sections, activeId: activeItem ? activeItem.id : null };
 }
