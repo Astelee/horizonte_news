@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../config/app_colors.dart';
 import '../config/app_routes.dart';
 import '../services/auth_service.dart';
+import '../services/in_app_browser.dart';
 import '../services/notification_service.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -232,6 +233,8 @@ class _LoginScreenState extends State<LoginScreen>
                           _buildFormCard(),
                           const SizedBox(height: 20),
                           _buildRegisterRow(),
+                          const SizedBox(height: 4),
+                          _buildLegalLinksRow(),
                         ],
                       ),
                     ),
@@ -678,6 +681,36 @@ class _LoginScreenState extends State<LoginScreen>
           ),
         ],
       ),
+    );
+  }
+
+  // Termos de Uso e Política de Privacidade (páginas do portal, no navegador interno).
+  Widget _buildLegalLinksRow() {
+    Widget link(String label, Future<bool> Function() open) {
+      return TextButton(
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: () => open(),
+        child: Text(
+          label,
+          style: const TextStyle(
+            color: Color(0xFF9E9E9E),
+            fontSize: 12,
+            decoration: TextDecoration.underline,
+          ),
+        ),
+      );
+    }
+
+    return Wrap(
+      alignment: WrapAlignment.center,
+      children: [
+        link('Termos de Uso', InAppBrowser.openTerms),
+        link('Política de Privacidade', InAppBrowser.openPrivacy),
+      ],
     );
   }
 
