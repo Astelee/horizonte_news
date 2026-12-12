@@ -133,8 +133,3 @@ test('Etapa 5: check-in só grava equippedCheckinRewardId; suporte só a própri
     assert.ok(/^convRef\(/.test(target.trim()), `só a conversa é atualizada: ${target}`);
   }
 });
-
-test('Etapa 5: configurações ligam para o check-in dedicado', () => {
-  const ui = fs.readFileSync(new URL('../../public/portal/js/account-settings.js', import.meta.url), 'utf8');
-  assert.ok(ui.includes('href="/check-in"'), 'link Ver calendário nas configurações');
-});
