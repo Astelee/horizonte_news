@@ -84,15 +84,19 @@
       <input type="search" name="q" placeholder="Buscar notícias" aria-label="Buscar notícias" autocomplete="off" enterkeyhint="search">
     </form>
     <div id="drawer-guest">
-    <h2>Categorias</h2>
-    <a href="/categoria/horizonte" data-link>Horizonte</a><a href="/categoria/pacajus" data-link>Pacajus</a>
-    <a href="/categoria/itaitinga" data-link>Itaitinga</a><a href="/categoria/chorozinho" data-link>Chorozinho</a>
-    <a href="/categoria/ceara" data-link>Ceará</a><a href="/categoria/brasil" data-link>Brasil</a>
-    <a href="/categoria/mundo" data-link>Mundo</a><a href="/categoria/esportes" data-link>Esportes</a>
-    <a href="/categoria/saude" data-link>Saúde</a><a href="/categoria/entretenimento" data-link>Entretenimento</a>
-    <h2>Portal</h2>
-    <a href="/entrar" data-link>Entrar / Minha conta</a><a href="/videos" data-link>Vídeos</a><a href="/ranking" data-link>Ranking</a>
-    <a href="/sobre" data-link>Sobre</a><a href="/contato" data-link>Contato</a><a href="/anuncie" data-link>Anuncie</a>
+      <header class="drawer__head">
+        <img class="drawer__logo" src="/noticia/icon.png" alt="" width="56" height="56">
+        <div class="drawer__headtx"><p class="drawer__title">Horizonte<span> News</span></p>
+        <p class="drawer__tag"><span aria-hidden="true">●</span> Jornalismo Independente</p></div>
+      </header>
+      <nav aria-label="Menu">
+        <h2 class="drawer__sec">Menu Principal</h2>
+        <ul>
+          <li><a class="drawer__item" data-drawer-item="inicio" href="/" data-link><span class="drawer__ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></span><span class="drawer__label">Início</span><span class="drawer__dot" aria-hidden="true"></span></a></li>
+          <li><a class="drawer__item" data-drawer-item="entrar" href="/entrar" data-link><span class="drawer__ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg></span><span class="drawer__label">Entrar / Registro</span><span class="drawer__dot" aria-hidden="true"></span></a></li>
+        </ul>
+      </nav>
+      <p class="drawer__foot">Versão 1.0.1 © Horizonte News <span data-drawer-year>2026</span></p>
     </div>
     <div id="drawer-user" hidden>
       <header class="drawer__head">
