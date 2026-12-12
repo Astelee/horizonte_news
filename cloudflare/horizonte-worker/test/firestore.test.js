@@ -141,3 +141,23 @@ test('firestore: transação em ABORTED continua repetindo (regressão do timeou
   assert.equal(r.committed, true);
   assert.ok(calls >= 9, 'repetiu após ABORTED');
 });
+
+test('firestore: transação sem escritas ou com erro libera a trava (rollback)', async () => {
+  for (const readOk of [true, false]) {
+    const urls = [];
+    const fs = createFirestore({
+      projectId: 'p',
+      getToken: async () => 'tok',
+      fetchImpl: async (url) => {
+        urls.push(url.split(':').pop());
+        if (url.endsWith(':beginTransaction')) return { ok: true, status: 200, json: async () => ({ transaction: 'tx' }) };
+        if (url.endsWith(':batchGet') && !readOk) return { ok: false, status: 500, json: async () => ({}), text: async () => '' };
+        return { ok: true, status: 200, json: async () => [] };
+      },
+    });
+    const run = fs.runTransaction(['a/b'], () => null);
+    if (readOk) assert.deepEqual(await run, { committed: false });
+    else await assert.rejects(run);
+    assert.deepEqual(urls, ['beginTransaction', 'batchGet', 'rollback']);
+  }
+});
