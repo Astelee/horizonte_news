@@ -17,7 +17,17 @@ function paint() {
   const model = buildDrawerModel({ user: state.user, xp: state.xp, path: location.pathname, supportUnread: state.supportUnread });
   guest.hidden = model.loggedIn;
   userView.hidden = !model.loggedIn;
-  if (!model.loggedIn) return;
+  if (!model.loggedIn) {
+    // Deslogado: só Início e Entrar / Registro; destaca o item da página atual.
+    const p = location.pathname.replace(/\/+$/, '') || '/';
+    const guestActive = p === '/' ? 'inicio' : (p === '/entrar' || p === '/cadastro') ? 'entrar' : null;
+    guest.querySelectorAll('[data-drawer-item]').forEach((a) => {
+      const on = a.dataset.drawerItem === guestActive;
+      a.classList.toggle('is-active', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    return;
+  }
   // Selos: atualizam sozinhos quando o perfil XP muda (watchXpProfile).
   const levelEl = userView.querySelector('[data-badge="level"]');
   if (levelEl) { levelEl.textContent = model.levelBadge || ''; levelEl.hidden = !model.levelBadge; }
@@ -42,8 +52,7 @@ function stopWatch() {
 
 async function boot() {
   if (!drawer || !guest || !userView) return;
-  const yearEl = userView.querySelector('[data-drawer-year]');
-  if (yearEl) yearEl.textContent = String(new Date().getFullYear());
+  document.querySelectorAll('#drawer [data-drawer-year]').forEach((el) => { el.textContent = String(new Date().getFullYear()); });
   let F;
   try { F = await import('./firebase.js'); } catch { return; } // sem Firebase: drawer deslogado
   // A escuta de login NÃO depende de indício de sessão: a página pode abrir
