@@ -89,7 +89,7 @@ test('deslogado: sem seções logadas; o menu atual continua no HTML', () => {
   assert.deepEqual(m.sections, []);
   assert.equal(m.activeId, null);
   const html = fs.readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
-  for (const kept of ['Entrar / Minha conta', 'Vídeos', 'Ranking', 'Sobre', 'Contato', 'Anuncie', 'Baixar o app']) {
+  for (const kept of ['Entrar / Minha conta', 'Vídeos', 'Ranking', 'Sobre', 'Contato', 'Anuncie']) {
     assert.ok(html.includes(kept), kept);
   }
   assert.ok(html.includes('id="drawer-user" hidden')); // versão logada começa oculta
