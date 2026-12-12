@@ -74,13 +74,12 @@ const track = () => window.gtag && window.gtag('event', 'page_view', { page_path
 const stopCarousel = () => { clearInterval(carouselTimer); carouselTimer = null; };
 const errorState = (retry = true) => emptyState('Não foi possível carregar as notícias',
   'Verifique sua conexão e tente novamente.', retry ? '<button class="btn" data-retry>Tentar novamente</button>' : '');
-const appCta = () => `<aside class="panel cta"><h3>Baixe o app</h3><p>Notícias e alertas no seu celular.</p><a class="btn" href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Google Play</a></aside>`;
 const catChips = () => `<div class="chips">${getCategories().map((c) => `<a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a>`).join('')}</div>`;
 
 function sidebar(mostRead, ad) {
   const rank = mostRead.length
     ? `<section class="panel"><h3>Mais acessadas</h3><ol class="rank-list">${mostRead.map((p, i) => rankItem(p, i + 1)).join('')}</ol></section>` : '';
-  return `<aside class="side">${rank}${adHtml(ad, 'side')}<section class="panel"><h3>Categorias</h3>${catChips()}</section>${appCta()}</aside>`;
+  return `<aside class="side">${rank}${adHtml(ad, 'side')}<section class="panel"><h3>Categorias</h3>${catChips()}</section></aside>`;
 }
 
 function setupCarousel(root) {
@@ -550,7 +549,8 @@ document.addEventListener('submit', (e) => {
 });
 addEventListener('popstate', route);
 
-document.getElementById('year').textContent = new Date().getFullYear();
+const yearEl = document.getElementById('year');
+if (yearEl) yearEl.textContent = new Date().getFullYear();
 if (CONFIG.searchConsoleToken) {
   const m = document.createElement('meta'); m.name = 'google-site-verification'; m.content = CONFIG.searchConsoleToken; document.head.appendChild(m);
 }
@@ -576,8 +576,7 @@ function repaintStaticNavs() {
       + `<h2>Portal</h2>`
       + `<a href="/entrar" data-link>Entrar / Minha conta</a><a href="/videos" data-link>Vídeos</a><a href="/ranking" data-link>Ranking</a>`
       + `<a href="/mais-lidas" data-link>Mais Lidas</a><a href="/favoritos" data-link>Notícias Salvas</a><a href="/premium" data-link>Premium</a>`
-      + `<a href="/sobre" data-link>Sobre</a><a href="/contato" data-link>Contato</a><a href="/anuncie" data-link>Anuncie</a>`
-      + `<a href="${CONFIG.playStoreUrl}" target="_blank" rel="noopener">Baixar o app</a>`;
+      + `<a href="/sobre" data-link>Sobre</a><a href="/contato" data-link>Contato</a><a href="/anuncie" data-link>Anuncie</a>`;
   }
   const ftr = document.querySelector('.ftr__cats');
   if (ftr) {
