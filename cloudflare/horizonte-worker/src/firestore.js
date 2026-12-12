@@ -210,33 +210,53 @@ export function createFirestore({ projectId, getToken, fetchImpl = fetch, fetchT
      * sozinha se outra gravação concorrente abortar a transação.
      */
     async runTransaction(readPaths, build, { attempts = 3 } = {}) {
+      // A transação TRAVA os documentos lidos até o commit ou o rollback.
+      // Sair sem um dos dois deixa users_xp/{uid} travado até o Firestore
+      // expirar a transação, e check-in, XP e comentário ficam esperando.
+      const release = async (transaction) => {
+        try { await call('POST', `${base}:rollback`, { transaction }); } catch { /* expira sozinha */ }
+      };
+      let previous = null; // transação abortada: o Firestore dá prioridade à nova tentativa
       for (let attempt = 1; attempt <= attempts; attempt++) {
-        const begin = await call('POST', `${base}:beginTransaction`, { options: { readWrite: {} } });
+        const begin = await call('POST', `${base}:beginTransaction`, {
+          options: { readWrite: previous ? { retryTransaction: previous } : {} },
+        });
         if (!begin.ok) await fail(begin, 'Iniciar transação');
         const { transaction } = await begin.json();
+        // Depois do commit (certo ou errado) a transação já acabou; antes dele,
+        // qualquer saída precisa de rollback.
+        let open = true;
+        try {
+          const got = await call('POST', `${base}:batchGet`, {
+            documents: readPaths.map(docName),
+            transaction,
+          });
+          if (!got.ok) {
+            const err = await readError(got);
+            if (err.status === 'ABORTED' && attempt < attempts) { open = false; previous = transaction; continue; }
+            throw new HttpError(502, 'firestore_error', `Ler na transação falhou (${err.http} ${err.status}) ${err.message}`.slice(0, 300));
+          }
+          const docs = {};
+          for (const row of await got.json()) {
+            if (row.found) docs[pathOfName(row.found.name)] = decodeDoc(row.found);
+            else if (row.missing) docs[pathOfName(row.missing)] = null;
+          }
 
-        const got = await call('POST', `${base}:batchGet`, {
-          documents: readPaths.map(docName),
-          transaction,
-        });
-        if (!got.ok) await fail(got, 'Ler na transação');
-        const docs = {};
-        for (const row of await got.json()) {
-          if (row.found) docs[pathOfName(row.found.name)] = decodeDoc(row.found);
-          else if (row.missing) docs[pathOfName(row.missing)] = null;
+          const writes = build(docs);
+          if (!writes || writes.length === 0) return { committed: false };
+
+          open = false;
+          const res = await call('POST', `${base}:commit`, { transaction, writes: writes.map(toRestWrite) });
+          if (res.ok) return { committed: true };
+
+          const err = await readError(res);
+          if (err.status === 'ABORTED' && attempt < attempts) { previous = transaction; continue; }
+          if (err.status === 'ALREADY_EXISTS') throw new HttpError(409, 'already_exists', 'Documento já existe.');
+          if (err.status === 'NOT_FOUND') throw new HttpError(404, 'not_found', 'Documento não encontrado.');
+          throw new HttpError(502, 'firestore_error', `Transação falhou (${err.http} ${err.status}) ${err.message}`.slice(0, 300));
+        } finally {
+          if (open) await release(transaction);
         }
-
-        const writes = build(docs);
-        if (!writes || writes.length === 0) return { committed: false };
-
-        const res = await call('POST', `${base}:commit`, { transaction, writes: writes.map(toRestWrite) });
-        if (res.ok) return { committed: true };
-
-        const err = await readError(res);
-        if (err.status === 'ABORTED' && attempt < attempts) continue;
-        if (err.status === 'ALREADY_EXISTS') throw new HttpError(409, 'already_exists', 'Documento já existe.');
-        if (err.status === 'NOT_FOUND') throw new HttpError(404, 'not_found', 'Documento não encontrado.');
-        throw new HttpError(502, 'firestore_error', `Transação falhou (${err.http} ${err.status}) ${err.message}`.slice(0, 300));
       }
       throw new HttpError(502, 'firestore_error', 'Transação abortada várias vezes.');
     },
