@@ -561,13 +561,23 @@ initAnalytics();
 // fixa como fallback inicial/SEO; antes da primeira tela, tenta buscar a
 // coleção `categories` e repinta as 3 navs. A corrida com timeout garante
 // que um Firestore lento nunca trave a página (segue com o fallback).
+// Barra de categorias no visual do app (category_bar.dart): chip arredondado com
+// ícone num círculo e a cor própria de cada cidade/categoria. Os ícones são SVG
+// próprios (o app usa FontAwesome); categoria nova, sem estilo, usa o laranja.
+const CAT_ICONS = {"home": "<path d=\"M3 11 12 3l9 8\"/><path d=\"M5 10v10h5v-6h4v6h5V10\"/>", "columns": "<path d=\"M3 9.5 12 4l9 5.5\"/><path d=\"M5.5 11v7M10 11v7M14 11v7M18.5 11v7M3 20.5h18\"/>", "tree": "<path d=\"M12 3 6.5 11h3L5.5 17h13l-4-6h3z\"/><path d=\"M12 17v4\"/>", "water": "<path d=\"M3 8c2-2 3.5-2 5.5 0s3.5 2 5.5 0 3.5-2 5.5 0\"/><path d=\"M3 13c2-2 3.5-2 5.5 0s3.5 2 5.5 0 3.5-2 5.5 0\"/><path d=\"M3 18c2-2 3.5-2 5.5 0s3.5 2 5.5 0 3.5-2 5.5 0\"/>", "wheat": "<path d=\"M12 21V7\"/><path d=\"M12 8c-2.5-.8-3.5-3-3.5-5 2.5.8 3.5 3 3.5 5z\"/><path d=\"M12 8c2.5-.8 3.5-3 3.5-5-2.5.8-3.5 3-3.5 5z\"/><path d=\"M12 14c-2.5-.8-3.5-3-3.5-5\"/><path d=\"M12 14c2.5-.8 3.5-3 3.5-5\"/>", "pin": "<path d=\"M12 21s-6-5.2-6-10a6 6 0 0 1 12 0c0 4.8-6 10-6 10z\"/><circle cx=\"12\" cy=\"11\" r=\"2\"/>", "flag": "<path d=\"M5 21V4\"/><path d=\"M5 4h12l-2.5 4L17 12H5\"/>", "globe": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18\"/><path d=\"M12 3c3 3.5 3 14 0 18-3-4-3-14.5 0-18z\"/>", "ball": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m12 8 3.5 2.5-1.3 4.2H9.8L8.5 10.5z\"/><path d=\"M12 3v5M20.5 9.5 15.5 10.5M17.5 19l-3.3-4.3M6.5 19l3.3-4.3M3.5 9.5l5 1\"/>", "heart": "<path d=\"M20.8 5.6a5 5 0 0 0-7.1 0L12 7.3l-1.7-1.7a5 5 0 0 0-7.1 7.1L12 21.5l8.8-8.8a5 5 0 0 0 0-7.1z\"/>", "film": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M7 5v14M17 5v14M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4\"/>", "city": "<path d=\"M4 21V9h6v12\"/><path d=\"M10 21V4h10v17\"/><path d=\"M13 8h4M13 12h4M13 16h4M2 21h20\"/>", "scale": "<path d=\"M12 3v18M7 21h10M5 7h14\"/><path d=\"M5 7 2 14a3 3 0 0 0 6 0z\"/><path d=\"m19 7-3 7a3 3 0 0 0 6 0z\"/>", "play": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M10 8.5v7l6-3.5z\"/>", "trophy": "<path d=\"M8 4h8v5a4 4 0 0 1-8 0V4z\"/><path d=\"M8 5H4.5a3.5 3.5 0 0 0 3.6 4.4M16 5h3.5a3.5 3.5 0 0 1-3.6 4.4M12 13v3M8.5 20h7M10 16h4\"/>", "tag": "<path d=\"M3 12V4h8l10 10-8 8z\"/><circle cx=\"7.5\" cy=\"8.5\" r=\"1\"/>"};
+const CAT_STYLE = {"inicio": {"i": "home", "c": "#ff6b00"}, "horizonte": {"i": "columns", "c": "#ff6b00"}, "pacajus": {"i": "tree", "c": "#43a047"}, "itaitinga": {"i": "water", "c": "#1e88e5"}, "chorozinho": {"i": "wheat", "c": "#ffb300"}, "ceara": {"i": "pin", "c": "#00acc1"}, "brasil": {"i": "flag", "c": "#43a047"}, "mundo": {"i": "globe", "c": "#5c6bc0"}, "esportes": {"i": "ball", "c": "#26c6da"}, "saude": {"i": "heart", "c": "#ef5350"}, "entretenimento": {"i": "film", "c": "#ab47bc"}, "fortaleza": {"i": "city", "c": "#ff7043"}, "politica": {"i": "scale", "c": "#7e57c2"}, "videos": {"i": "play", "c": "#e53935"}, "ranking": {"i": "trophy", "c": "#ffb300"}};
+const catChip = (href, label, key) => {
+  const st = CAT_STYLE[key] || { i: 'tag', c: '#ff6b00' };
+  return `<li><a href="${href}" data-link style="--cc:${st.c}"><span class="cn-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${CAT_ICONS[st.i]}</svg></span><span>${esc(label)}</span></a></li>`;
+};
+
 function repaintStaticNavs() {
   const cats = getCategories();
   const catnav = document.querySelector('.catnav ul');
   if (catnav) {
-    catnav.innerHTML = `<li><a href="/" data-link>Início</a></li>`
-      + cats.map((c) => `<li><a href="/categoria/${c.slug}" data-link>${esc(c.name)}</a></li>`).join('')
-      + `<li><a href="/videos" data-link>Vídeos</a></li><li><a href="/ranking" data-link>Ranking</a></li>`;
+    catnav.innerHTML = catChip('/', 'Início', 'inicio')
+      + cats.map((c) => catChip(`/categoria/${c.slug}`, c.name, c.slug)).join('')
+      + catChip('/videos', 'Vídeos', 'videos') + catChip('/ranking', 'Ranking', 'ranking');
   }
   const ftr = document.querySelector('.ftr__cats');
   if (ftr) {
