@@ -3,8 +3,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../config/app_colors.dart';
+import '../config/app_links_config.dart';
+import '../services/in_app_browser.dart';
 import '../config/app_routes.dart';
 import '../widgets/app_messenger.dart';
 import '../services/private_profile_service.dart';
@@ -42,10 +43,9 @@ class _RegisterScreenState extends State<RegisterScreen>
   // ── Novo: controla se o botão "Criar Conta" pode ser habilitado ──
   bool _canSubmit = false;
 
-    static const String _termsUrl =
-      'https://astelee.github.io/horizonte_termos/';
-  static const String _privacyUrl =
-      'https://astelee.github.io/horizonte-news-privacy/';
+  // Termos e Privacidade abrem as páginas oficiais do portal no navegador interno.
+  static final String _termsUrl = AppLinksConfig.termosUrl;
+  static final String _privacyUrl = AppLinksConfig.privacidadeUrl;
 
   late AnimationController _glowController;
   late Animation<double> _glowAnim;
@@ -261,13 +261,9 @@ class _RegisterScreenState extends State<RegisterScreen>
 
   // ── Novo: abre os links de Termos / Privacidade ──────────────────
   Future<void> _openUrl(String url) async {
-    final uri = Uri.parse(url);
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      if (mounted) {
-        AppMessenger.error('Não foi possível abrir o link.');
-      }
+    final opened = await InAppBrowser.open(url);
+    if (!opened && mounted) {
+      AppMessenger.error('Não foi possível abrir o link.');
     }
   }
 
