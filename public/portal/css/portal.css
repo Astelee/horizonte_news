@@ -804,22 +804,7 @@ video.cover{aspect-ratio:16/9;background:#000}
   color: #FFFFFF;
 }
 
-/* Resgate de missão: botão RESGATAR (missão completa, sem resgatar) e selo
-   de resgatado. Reaproveitam a cor da missão (--pf-c) e o formato do selo +XP. */
-.pf-mission__claim {
-  flex: none;
-  padding: 8px 12px;
-  border-radius: 20px;
-  border: 1px solid transparent;
-  background: var(--pf-c);
-  color: #FFFFFF;
-  font-size: 11px;
-  font-weight: 800;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.pf-mission__claim:hover { filter: brightness(1.15); }
-.pf-mission__claim:disabled { opacity: 0.55; cursor: wait; }
+/* Selo de missão resgatada (mesmo formato do selo +XP). */
 .pf-mission__claimed {
   flex: none;
   padding: 4px 8px;
@@ -981,6 +966,11 @@ video.cover{aspect-ratio:16/9;background:#000}
 .pf-premium__card {
   border: 1px solid;
 }
+
+a.pf-premium__offer,
+a.pf-premium__card { text-decoration: none; color: inherit; cursor: pointer; }
+a.pf-premium__offer:hover,
+a.pf-premium__card:hover { filter: brightness(1.08); }
 
 .pf-premium__disc {
   flex: none;
