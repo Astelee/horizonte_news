@@ -24,13 +24,13 @@ test('logado: selos Nv. e fogo, e "Entrar" some do menu', () => {
 
 test('logado: rotas reais do portal, na ordem do app (Etapa 5)', () => {
   const m = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
-  assert.deepEqual(labels(m), ['Início', 'Meu Perfil', 'Pet', 'Check-in Diário', 'Ranking', 'Notícias Salvas', 'Pesquisar', 'Mais Lidas', 'Atendimento', 'Fale Conosco', 'Configurações']);
+  assert.deepEqual(labels(m), ['Início', 'Meu Perfil', 'Pet', 'Check-in Diário', 'Ranking', 'Notícias Salvas', 'Pesquisar', 'Mais Lidas', 'Fale Conosco', 'Configurações']);
   assert.equal(item(m, 'pet').href, '/pets'); // Pet existe no portal desde a etapa "Pets no portal"
   assert.equal(item(m, 'pet').icon, 'paw');
   assert.equal(item(m, 'checkin').href, '/check-in'); // tela dedicada (Etapa 5)
   assert.equal(item(m, 'favoritos').href, '/favoritos'); // só local, como no app
   assert.equal(item(m, 'mais-lidas').href, '/mais-lidas'); // página dedicada (Etapa 5)
-  assert.equal(item(m, 'atendimento').href, '/atendimento'); // chat de suporte (Etapa 5)
+  assert.equal(item(m, 'atendimento'), undefined); // Atendimento removido (site e app)
   assert.equal(item(m, 'fale-conosco').href, '/contato');
   assert.equal(item(m, 'configuracoes').href, '/configuracoes');
   assert.equal(item(m, 'ranking').href, '/ranking');
@@ -67,7 +67,6 @@ test('item ativo corresponde ao caminho (empate de rota fica com o primeiro item
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/ranking' }).activeId, 'ranking');
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/pets' }).activeId, 'pet');
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/busca' }).activeId, 'busca');
-  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/atendimento' }).activeId, 'atendimento');
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/contato' }).activeId, 'fale-conosco');
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/check-in' }).activeId, 'checkin');
   assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/favoritos' }).activeId, 'favoritos');
@@ -125,18 +124,14 @@ test('escape de HTML dos selos/textos', () => {
   assert.equal(escapeHtml(null), '');
 });
 
-test('selo do atendimento: badge support no item, 99+, some em 0', () => {
-  const m = buildDrawerModel({ user: USER, xp: XP30, path: '/', supportUnread: 3 });
-  assert.equal(m.supportBadge, '3');
-  assert.equal(item(m, 'atendimento').badgeText, '3');
-  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/', supportUnread: 150 }).supportBadge, '99+');
-  assert.equal(buildDrawerModel({ user: USER, xp: XP30, path: '/', supportUnread: 0 }).supportBadge, null);
-  assert.equal(item(buildDrawerModel({ user: USER, xp: XP30, path: '/' }), 'atendimento').badgeText, null);
+test('Atendimento removido: sem item, sem selo e sem rota no menu', () => {
+  const m = buildDrawerModel({ user: USER, xp: XP30, path: '/' });
+  assert.equal(item(m, 'atendimento'), undefined);
+  assert.equal('supportBadge' in m, false);
   const html = fs.readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
-  assert.ok(html.includes('data-badge="support"'), 'o HTML tem o selo do atendimento');
-  assert.ok(html.includes('drawer__badge--red'), 'o selo do atendimento é vermelho');
-  const css = fs.readFileSync(new URL('../../public/portal/css/portal.css', import.meta.url), 'utf8');
-  assert.ok(css.includes('.drawer__badge--red'), 'CSS do selo vermelho existe');
+  assert.equal(html.includes('data-drawer-item="atendimento"'), false);
+  assert.equal(html.includes('data-badge="support"'), false);
+  assert.equal(html.includes('/atendimento'), false);
   const js = fs.readFileSync(new URL('../../public/portal/js/drawer.js', import.meta.url), 'utf8');
-  assert.match(js, /watchSupportUnread/);
+  assert.equal(/watchSupportUnread|supportUnread/.test(js), false);
 });
