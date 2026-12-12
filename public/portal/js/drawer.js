@@ -67,7 +67,9 @@ async function boot() {
       if (!u) { paint(); return; }
       try { state.xp = await F.getXpProfile(u.uid); } catch { state.xp = null; }
       paint();
-      try { unwatch = await F.watchXpProfile(u.uid, (d) => { state.xp = d; paint(); }); } catch { /* sem tempo real */ }
+      try { // Missões concluídas são resgatadas sozinhas (como no app).
+        const M = await import('./missions-auto.js').catch(() => null);
+        unwatch = await F.watchXpProfile(u.uid, (d) => { state.xp = d; paint(); if (d) M?.autoClaimMissions(d, u.uid); }); } catch { /* sem tempo real */ }
       // Selo do atendimento: mesmas não-lidas do sino.
       try {
         const N = await import('./notifications.js');
