@@ -265,14 +265,6 @@ async function viewCheckin(id) {
   await mountCheckinPage(hostFor(id));
 }
 
-async function viewSupport(id) {
-  setMeta({ title: 'Atendimento', description: `Fale com a equipe do ${CONFIG.siteName}.`, path: '/atendimento', robots: 'noindex,follow' });
-  $app.innerHTML = `<div class="wrap narrow"><h1 class="page-title">Atendimento</h1>${skeletonList(3)}</div>`;
-  const { mountSupportPage } = await import('./support.js');
-  if (id !== navId) return;
-  cleanup.push(mountSupportPage($app));
-}
-
 async function viewPremium(id) {
   const { mountPremiumPage } = await import('./premium.js');
   if (id !== navId) return;
@@ -448,6 +440,8 @@ async function viewPost(id, postId) {
 function viewPage(key) {
   const pg = PAGES[key];
   setMeta({ title: pg.title, description: pg.description, path: '/' + key });
+  // Fale Conosco: layout próprio (hero + cartões), igual à tela do app; o <h1> fica no hero.
+  if (pg.layout === 'contact') { $app.innerHTML = `<div class="wrap narrow">${pg.html}</div>`; return; }
   $app.innerHTML = `<div class="wrap narrow"><nav class="crumbs" aria-label="Você está em"><a href="/" data-link>Início</a><span>${esc(pg.title)}</span></nav>
     <h1 class="page-title">${esc(pg.title)}</h1><div class="prose">${pg.html}</div></div>`;
 }
@@ -478,7 +472,6 @@ function route() {
     if (path === '/notificacoes') return viewNotifications(id);
     if (path === '/favoritos') return viewFavorites(id);
     if (path === '/check-in') return viewCheckin(id);
-    if (path === '/atendimento') return viewSupport(id);
     if (path === '/premium') return viewPremium(id);
     if (path === '/avatares-premium') return viewPremiumAvatars(id);
     if (path === '/minha-assinatura') return viewSubscription(id);
