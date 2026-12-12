@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../../../config/app_colors.dart';
 import '../../../../widgets/app_messenger.dart';
 import '../../services/admin_avatar_approval_service.dart';
@@ -161,6 +162,8 @@ class _OverviewTabState extends State<OverviewTab> {
                   newsService: widget.newsService,
                   onTap: widget.onGoToNews,
                 ),
+                const SizedBox(height: 22),
+                const _SiteVisitorsCard(),
                 const SizedBox(height: 22),
                 _buildManagementCenter(),
               ],
@@ -470,6 +473,181 @@ class _PublicationsManagementCard extends StatelessWidget {
                 ],
               ),
             ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Card de visitantes do site — contagem do portal (anônima).
+///
+/// Lê `site_stats/visitors` (só admin lê, ver firestore.rules):
+/// visitantes únicos, total de visitas e a data em que a contagem
+/// começou (createdAt). Documento inexistente = contagem ainda não
+/// começou (mostra 0). Erro de leitura mostra aviso, sem quebrar a aba.
+class _SiteVisitorsCard extends StatelessWidget {
+  const _SiteVisitorsCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .doc('site_stats/visitors')
+          .snapshots(),
+      builder: (context, snapshot) {
+        int? unique;
+        int? total;
+        DateTime? startedAt;
+        var error = false;
+        if (snapshot.hasData && snapshot.data!.exists) {
+          final d = snapshot.data!.data() ?? {};
+          unique = (d['uniqueVisitors'] as num?)?.toInt() ?? 0;
+          total = (d['totalVisits'] as num?)?.toInt() ?? 0;
+          startedAt = (d['createdAt'] as Timestamp?)?.toDate();
+        } else if (snapshot.hasError) {
+          error = true;
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            color: const Color(0xFF0A0A0A),
+            border: Border.all(
+                color: AppColors.primaryOrange.withOpacity(0.55)),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primaryOrange.withOpacity(0.18),
+                blurRadius: 28,
+                spreadRadius: -6,
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(15),
+                  gradient: AppColors.orangeGradient,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primaryOrange.withOpacity(0.35),
+                      blurRadius: 16,
+                    ),
+                  ],
+                ),
+                child: const Icon(Icons.groups_rounded,
+                    color: Colors.white, size: 26),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'VISITANTES DO SITE',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    const Text(
+                      'Contagem do portal, sem login — só números, sem identificar ninguém',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (error)
+                      const Text(
+                        'Não foi possível carregar.',
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      )
+                    else if (unique == null || total == null)
+                      const Text(
+                        'Carregando…',
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      )
+                    else ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                AnimatedCounter(
+                                  value: unique,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                const Text(
+                                  'visitantes únicos',
+                                  style: TextStyle(
+                                    color: AppColors.textSecondary,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                AnimatedCounter(
+                                  value: total,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                const Text(
+                                  'visitas no total',
+                                  style: TextStyle(
+                                    color: AppColors.textSecondary,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        startedAt != null
+                            ? 'Contagem desde ${DateFormat('dd/MM/yyyy').format(startedAt)}'
+                            : 'Contagem ainda não começou',
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
         );
       },
