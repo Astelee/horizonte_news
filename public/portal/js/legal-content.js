@@ -180,8 +180,8 @@ export const LEGAL_DOCS = {
     title: 'Política de Privacidade',
     kicker: 'Horizonte News',
     description: 'Política de Privacidade do Horizonte News: quais dados são tratados, finalidades, base legal (LGPD), compartilhamento, direitos do titular e exclusão de conta.',
-    updated: '14 de setembro de 2026',
-    updatedISO: '2026-09-14',
+    updated: '12 de dezembro de 2026',
+    updatedISO: '2026-12-12',
     intro: 'Esta Política de Privacidade explica quais dados pessoais o aplicativo Horizonte News trata, para quê, com quem podem ser compartilhados e como você pode exercer seus direitos previstos na LGPD.',
     highlights: [
       { id: 'compartilhamento', label: 'Venda de dados', text: 'Não vendemos dados pessoais' },
@@ -295,6 +295,10 @@ export const LEGAL_DOCS = {
 <p>A exibição de anúncios é uma das formas de manutenção gratuita do aplicativo, junto às assinaturas Premium.</p>` },
       { id: 'analytics', title: 'Analytics e estatísticas', html: `
 <p>O aplicativo utiliza o <strong>Firebase Analytics</strong> para coletar dados estatísticos de uso, de forma agregada, com a finalidade de melhorar a experiência do usuário e identificar os conteúdos mais acessados, alimentando recursos como "Mais Lidas" e "Ranking".</p>` },
+      { id: 'visitantes-site', title: 'Contagem de visitantes do site', html: `
+<p>Quando você acessa o portal <strong>horizontenews.app.br</strong>, sem criar conta e sem fazer login, o navegador gera um <strong>identificador anônimo de visitante</strong>: um código aleatório guardado apenas no seu navegador, usado exclusivamente para contar, de forma agregada, quantos visitantes o site recebe e quantas visitas acontecem.</p>
+<p>Para cada identificador anônimo, guardamos apenas a data da primeira e da última visita. Não gravamos e-mail, nome, endereço IP, conta de usuário ou qualquer dado que identifique você, e o identificador não permite acompanhar você em outros sites ou dispositivos.</p>
+<p>A contagem é aproximada: cada navegador conta como um visitante, e se você limpar os dados do navegador, aquele navegador passa a contar como um novo visitante. Os totais são exibidos apenas ao administrador do portal; nenhuma informação individual sobre visitantes é exibida ou compartilhada.</p>` },
       { id: 'notificacoes', title: 'Notificações push', html: `
 <p>O aplicativo envia notificações push por meio do Firebase Cloud Messaging, com a finalidade de informar o usuário sobre novas notícias e atualizações relevantes.</p>
 <p>O envio depende de autorização do usuário, concedida pelas permissões do próprio sistema operacional, podendo ser revogada a qualquer momento nas configurações do dispositivo.</p>` },
