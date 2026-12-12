@@ -9,8 +9,6 @@
 // Nada aqui cria notificações nem escreve XP.
 //
 // Adaptações documentadas em relação ao app:
-//  - O sino do app soma não-lidas + atendimento (SupportProvider); o sino do
-//    portal faz o mesmo (watchUnreadCount + watchSupportUnread).
 //  - O app abre a matéria buscando o post pelo Worker; o portal navega para
 //    /materia/{postId}?c={commentId}&r={replyId} e o deep-link de comments.js
 //    expande e destaca o comentário.
@@ -18,15 +16,11 @@
 //    do autor, então o tile usa foto ou iniciais, sem aura.
 //  - O selo de curtida do app usa emergencyRed (#E53935); o portal não tem
 //    variável para esse vermelho, então o literal é usado só no selo.
-//  - A linha do atendimento leva para /atendimento — rota da Etapa 5 que ainda
-//    não existe no portal (módulo do chat de atendimento); o link já aponta
-//    para ela.
 import { esc } from './render.js';
 import * as F from './firebase.js';
 
 export const NOTIFICATIONS_LIMIT = 100; // igual ao app (limit 100 na lista)
 export const NOTIFICATIONS_COLLECTION = 'notifications';
-export const SUPPORT_CONVERSATIONS_COLLECTION = 'support_conversations';
 
 // ── Helpers puros (testáveis em Node) ───────────────────────────────────────
 
@@ -56,14 +50,6 @@ export function timeAgo(date, now = new Date()) {
   const d = new Date(ms);
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
-
-/** Texto do selo de não-lidas do atendimento (drawer): vermelho, some
- *  em 0, teto "99+" — igual ao app (o sino do cabeçalho usa "9+", outro
- *  componente). '' = sem selo. */
-export const formatUnreadBadge = (n) => {
-  const v = Math.max(0, Math.trunc(Number(n) || 0));
-  return v <= 0 ? '' : v > 99 ? '99+' : String(v);
-};
 
 /** Documento do Firestore → notificação (mesmos campos e fallbacks do
  *  AppNotificationModel.fromDoc: 'Alguém', read false, createdAt agora).
@@ -125,20 +111,6 @@ export function notificationTileHtml(n) {
     + `</a>`;
 }
 
-/** Linha fixa do atendimento no topo — igual ao _SupportNotificationTile do
- *  app, com os mesmos textos (usuário e atendente). */
-export function supportRowHtml(unread, asAgent = false) {
-  const n = Math.max(0, Math.floor(Number(unread) || 0));
-  const text = asAgent
-    ? (n === 1 ? '1 conversa com mensagens não lidas' : `${n} conversas com mensagens não lidas`)
-    : (n === 1 ? 'Você tem 1 mensagem do atendimento' : `Você tem ${n} mensagens do atendimento`);
-  return `<a class="ntile ntile--unread ntile--support" href="/atendimento" data-link data-support-row>`
-    + `<span class="ntile__avatar ntile__avatar--support"><span aria-hidden="true">💬</span></span>`
-    + `<span class="ntile__body"><span class="ntile__text"><strong>Atendimento Horizonte News</strong></span>`
-    + `<span class="ntile__preview">${esc(text)}</span></span>`
-    + `<span class="ntile__dot" aria-hidden="true"></span></a>`;
-}
-
 // ── Acesso ao Firestore ─────────────────────────────────────────────────────
 // Via sdkHandles() (como comments.js): firebase.js continua sem
 // updateDoc/deleteDoc/addDoc/runTransaction (guarda em security.test.mjs).
@@ -183,20 +155,6 @@ export function watchUnreadCount(uid, cb) {
   return () => { stopped = true; if (unsub) unsub(); };
 }
 
-/** Contagem de mensagens não lidas do atendimento, em tempo real
- *  (support_conversations/{uid}.unreadUser — igual ao SupportProvider do
- *  app). O sino soma com as não-lidas de notificações. */
-export function watchSupportUnread(uid, cb) {
-  if (!uid) { cb(0); return () => {}; }
-  let unsub = null; let stopped = false;
-  sdk().then(({ db, fsM }) => {
-    if (stopped) return;
-    unsub = fsM.onSnapshot(fsM.doc(db, SUPPORT_CONVERSATIONS_COLLECTION, uid),
-      (snap) => cb(snap.exists() ? (Number(snap.data()?.unreadUser) || 0) : 0), () => {});
-  }).catch(() => {});
-  return () => { stopped = true; if (unsub) unsub(); };
-}
-
 /** Marca uma notificação como lida — só o campo `read`, como as regras
  *  exigem (validNotificationMarkRead). Devolve true se gravou. */
 export async function markAsRead(id) {
@@ -223,18 +181,6 @@ export async function markAllAsRead(uid) {
   } catch { return 0; }
 }
 
-/** Mensagens não lidas do atendimento (leitura única; 0 se não há conversa).
- *  A regra permite: só o dono (ou atendente) lê support_conversations/{uid}. */
-export async function getSupportUnread(uid) {
-  if (!uid) return 0;
-  try {
-    const { db, fsM } = await sdk();
-    const snap = await fsM.getDoc(fsM.doc(db, SUPPORT_CONVERSATIONS_COLLECTION, uid));
-    if (!snap.exists()) return 0;
-    return Number(snap.data()?.unreadUser) || 0;
-  } catch { return 0; }
-}
-
 // ── Estilos ─────────────────────────────────────────────────────────────────
 
 export const NOTIFICATIONS_CSS = `
@@ -252,7 +198,6 @@ export const NOTIFICATIONS_CSS = `
 .ntile__avatar{position:relative;flex:none;width:42px;height:42px}
 .ntile__avatar img{width:42px;height:42px;border-radius:50%;object-fit:cover;display:block}
 .ntile__ini{display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%;background:var(--surface);color:var(--tx);font-weight:800;font-size:15px}
-.ntile__avatar--support{background:var(--or);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px}
 .ntile__badge{position:absolute;right:-2px;bottom:-2px;display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:2px solid var(--bg);color:#fff;font-size:10px;line-height:1}
 .ntile__badge--reply{background:var(--or)}
 .ntile__badge--like{background:#e53935}
@@ -293,7 +238,7 @@ export function mountNotificationsPage(host) {
   ensureCss();
   const state = {
     destroyed: false, unsubs: [], uid: null,
-    items: [], supportUnread: 0, markedAll: false, authed: null,
+    items: [], markedAll: false, authed: null,
   };
 
   const loginHtml = `<section class="npage" aria-label="Notificações">
@@ -303,7 +248,6 @@ export function mountNotificationsPage(host) {
   const shellHtml = `<section class="npage" aria-label="Notificações">
     <div class="npage__head"><h1 class="npage__title">Notificações</h1>
     <button type="button" class="npage__markall" data-action="mark-all">Marcar tudo como lido</button></div>
-    <div class="npage__support"></div>
     <div class="npage__list" role="list"></div>
     <div class="npage__empty" hidden>
       <div class="npage__empty-icon" aria-hidden="true">🔔</div>
@@ -314,12 +258,10 @@ export function mountNotificationsPage(host) {
   function render() {
     if (state.destroyed) return;
     const listEl = host.querySelector('.npage__list');
-    const supportEl = host.querySelector('.npage__support');
     const emptyEl = host.querySelector('.npage__empty');
     if (!listEl) return;
     listEl.innerHTML = state.items.map(notificationTileHtml).join('');
-    if (supportEl) supportEl.innerHTML = state.supportUnread > 0 ? supportRowHtml(state.supportUnread) : '';
-    if (emptyEl) emptyEl.hidden = state.items.length > 0 || state.supportUnread > 0;
+    if (emptyEl) emptyEl.hidden = state.items.length > 0;
   }
 
   function stopListeners() {
@@ -332,7 +274,6 @@ export function mountNotificationsPage(host) {
     state.uid = uid;
     state.markedAll = false;
     state.items = [];
-    state.supportUnread = 0;
     host.innerHTML = shellHtml;
     state.unsubs.push(watchMyNotifications(uid, (items) => {
       if (state.destroyed) return;
@@ -343,11 +284,6 @@ export function mountNotificationsPage(host) {
         state.markedAll = true;
         markAllAsRead(uid);
       }
-    }));
-    state.unsubs.push(watchSupportUnread(uid, (n) => {
-      if (state.destroyed) return;
-      state.supportUnread = n;
-      render();
     }));
   }
 
@@ -400,7 +336,7 @@ export function mountNotificationsPage(host) {
 // ── Sino do cabeçalho ────────────────────────────────────────────────────────
 
 /** Liga o badge de não-lidas ao sino do cabeçalho (igual ao NotificationBell
- *  do app: soma notificações não lidas + mensagens do atendimento; esconde
+ *  do app: mostra as notificações não lidas; esconde
  *  quando 0, mostra "9+" acima de 9). O integrador chama com o elemento do
  *  sino; não edita index.html nem app.js. Devolve a função de cleanup. */
 export function initNotificationBell(buttonEl) {
@@ -413,10 +349,10 @@ export function initNotificationBell(buttonEl) {
     badge.hidden = true;
     buttonEl.appendChild(badge);
   }
-  const state = { destroyed: false, unsubs: [], notif: 0, support: 0 };
+  const state = { destroyed: false, unsubs: [], notif: 0 };
 
   const paint = () => {
-    const total = state.notif + state.support;
+    const total = state.notif;
     badge.hidden = total <= 0;
     badge.textContent = total > 9 ? '9+' : String(total);
     buttonEl.classList.toggle('has-unread', total > 0);
@@ -426,7 +362,6 @@ export function initNotificationBell(buttonEl) {
     state.unsubs.forEach((u) => { try { u(); } catch { /* ignora */ } });
     state.unsubs = [];
     state.unsubs.push(watchUnreadCount(uid, (n) => { state.notif = n; paint(); }));
-    state.unsubs.push(watchSupportUnread(uid, (n) => { state.support = n; paint(); }));
   }
 
   (async () => {
@@ -440,7 +375,7 @@ export function initNotificationBell(buttonEl) {
         else {
           state.unsubs.forEach((fn) => { try { fn(); } catch { /* ignora */ } });
           state.unsubs = [];
-          state.notif = 0; state.support = 0; paint();
+          state.notif = 0; paint();
         }
       });
       state.unsubs.push(() => { try { authUnsub?.(); } catch { /* ignora */ } });
