@@ -13,8 +13,10 @@ import '../../../services/cloudinary_upload_service.dart';
 import '../services/admin_news_service.dart';
 import '../services/push_notification_service.dart';
 import '../../../utils/plain_text_html_converter.dart';
-import '../widgets/video_frame_editor.dart';
 import '../widgets/news_image_crop_screen.dart';
+import '../widgets/blocks_editor.dart';
+import '../../../widgets/post_blocks_view.dart';
+import '../../../models/content_block.dart';
 import '../../../widgets/app_messenger.dart';
 
 /// Formulário de criação/edição de notícia, usado pela aba NOTÍCIAS
@@ -88,21 +90,14 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
 
   late final TextEditingController _titleCtrl;
   late final TextEditingController _summaryCtrl;
-  late final _RichTextEditingController _contentCtrl;
+  final _blocksKey = GlobalKey<BlocksEditorState>();
   late final TextEditingController _categoryCtrl;
 
   String _coverUrl = '';
   double? _coverAspectRatio; // proporção definida no recorte da capa
   bool _customCategory = false; // "Outra categoria" selecionada
   bool _coverLoadError = false;
-  List<String> _gallery = [];
-  String? _videoUrl;
-  File? _pendingVideoFile; // arquivo local só enquanto ajusta o enquadramento
-  VideoFrameConfig _videoFrameConfig = VideoFrameConfig.original;
-
   bool _uploadingCover = false;
-  bool _uploadingGallery = false;
-  bool _uploadingVideo = false;
   bool _saving = false;
 
   // Controles do portal (site): destaque no carrossel e conteúdo patrocinado.
@@ -129,7 +124,6 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
 
   final FocusNode _titleFocusNode = FocusNode();
   final FocusNode _summaryFocusNode = FocusNode();
-  final FocusNode _contentFocusNode = FocusNode();
 
   late final AnimationController _glowCtrl;
   late final Animation<double> _glowAnim;
@@ -140,7 +134,6 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     final post = widget.existingPost;
     _titleCtrl = TextEditingController(text: post?.title ?? '');
     _summaryCtrl = TextEditingController(text: post?.summary ?? '');
-    _contentCtrl = _RichTextEditingController(text: post?.content ?? '');
     _categoryCtrl = TextEditingController(
       text: post != null && post.categories.isNotEmpty
           ? post.categories.first.name
@@ -152,9 +145,6 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     _customCategory = initialCategory.isNotEmpty &&
         !_kEditorCategories
             .any((c) => c.label.toLowerCase() == initialCategory.toLowerCase());
-    _gallery = List<String>.from(post?.gallery ?? []);
-    _videoUrl = post?.videoUrl;
-    _videoFrameConfig = post?.videoFrameConfig ?? VideoFrameConfig.original;
     _displayStatus = post?.status ?? PostStatus.draft;
     _loadPortalFlags();
 
@@ -166,7 +156,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     _glowCtrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
+    );
 
     _glowAnim = Tween<double>(begin: 0.5, end: 1.0).animate(
       CurvedAnimation(parent: _glowCtrl, curve: Curves.easeInOut),
@@ -177,12 +167,10 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
   void dispose() {
     _titleCtrl.dispose();
     _summaryCtrl.dispose();
-    _contentCtrl.dispose();
     _categoryCtrl.dispose();
     _sponsorCtrl.dispose();
     _titleFocusNode.dispose();
     _summaryFocusNode.dispose();
-    _contentFocusNode.dispose();
     _glowCtrl.dispose();
     super.dispose();
   }
@@ -227,52 +215,23 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     }
   }
 
-  // ── Toolbar de formatação do campo "Conteúdo completo" ──────────────────
-  // Envolve (ou converte) o trecho selecionado do texto com a tag/efeito
-  // escolhido. Se nada estiver selecionado, mostra um aviso.
-  void _wrapSelection({required String openTag, required String closeTag}) {
-    final text = _contentCtrl.text;
-    final sel = _contentCtrl.selection;
-    if (!sel.isValid || sel.isCollapsed) {
-      _showError('Selecione um trecho do texto para formatar.');
-      return;
-    }
-    final selected = text.substring(sel.start, sel.end);
-    final newText = text.replaceRange(
-      sel.start,
-      sel.end,
-      '$openTag$selected$closeTag',
-    );
-    final newCursor =
-        sel.start + openTag.length + selected.length + closeTag.length;
-    _contentCtrl.value = TextEditingValue(
-      text: newText,
-      selection: TextSelection.collapsed(offset: newCursor),
-    );
-  }
-
-  void _applyBold() => _wrapSelection(openTag: '<b>', closeTag: '</b>');
-
-  void _applyHighlight() =>
-      _wrapSelection(openTag: '<mark>', closeTag: '</mark>');
-
-  void _applyUppercase() {
-    final text = _contentCtrl.text;
-    final sel = _contentCtrl.selection;
-    if (!sel.isValid || sel.isCollapsed) {
-      _showError('Selecione um trecho do texto para colocar em maiúsculas.');
-      return;
-    }
-    final selected = text.substring(sel.start, sel.end);
-    final upper = selected.toUpperCase();
-    final newText = text.replaceRange(sel.start, sel.end, upper);
-    _contentCtrl.value = TextEditingValue(
-      text: newText,
-      selection: TextSelection(
-        baseOffset: sel.start,
-        extentOffset: sel.start + upper.length,
-      ),
-    );
+  /// Matéria antiga vira blocos na mesma ordem em que era exibida.
+  List<ContentBlock> _initialBlocks() {
+    final p = widget.existingPost;
+    if (p == null) return const [];
+    if (p.blocks.isNotEmpty) return p.blocks;
+    return [
+      if ((p.videoUrl ?? '').isNotEmpty)
+        ContentBlock(
+            id: 'v',
+            type: BlockType.video,
+            url: p.videoUrl!,
+            frame: p.videoFrameConfig.toMap()),
+      if (p.content.isNotEmpty)
+        ContentBlock(id: 't', type: BlockType.text, text: p.content),
+      for (var i = 0; i < p.gallery.length; i++)
+        ContentBlock(id: 'g$i', type: BlockType.photo, url: p.gallery[i]),
+    ];
   }
 
   // ── Lógica de dados: idêntica à versão anterior ─────────────────────────
@@ -281,16 +240,30 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
         ? <CategoryModel>[]
         : [CategoryModel.fromString(_categoryCtrl.text.trim())];
 
+    final editor = _blocksKey.currentState;
+    final blocks = editor?.blocks ?? _initialBlocks();
+    final videos = blocks.where((b) => b.type == BlockType.video).toList();
+
     return PostModel(
       id: widget.existingPost?.id ?? '',
       title: _titleCtrl.text.trim(),
       summary: _summaryCtrl.text.trim(),
-      content: PlainTextHtmlConverter.ensureHtml(_contentCtrl.text.trim()),
+      // conteudo/galeria/videoUrl seguem preenchidos para versões antigas.
+      content: blocks
+          .where((b) => b.type == BlockType.text)
+          .map((b) => PlainTextHtmlConverter.ensureHtml(b.text))
+          .join(),
+      blocks: blocks,
+      music: editor?.music,
       thumbnailUrl: _coverUrl,
       coverAspectRatio: _coverUrl.isEmpty ? null : _coverAspectRatio,
-      gallery: _gallery,
-      videoUrl: _videoUrl,
-      videoFrameConfig: _videoFrameConfig,
+      gallery: [
+        for (final b in blocks)
+          if (b.type == BlockType.photo) b.url
+      ],
+      videoUrl: videos.isEmpty ? null : videos.first.url,
+      videoFrameConfig:
+          VideoFrameConfig.fromMap(videos.isEmpty ? null : videos.first.frame),
       categories: categories,
       publishedAt: widget.existingPost?.publishedAt ?? DateTime.now(),
       status: status,
@@ -303,7 +276,11 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
   /// (temporário) junto da proporção escolhida. Null se cancelar.
   Future<({File file, double ratio})?> _pickAndCropImage() async {
     final picked =
-        await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+        await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 1920,
+        maxHeight: 1920);
     if (picked == null) return null;
     final bytes = await picked.readAsBytes();
     if (!mounted) return null;
@@ -321,6 +298,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
   }
 
   Future<void> _pickAndUploadCover() async {
+    if (_uploadingCover) return;
     final cropped = await _pickAndCropImage();
     if (cropped == null) return;
     setState(() {
@@ -338,6 +316,9 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
           'e tente novamente.');
     } finally {
       if (mounted) setState(() => _uploadingCover = false);
+      try {
+        await cropped.file.delete();
+      } catch (_) {}
     }
   }
 
@@ -347,103 +328,6 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
       _coverAspectRatio = null;
       _coverLoadError = false;
     });
-  }
-
-  Future<void> _pickAndUploadGalleryImage() async {
-    final cropped = await _pickAndCropImage();
-    if (cropped == null) return;
-    setState(() => _uploadingGallery = true);
-    try {
-      final url = await _cloudinary.uploadImage(cropped.file);
-      setState(() => _gallery = [..._gallery, url]);
-    } catch (e) {
-      _showError('Falha ao enviar imagem da galeria. Verifique sua conexão '
-          'e tente novamente.');
-    } finally {
-      if (mounted) setState(() => _uploadingGallery = false);
-    }
-  }
-
-  void _removeGalleryImage(int index) {
-    setState(() {
-      final updated = List<String>.from(_gallery);
-      updated.removeAt(index);
-      _gallery = updated;
-    });
-  }
-
-  void _moveGalleryImage(int index, int delta) {
-    final newIndex = index + delta;
-    if (newIndex < 0 || newIndex >= _gallery.length) return;
-    setState(() {
-      final updated = List<String>.from(_gallery);
-      final item = updated.removeAt(index);
-      updated.insert(newIndex, item);
-      _gallery = updated;
-    });
-  }
-
-  Future<void> _pickAndUploadVideo() async {
-    final picked = await _picker.pickVideo(source: ImageSource.gallery);
-    if (picked == null) return;
-    final file = File(picked.path);
-
-    // Antes de subir, abre o editor de enquadramento com o próprio
-    // arquivo local — assim o preview é instantâneo (não depende do
-    // upload terminar) e o usuário já escolhe o corte/zoom/proporção
-    // com o vídeo real, vendo exatamente como vai ficar publicado.
-    final config = await Navigator.of(context).push<VideoFrameConfig>(
-      MaterialPageRoute(
-        builder: (_) => VideoFrameEditor(
-          videoFile: file,
-          initialConfig: _videoFrameConfig,
-        ),
-        fullscreenDialog: true,
-      ),
-    );
-    if (config == null) return; // usuário cancelou o ajuste
-
-    setState(() {
-      _pendingVideoFile = file;
-      _videoFrameConfig = config;
-      _uploadingVideo = true;
-    });
-    try {
-      final url = await _cloudinary.uploadVideo(file);
-      setState(() => _videoUrl = url);
-    } catch (e) {
-      _showError('Falha ao enviar vídeo. Verifique sua conexão e tente '
-          'novamente.');
-    } finally {
-      if (mounted) setState(() => _uploadingVideo = false);
-      // _pendingVideoFile é mantido (não zerado) para permitir reabrir
-      // o editor de enquadramento depois, sem pedir o arquivo de novo.
-    }
-  }
-
-  void _removeVideo() {
-    setState(() {
-      _videoUrl = null;
-      _pendingVideoFile = null;
-      _videoFrameConfig = VideoFrameConfig.original;
-    });
-  }
-
-  /// Reabre o editor de enquadramento para um vídeo já enviado (ou em
-  /// preview), sem precisar escolher o arquivo de novo.
-  Future<void> _adjustVideoFrame() async {
-    final file = _pendingVideoFile;
-    if (file == null) return;
-    final config = await Navigator.of(context).push<VideoFrameConfig>(
-      MaterialPageRoute(
-        builder: (_) => VideoFrameEditor(
-          videoFile: file,
-          initialConfig: _videoFrameConfig,
-        ),
-        fullscreenDialog: true,
-      ),
-    );
-    if (config != null) setState(() => _videoFrameConfig = config);
   }
 
   void _showError(String message) {
@@ -456,22 +340,16 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
       FocusScope.of(context).requestFocus(_titleFocusNode);
       return false;
     }
-    if (_contentCtrl.text.trim().isEmpty) {
-      _showError('O conteúdo é obrigatório.');
-      FocusScope.of(context).requestFocus(_contentFocusNode);
+    if (_blocksKey.currentState?.blocks.isEmpty ?? _initialBlocks().isEmpty) {
+      _showError('Adicione pelo menos um texto, foto ou vídeo.');
       return false;
     }
     if (_customCategory && _categoryCtrl.text.trim().isEmpty) {
       _showError('Digite o nome da categoria.');
       return false;
     }
-    if (_uploadingCover || _uploadingVideo || _uploadingGallery) {
-      final what = _uploadingCover
-          ? 'da imagem de capa'
-          : _uploadingVideo
-              ? 'do vídeo'
-              : 'da imagem da galeria';
-      _showError('Aguarde o envio $what terminar antes de continuar.');
+    if (_uploadingCover || (_blocksKey.currentState?.hasPending ?? false)) {
+      _showError('Aguarde os envios terminarem ou remova os que falharam.');
       return false;
     }
     return true;
@@ -481,6 +359,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     if (_saving) return; // trava contra duplo toque/salvamento simultâneo
     if (!_validate()) return;
     final previousDisplayStatus = _displayStatus;
+    _glowCtrl.repeat(reverse: true);
     setState(() {
       _saving = true;
       _savingLabel = status == PostStatus.published
@@ -536,12 +415,16 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
       if (mounted) setState(() => _displayStatus = previousDisplayStatus);
       _showError('Falha ao salvar a notícia. Tente novamente em instantes.');
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        _glowCtrl.stop();
+        setState(() => _saving = false);
+      }
     }
   }
 
   // ── Preview ──────────────────────────────────────────────────────────
   void _openPreview() {
+    final draft = _buildPost(_displayStatus);
     final categoryOption = _categoryOptionFor(_categoryCtrl.text.trim());
     showModalBottomSheet(
       context: context,
@@ -550,12 +433,10 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
       builder: (_) => _NewsPreviewSheet(
         title: _titleCtrl.text.trim(),
         summary: _summaryCtrl.text.trim(),
-        contentHtml:
-            PlainTextHtmlConverter.ensureHtml(_contentCtrl.text.trim()),
+        blocks: draft.blocks,
+        music: draft.music,
         coverUrl: _coverUrl,
         coverAspectRatio: _coverAspectRatio,
-        gallery: _gallery,
-        videoUrl: _videoUrl,
         categoryLabel:
             _categoryCtrl.text.trim().isEmpty ? null : _categoryCtrl.text.trim(),
         categoryColor: categoryOption?.color ?? AppColors.primaryOrange,
@@ -602,17 +483,21 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
             ),
           ),
           SafeArea(
-            child: _saving
-                ? _buildSavingState()
-                : Column(
+            child: Stack(fit: StackFit.expand, children: [
+              if (_saving) _buildSavingState(),
+              Offstage(
+                offstage: _saving,
+                child: Column(
                     children: [
                       _buildAppBar(),
                       Expanded(
-                        child: ListView(
+                        child: SingleChildScrollView(
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                           keyboardDismissBehavior:
                               ScrollViewKeyboardDismissBehavior.onDrag,
-                          children: [
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
                             _StatusBadgeBar(
                               status: _displayStatus,
                               isEditing: _isEditing,
@@ -717,28 +602,10 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
                               title: 'Conteúdo',
                               icon: Icons.article_rounded,
                               children: [
-                                Row(
-                                  children: [
-                                    _label('Conteúdo completo'),
-                                    const Spacer(),
-                                    _WordCountBadge(controller: _contentCtrl),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                _EditorToolbar(
-                                  onBold: _applyBold,
-                                  onUppercase: _applyUppercase,
-                                  onHighlight: _applyHighlight,
-                                ),
-                                const SizedBox(height: 8),
-                                _textField(
-                                  _contentCtrl,
-                                  hint:
-                                      'Texto da notícia. Selecione um trecho e use a barra acima para formatar.',
-                                  maxLines: 14,
-                                  minLines: 8,
-                                  focusNode: _contentFocusNode,
-                                  quietSelectionHaptics: true,
+                                BlocksEditor(
+                                  key: _blocksKey,
+                                  initial: _initialBlocks(),
+                                  initialMusic: widget.existingPost?.music,
                                 ),
                               ],
                             ),
@@ -757,25 +624,17 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
                                   onLoadError: () =>
                                       setState(() => _coverLoadError = true),
                                 ),
-                                const SizedBox(height: 20),
-                                _GallerySection(
-                                  images: _gallery,
-                                  uploading: _uploadingGallery,
-                                  onAdd: _pickAndUploadGalleryImage,
-                                  onRemove: _removeGalleryImage,
-                                  onMove: _moveGalleryImage,
-                                ),
-                                const SizedBox(height: 20),
-                                _buildVideoSection(),
                               ],
                             ),
                             const SizedBox(height: 22),
                             _buildActionButtons(),
-                          ],
+                          ]),
                         ),
                       ),
                     ],
                   ),
+              ),
+            ]),
           ),
         ],
       ),
@@ -969,205 +828,9 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
     );
   }
 
-  Widget _uploadButton({
-    required VoidCallback? onPressed,
-    required bool loading,
-    required IconData icon,
-    required String label,
-    String? loadingLabel,
-  }) {
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton.icon(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.primaryOrange,
-          side: BorderSide(color: AppColors.primaryOrange.withOpacity(0.5)),
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          backgroundColor: AppColors.primaryOrange.withOpacity(0.06),
-        ),
-        icon: loading
-            ? const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: AppColors.primaryOrange),
-              )
-            : Icon(icon, size: 18),
-        label: Text(
-          loading ? (loadingLabel ?? 'Enviando...') : label,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildVideoSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _label('Vídeo (opcional)'),
-        if (_videoUrl != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0A0A0A),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFF262626)),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryOrange.withOpacity(0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.videocam_rounded,
-                      color: AppColors.primaryOrange, size: 16),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Vídeo anexado',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        _videoUrl!,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: Colors.white54, fontSize: 11),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Tooltip(
-                  message: 'Remover vídeo',
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: _uploadingVideo ? null : _removeVideo,
-                    child: const Padding(
-                      padding: EdgeInsets.all(4),
-                      child: Icon(Icons.close_rounded,
-                          color: AppColors.textSecondary, size: 18),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (_videoUrl != null && _pendingVideoFile != null) ...[
-          _buildVideoFrameSummary(),
-          const SizedBox(height: 8),
-        ] else if (_videoUrl != null) ...[
-          // Editando um post já existente: o arquivo local não está
-          // disponível (só a URL já publicada), então não dá pra reabrir
-          // o editor com preview ao vivo. Mostra o enquadramento salvo
-          // como informação, e orienta a trocar o vídeo para poder
-          // ajustar de novo.
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0A0A0A),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFF262626)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.crop_rounded, color: Colors.white38, size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '$_videoFramePresetLabel · para ajustar, troque o vídeo',
-                    style: const TextStyle(color: Colors.white38, fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-        _uploadButton(
-          onPressed: _uploadingVideo ? null : _pickAndUploadVideo,
-          loading: _uploadingVideo,
-          loadingLabel: 'Processando vídeo...',
-          icon: Icons.video_call_rounded,
-          label: _videoUrl == null ? 'Adicionar vídeo' : 'Trocar vídeo',
-        ),
-      ],
-    );
-  }
-
-  // ── Enquadramento de exibição do vídeo ────────────────────────────────
-  // Mostra o preset/proporção atualmente escolhidos e permite reabrir o
-  // editor de enquadramento (VideoFrameEditor) a qualquer momento antes
-  // de publicar, com preview ao vivo do próprio vídeo selecionado.
-  String get _videoFramePresetLabel {
-    switch (_videoFrameConfig.preset) {
-      case VideoFramePreset.original:
-        return 'Tamanho original';
-      case VideoFramePreset.ratio16x9:
-        return 'Proporção 16:9';
-      case VideoFramePreset.ratio1x1:
-        return 'Proporção 1:1';
-      case VideoFramePreset.ratio4x5:
-        return 'Proporção 4:5';
-      case VideoFramePreset.ratio9x16:
-        return 'Proporção 9:16';
-      case VideoFramePreset.custom:
-        return 'Enquadramento livre';
-    }
-  }
-
-  Widget _buildVideoFrameSummary() {
-    return GestureDetector(
-      onTap: _adjustVideoFrame,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-        decoration: BoxDecoration(
-          color: const Color(0xFF0A0A0A),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFF262626)),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.crop_rounded, color: AppColors.primaryOrange, size: 18),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _videoFramePresetLabel,
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
-              ),
-            ),
-            const Text(
-              'Ajustar',
-              style: TextStyle(
-                  color: AppColors.primaryOrange,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(width: 4),
-            const Icon(Icons.chevron_right_rounded,
-                color: AppColors.primaryOrange, size: 18),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildActionButtons() {
     final bool uploadingAny =
-        _uploadingCover || _uploadingVideo || _uploadingGallery;
+        _uploadingCover;
     return Column(
       children: [
         // RepaintBoundary: o brilho pulsante repinta a cada frame; sem
@@ -1514,67 +1177,6 @@ class _CounterTextField extends StatelessWidget {
 // Contador de palavras/caracteres do conteúdo completo — só
 // informativo, ao lado do label da seção.
 // ═══════════════════════════════════════════════════════════════════
-class _WordCountBadge extends StatefulWidget {
-  final TextEditingController controller;
-  const _WordCountBadge({required this.controller});
-
-  @override
-  State<_WordCountBadge> createState() => _WordCountBadgeState();
-}
-
-class _WordCountBadgeState extends State<_WordCountBadge> {
-  String _lastText = '';
-  int _words = 0;
-  int _chars = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _recount();
-    widget.controller.addListener(_onChanged);
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onChanged);
-    super.dispose();
-  }
-
-  void _recount() {
-    final text = widget.controller.text;
-    _lastText = text;
-    final trimmed = text.trim();
-    _words = trimmed.isEmpty ? 0 : trimmed.split(RegExp(r'\s+')).length;
-    _chars = text.runes.length;
-  }
-
-  // O controller também avisa em mudança de seleção/cursor: só recontamos
-  // (e reconstruímos) quando o texto de fato mudou.
-  void _onChanged() {
-    if (widget.controller.text == _lastText) return;
-    setState(_recount);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      '$_words palavras · $_chars caracteres',
-      style: const TextStyle(
-        color: AppColors.textSecondary,
-        fontSize: 10.5,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// SELETOR DE CATEGORIA — chips horizontais com as mesmas categorias,
-// ícones e cores usados em CategoryBar (Home). Ao tocar, preenche o
-// mesmo _categoryCtrl que _buildPost já lê — nenhuma mudança na forma
-// como a categoria é salva (continua sendo uma string simples,
-// convertida por CategoryModel.fromString).
-// ═══════════════════════════════════════════════════════════════════
 class _CategorySelector extends StatelessWidget {
   final TextEditingController controller;
   final bool customMode;
@@ -1701,116 +1303,6 @@ class _CategorySelector extends StatelessWidget {
 // aplicados sobre o trecho selecionado no campo "Conteúdo completo".
 // Mesmas três ações de sempre; só o visual (labels com tooltip) foi
 // reforçado.
-// ═══════════════════════════════════════════════════════════════════
-class _EditorToolbar extends StatelessWidget {
-  final VoidCallback onBold;
-  final VoidCallback onUppercase;
-  final VoidCallback onHighlight;
-
-  const _EditorToolbar({
-    required this.onBold,
-    required this.onUppercase,
-    required this.onHighlight,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _FormatButton(
-          icon: Icons.format_bold_rounded,
-          label: 'Negrito',
-          tooltip: 'Aplicar negrito ao trecho selecionado',
-          onTap: onBold,
-        ),
-        const SizedBox(width: 8),
-        _FormatButton(
-          icon: Icons.text_fields_rounded,
-          label: 'MAIÚSC.',
-          tooltip: 'Colocar o trecho selecionado em maiúsculas',
-          onTap: onUppercase,
-        ),
-        const SizedBox(width: 8),
-        _FormatButton(
-          icon: Icons.border_color_rounded,
-          label: 'Destacar',
-          tooltip: 'Destacar o trecho selecionado em laranja',
-          onTap: onHighlight,
-          highlighted: true,
-        ),
-      ],
-    );
-  }
-}
-
-class _FormatButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String tooltip;
-  final VoidCallback onTap;
-  final bool highlighted;
-
-  const _FormatButton({
-    required this.icon,
-    required this.label,
-    required this.tooltip,
-    required this.onTap,
-    this.highlighted = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Tooltip(
-        message: tooltip,
-        child: Material(
-          color: highlighted
-              ? AppColors.primaryOrange.withOpacity(0.14)
-              : const Color(0xFF0A0A0A),
-          borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: onTap,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 44),
-              padding: const EdgeInsets.symmetric(vertical: 9),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: highlighted
-                      ? AppColors.primaryOrange.withOpacity(0.5)
-                      : const Color(0xFF262626),
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon,
-                      size: 16,
-                      color: highlighted ? AppColors.primaryOrange : Colors.white70),
-                  const SizedBox(height: 2),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: highlighted ? AppColors.primaryOrange : Colors.white70,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// CAPA — preview grande, estado de carregamento, tratamento de erro
-// amigável (em vez de deixar o Image.network quebrar visualmente) e
-// botões de trocar/remover.
 // ═══════════════════════════════════════════════════════════════════
 class _CoverSection extends StatelessWidget {
   final String coverUrl;
@@ -2059,274 +1551,23 @@ class _EmptyMediaPlaceholder extends StatelessWidget {
 // verdade (thumbnails), permite adicionar, remover e reordenar — sem
 // mudar o formato de dados (continua List<String> de URLs Cloudinary).
 // ═══════════════════════════════════════════════════════════════════
-class _GallerySection extends StatelessWidget {
-  final List<String> images;
-  final bool uploading;
-  final VoidCallback onAdd;
-  final void Function(int index) onRemove;
-  final void Function(int index, int delta) onMove;
-
-  const _GallerySection({
-    required this.images,
-    required this.uploading,
-    required this.onAdd,
-    required this.onRemove,
-    required this.onMove,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Text(
-              'Galeria de imagens (opcional)',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.4,
-              ),
-            ),
-            const SizedBox(width: 6),
-            if (images.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryOrange.withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '${images.length}',
-                  style: const TextStyle(
-                    color: AppColors.primaryOrange,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (images.isNotEmpty)
-          SizedBox(
-            height: 96,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: images.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                return _GalleryThumb(
-                  url: images[index],
-                  canMoveLeft: index > 0,
-                  canMoveRight: index < images.length - 1,
-                  onRemove: () => onRemove(index),
-                  onMoveLeft: () => onMove(index, -1),
-                  onMoveRight: () => onMove(index, 1),
-                );
-              },
-            ),
-          )
-        else
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 18),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0A0A0A),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFF262626)),
-            ),
-            child: const Center(
-              child: Text(
-                'Nenhuma imagem na galeria ainda',
-                style: TextStyle(color: Colors.white38, fontSize: 12),
-              ),
-            ),
-          ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: uploading ? null : onAdd,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.primaryOrange,
-              side: BorderSide(color: AppColors.primaryOrange.withOpacity(0.5)),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              backgroundColor: AppColors.primaryOrange.withOpacity(0.06),
-            ),
-            icon: uploading
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: AppColors.primaryOrange),
-                  )
-                : const Icon(Icons.add_photo_alternate_rounded, size: 18),
-            label: Text(
-              uploading ? 'Enviando imagem...' : 'Adicionar imagem à galeria',
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _GalleryThumb extends StatelessWidget {
-  final String url;
-  final bool canMoveLeft;
-  final bool canMoveRight;
-  final VoidCallback onRemove;
-  final VoidCallback onMoveLeft;
-  final VoidCallback onMoveRight;
-
-  const _GalleryThumb({
-    required this.url,
-    required this.canMoveLeft,
-    required this.canMoveRight,
-    required this.onRemove,
-    required this.onMoveLeft,
-    required this.onMoveRight,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Stack(
-        children: [
-          Container(
-            width: 96,
-            height: 96,
-            color: const Color(0xFF0A0A0A),
-            child: Image.network(
-              url,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stack) => const Icon(
-                Icons.broken_image_outlined,
-                color: Colors.white24,
-                size: 22,
-              ),
-              loadingBuilder: (context, child, progress) {
-                if (progress == null) return child;
-                return const Center(
-                  child: SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: AppColors.primaryOrange),
-                  ),
-                );
-              },
-            ),
-          ),
-          Positioned(
-            top: 3,
-            right: 3,
-            child: Tooltip(
-              message: 'Remover imagem',
-              child: GestureDetector(
-                onTap: onRemove,
-                child: const CircleAvatar(
-                  radius: 11,
-                  backgroundColor: Colors.black87,
-                  child: Icon(Icons.close_rounded, size: 13, color: Colors.white),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: 3,
-            left: 3,
-            right: 3,
-            child: Row(
-              children: [
-                _ThumbArrow(
-                  icon: Icons.chevron_left_rounded,
-                  enabled: canMoveLeft,
-                  onTap: onMoveLeft,
-                  tooltip: 'Mover para a esquerda',
-                ),
-                const Spacer(),
-                _ThumbArrow(
-                  icon: Icons.chevron_right_rounded,
-                  enabled: canMoveRight,
-                  onTap: onMoveRight,
-                  tooltip: 'Mover para a direita',
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ThumbArrow extends StatelessWidget {
-  final IconData icon;
-  final bool enabled;
-  final VoidCallback onTap;
-  final String tooltip;
-
-  const _ThumbArrow({
-    required this.icon,
-    required this.enabled,
-    required this.onTap,
-    required this.tooltip,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (!enabled) return const SizedBox(width: 20, height: 20);
-    return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 20,
-          height: 20,
-          decoration: BoxDecoration(
-            color: Colors.black87,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Icon(icon, size: 15, color: Colors.white),
-        ),
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// PRÉ-VISUALIZAÇÃO — bottom sheet somente leitura mostrando como a
-// notícia deve aparecer: capa, categoria, título, resumo, conteúdo
-// (renderizado a partir das tags <b>/<mark> já usadas pelo restante do
-// app), galeria e indicação de vídeo anexado. Não lê nem grava nada;
-// é só uma projeção do estado atual do formulário.
-// ═══════════════════════════════════════════════════════════════════
 class _NewsPreviewSheet extends StatelessWidget {
+  final List<ContentBlock> blocks;
+  final PostMusic? music;
   final String title;
   final String summary;
-  final String contentHtml;
   final String coverUrl;
   final double? coverAspectRatio;
-  final List<String> gallery;
-  final String? videoUrl;
   final String? categoryLabel;
   final Color categoryColor;
 
   const _NewsPreviewSheet({
+    required this.blocks,
+    required this.music,
     required this.title,
     required this.summary,
-    required this.contentHtml,
     required this.coverUrl,
     required this.coverAspectRatio,
-    required this.gallery,
-    required this.videoUrl,
     required this.categoryLabel,
     required this.categoryColor,
   });
@@ -2451,69 +1692,7 @@ class _NewsPreviewSheet extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 16),
-                    if (videoUrl != null)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 14),
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 10, horizontal: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF141414),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFF262626)),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(Icons.play_circle_fill_rounded,
-                                color: AppColors.primaryOrange, size: 20),
-                            SizedBox(width: 8),
-                            Text(
-                              'Esta notícia inclui um vídeo',
-                              style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600),
-                            ),
-                          ],
-                        ),
-                      ),
-                    _PreviewHtmlContent(html: contentHtml),
-                    if (gallery.isNotEmpty) ...[
-                      const SizedBox(height: 18),
-                      const Text(
-                        'GALERIA',
-                        style: TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 90,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: gallery.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 8),
-                          itemBuilder: (context, index) => ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Image.network(
-                              gallery[index],
-                              width: 90,
-                              height: 90,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stack) => Container(
-                                width: 90,
-                                height: 90,
-                                color: const Color(0xFF0A0A0A),
-                                child: const Icon(Icons.broken_image_outlined,
-                                    color: Colors.white24, size: 20),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                    PostBlocksView(blocks: blocks, music: music),
                   ],
                 ),
               ),
@@ -2523,97 +1702,6 @@ class _NewsPreviewSheet extends StatelessWidget {
       },
     );
   }
-}
-
-/// Renderiza, de forma bem simples e só para preview, o HTML já usado
-/// pelo restante do app (<p>, <br>, <b>/<strong>, <mark>). Não é um
-/// parser de HTML completo — é suficiente para o conteúdo que o
-/// próprio editor produz via PlainTextHtmlConverter e a toolbar de
-/// formatação, então não introduz nenhuma dependência nova nem altera
-/// como o conteúdo é salvo.
-class _PreviewHtmlContent extends StatelessWidget {
-  final String html;
-  const _PreviewHtmlContent({required this.html});
-
-  @override
-  Widget build(BuildContext context) {
-    if (html.trim().isEmpty) {
-      return const Text(
-        'Sem conteúdo ainda.',
-        style: TextStyle(color: Colors.white38, fontSize: 13),
-      );
-    }
-
-    final baseStyle = const TextStyle(
-      color: Colors.white70,
-      fontSize: 14.5,
-      height: 1.55,
-    );
-
-    final paragraphs = html.split(RegExp(r'</p>', caseSensitive: false));
-    final widgets = <Widget>[];
-    for (final raw in paragraphs) {
-      final withoutOpenTag =
-          raw.replaceAll(RegExp(r'<p[^>]*>', caseSensitive: false), '');
-      if (withoutOpenTag.trim().isEmpty) continue;
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: _buildInlineSpan(withoutOpenTag, baseStyle),
-      ));
-    }
-
-    if (widgets.isEmpty) {
-      widgets.add(_buildInlineSpan(html, baseStyle));
-    }
-
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: widgets);
-  }
-
-  Widget _buildInlineSpan(String source, TextStyle baseStyle) {
-    final tagPattern =
-        RegExp(r'<(/?)(mark|b|strong)>|<br\s*/?>', caseSensitive: false);
-    final children = <InlineSpan>[];
-    final markStyle =
-        baseStyle.copyWith(color: AppColors.primaryOrange, fontWeight: FontWeight.w800);
-    final boldStyle = baseStyle.copyWith(fontWeight: FontWeight.w800);
-
-    int cursor = 0;
-    final stack = <String>[];
-    TextStyle current() =>
-        stack.isEmpty ? baseStyle : (stack.last == 'mark' ? markStyle : boldStyle);
-
-    for (final match in tagPattern.allMatches(source)) {
-      if (match.start > cursor) {
-        children.add(TextSpan(
-          text: _unescape(source.substring(cursor, match.start)),
-          style: current(),
-        ));
-      }
-      final full = match.group(0)!.toLowerCase();
-      if (full.startsWith('<br')) {
-        children.add(const TextSpan(text: '\n'));
-      } else {
-        final isClosing = match.group(1) == '/';
-        final tagName = match.group(2)!.toLowerCase();
-        final normalized = tagName == 'strong' ? 'b' : tagName;
-        if (isClosing) {
-          if (stack.isNotEmpty && stack.last == normalized) stack.removeLast();
-        } else {
-          stack.add(normalized);
-        }
-      }
-      cursor = match.end;
-    }
-    if (cursor < source.length) {
-      children.add(TextSpan(text: _unescape(source.substring(cursor)), style: current()));
-    }
-    return RichText(text: TextSpan(style: baseStyle, children: children));
-  }
-
-  String _unescape(String text) => text
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&amp;', '&');
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -2754,113 +1842,4 @@ class _QuietSelectionControls extends TextSelectionControls {
 
   @override
   void handleSelectAll(TextSelectionDelegate delegate) => _base.handleSelectAll(delegate);
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// Faz o campo "Conteúdo completo" mostrar, em tempo real, o efeito da
-// formatação inserida pela toolbar: o trecho entre <mark>...</mark>
-// aparece já em laranja/negrito, e entre <b>...</b> já em negrito —
-// sem esconder as tags (elas continuam visíveis e editáveis como
-// texto), só coloridas, para o ADM ver de imediato o que vai virar
-// destaque quando a notícia for publicada.
-class _RichTextEditingController extends TextEditingController {
-  _RichTextEditingController({String? text}) : super(text: text);
-
-  static final RegExp _tagPattern = RegExp(
-    r'<(/?)(mark|b|strong)>',
-    caseSensitive: false,
-  );
-
-  // Cache do último resultado: buildTextSpan é chamado pelo Flutter não só
-  // quando o texto muda, mas também a cada toque/arrasto de seleção (ex.:
-  // ao selecionar um trecho para copiar). Sem esse cache, cada um desses
-  // toques recalculava e recriava todos os spans do zero, fazendo o menu
-  // de copiar/colar "tremer"/reposicionar. Agora só reprocessa quando o
-  // texto realmente muda; seleção sozinha reaproveita o resultado.
-  String? _cachedSource;
-  TextStyle? _cachedBaseStyle;
-  TextSpan? _cachedSpan;
-
-  @override
-  TextSpan buildTextSpan({
-    required BuildContext context,
-    TextStyle? style,
-    required bool withComposing,
-  }) {
-    final source = text;
-    final baseStyle = style ?? const TextStyle();
-
-    // Sem nenhuma tag de formatação no texto: usa o comportamento padrão
-    // do Flutter, que trata corretamente composição do teclado (IME) e
-    // seleção. É o caminho mais comum (a maior parte do texto digitado
-    // não tem tag nenhuma), e evita qualquer risco de quebrar o gesto
-    // de selecionar/colar.
-    if (!_tagPattern.hasMatch(source)) {
-      _cachedSource = null;
-      _cachedSpan = null;
-      return super.buildTextSpan(
-        context: context,
-        style: style,
-        withComposing: withComposing,
-      );
-    }
-
-    if (_cachedSource == source &&
-        _cachedBaseStyle == baseStyle &&
-        _cachedSpan != null) {
-      return _cachedSpan!;
-    }
-
-    final children = <InlineSpan>[];
-
-    final tagStyle = baseStyle.copyWith(
-      color: const Color(0xFF555555),
-      fontWeight: FontWeight.w400,
-    );
-    final markStyle = baseStyle.copyWith(
-      color: AppColors.primaryOrange,
-      fontWeight: FontWeight.w800,
-    );
-    final boldStyle = baseStyle.copyWith(fontWeight: FontWeight.w800);
-
-    int cursor = 0;
-    final List<String> stack = [];
-
-    TextStyle currentStyle() {
-      if (stack.isEmpty) return baseStyle;
-      return stack.last == 'mark' ? markStyle : boldStyle;
-    }
-
-    for (final match in _tagPattern.allMatches(source)) {
-      if (match.start > cursor) {
-        children.add(TextSpan(
-          text: source.substring(cursor, match.start),
-          style: currentStyle(),
-        ));
-      }
-      // A tag em si aparece discreta (cinza), pra não poluir, mas
-      // continua editável normalmente como parte do texto.
-      children.add(TextSpan(text: match.group(0), style: tagStyle));
-
-      final isClosing = match.group(1) == '/';
-      final tagName = match.group(2)!.toLowerCase();
-      final normalized = tagName == 'strong' ? 'b' : tagName;
-      if (isClosing) {
-        if (stack.isNotEmpty && stack.last == normalized) stack.removeLast();
-      } else {
-        stack.add(normalized);
-      }
-      cursor = match.end;
-    }
-
-    if (cursor < source.length) {
-      children.add(TextSpan(text: source.substring(cursor), style: currentStyle()));
-    }
-
-    final span = TextSpan(style: baseStyle, children: children);
-    _cachedSource = source;
-    _cachedBaseStyle = baseStyle;
-    _cachedSpan = span;
-    return span;
-  }
 }
