@@ -53,16 +53,15 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
   // Guardando o Stream aqui, criado uma única vez, ele nunca muda de
   // identidade entre rebuilds — só é criado de novo se a tela inteira
   // for desmontada e remontada (troca real de aba/tela).
-  // Paginação: 20 por vez. Busca e rascunhos leem a lista completa.
-  int _limit = 20;
-  int? _streamLimit = 20;
+  // Mostra só as 3 mais recentes. Busca e rascunhos leem a lista completa.
+  int? _streamLimit = 15;
   late Stream<QuerySnapshot<Map<String, dynamic>>> _cached =
-      widget.newsService.allNewsStream(limit: 20);
+      widget.newsService.allNewsStream(limit: 15);
   (int, int, int) _counts = (0, 0, 0);
 
   Stream<QuerySnapshot<Map<String, dynamic>>> get _newsStream {
     final full = _search.isNotEmpty || _filterStatus == PostStatus.draft;
-    final wanted = full ? null : _limit;
+    final wanted = full ? null : 15;
     if (wanted != _streamLimit) {
       _streamLimit = wanted;
       _cached = widget.newsService.allNewsStream(limit: wanted);
@@ -232,8 +231,6 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
             // antes de aplicar busca/filtro — para os chips do topo
             // sempre refletirem o total real.
             final (total, publishedCount, draftCount) = _counts;
-            final hasMore = _streamLimit != null &&
-                snapshot.data!.docs.length >= _streamLimit!;
 
             if (_filterStatus != null) {
               posts = posts.where((p) => p.status == _filterStatus).toList();
@@ -242,6 +239,9 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
               final q = _search.toLowerCase();
               posts = posts.where((p) => p.title.toLowerCase().contains(q)).toList();
             }
+            final limited =
+                _search.isEmpty && _filterStatus != PostStatus.draft;
+            if (limited) posts = posts.take(3).toList();
 
             // O header (contadores + chips + campo de busca) é um widget
             // próprio (_NewsHeader), com Key fixa, em vez de ser montado
@@ -276,20 +276,25 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
                       },
                     ),
                     Expanded(
-                      child: posts.isEmpty && !hasMore
+                      child: posts.isEmpty
                           ? const AdminEmptyState(
                               icon: Icons.search_off_rounded,
                               message: 'Nenhuma notícia encontrada',
                             )
                           : ListView.builder(
                               padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                              itemCount: posts.length + (hasMore ? 1 : 0),
+                              itemCount: posts.length + (limited ? 1 : 0),
                               itemBuilder: (context, i) {
                                 if (i == posts.length) {
-                                  return TextButton(
-                                    onPressed: () =>
-                                        setState(() => _limit += 20),
-                                    child: const Text('Carregar mais'),
+                                  return const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 16),
+                                    child: Text(
+                                      'Busque pela manchete para ver as mais antigas.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                          color: AppColors.textSecondary,
+                                          fontSize: 12),
+                                    ),
                                   );
                                 }
                                 return _NewsCard(
@@ -467,7 +472,7 @@ class _NewsHeader extends StatelessWidget {
             onChanged: onSearchChanged,
             style: const TextStyle(color: Colors.white, fontSize: 14),
             decoration: InputDecoration(
-              hintText: 'Buscar por título...',
+              hintText: 'Buscar pela manchete...',
               hintStyle: const TextStyle(color: AppColors.textSecondary),
               prefixIcon: const Icon(Icons.search_rounded,
                   color: AppColors.primaryOrange, size: 20),
