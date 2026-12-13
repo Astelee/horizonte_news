@@ -50,6 +50,7 @@ dependencies:
 
   # Seleção de imagem/vídeo
   image_picker: ^1.1.2
+  file_picker: ^8.1.2  # música da matéria
   # Recorte de imagem: widget 100% Flutter (sem Activity nativa
   # separada no Android), evita conflito com image_picker no
   # onActivityResult (crash "Reply already submitted").
