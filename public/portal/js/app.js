@@ -4,6 +4,7 @@ import { fetchFeed, fetchPost, fetchPostStats, searchPosts, fetchMostRead, fetch
 import { findUrgentPost, urgentBannerHtml, xpEventBannerHtml } from './banners.js';
 import { esc, imgUrl, postUrl, postPath, categoryPath, fmtAgo, formatCount, picture, coverFigure, adHtml, heroSlide, card, row, rankItem,
   sectionHead, skeletonList, emptyState, renderContent, plain } from './render.js';
+import { renderBlocks, mountBlocks } from './blocks.js';
 import { PAGES } from './pages.js';
 import { legalPageHtml, initLegalPage } from './legal.js';
 import { loadMore, nextPage } from './paging.js';
@@ -352,10 +353,11 @@ async function viewPost(id, postId) {
         publisher: { '@type': 'NewsMediaOrganization', name: CONFIG.siteName, logo: { '@type': 'ImageObject', url: CONFIG.siteUrl + CONFIG.logo } } },
       breadcrumbLd([{ name: 'Início', path: '/' }, ...(catHref ? [{ name: cat, path: catHref }] : []), { name: p.title, path }])] } });
 
-  const media = p.video
+  const blocked = p.blocks.length > 0;
+  const media = p.video && !blocked
     ? `<video class="cover" controls preload="none" playsinline${p.cover ? ` poster="${esc(imgUrl(p.cover, 1200))}"` : ''} src="${esc(p.video)}"></video>`
     : coverFigure(p);
-  const gallery = p.gallery.length ? `<section class="gallery" aria-label="Galeria de imagens">${p.gallery.map((g) => `<a href="${esc(g)}" target="_blank" rel="noopener">${picture(g, 'Imagem da matéria', { w: 600, sizes: '(min-width:640px) 33vw, 50vw' })}</a>`).join('')}</section>` : '';
+  const gallery = p.gallery.length && !blocked ? `<section class="gallery" aria-label="Galeria de imagens">${p.gallery.map((g) => `<a href="${esc(g)}" target="_blank" rel="noopener">${picture(g, 'Imagem da matéria', { w: 600, sizes: '(min-width:640px) 33vw, 50vw' })}</a>`).join('')}</section>` : '';
 
   $app.innerHTML = `<div class="progress" id="progress" aria-hidden="true"></div><div class="wrap">
     <div class="layout"><article class="main article">
@@ -369,11 +371,13 @@ async function viewPost(id, postId) {
       </p>
       ${p.summary ? `<p class="article__sub">${esc(p.summary)}</p>` : ''}
       <div class="artbar"><div class="favslot" id="favslot"></div>${shareButton(p)}</div>${media}
-      <div class="prose">${renderContent(p.content, adHtml(ad, 'inline'))}</div>
+      ${blocked ? renderBlocks(p, adHtml(ad, 'inline')) : `<div class="prose">${renderContent(p.content, adHtml(ad, 'inline'))}</div>`}
       ${p.author ? `<p class="artauthor">Redator: <strong>${esc(p.author)}</strong></p>` : ''}
       ${gallery}
       <section class="block" id="comments"></section>
       <section class="block" id="related"></section></article>${sidebar(mostRead, ad)}</div></div>`;
+
+  cleanup.push(mountBlocks($app));
 
   // XP de leitura (espelha o app): rolar mais de 300px OU 8s na matéria, o que vier
   // primeiro, uma única vez por visualização. Só para quem tem sessão; fire-and-forget,
