@@ -38,7 +38,10 @@ class _Item {
 class BlocksEditorState extends State<BlocksEditor> {
   final _picker = ImagePicker();
   final _cloud = CloudinaryUploadService();
-  late final List<_Item> _items = widget.initial.map(_Item.new).toList();
+  // Matéria nova já abre com o campo da legenda.
+  late final List<_Item> _items = widget.initial.isEmpty
+      ? [_Item(ContentBlock(id: _newId(), type: BlockType.text))]
+      : widget.initial.map(_Item.new).toList();
 
   late PostMusic? music = widget.initialMusic;
   bool _sendingMusic = false;
@@ -207,7 +210,7 @@ class BlocksEditorState extends State<BlocksEditor> {
           minLines: 4,
           maxLines: 12,
           style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(hintText: 'Texto do bloco'),
+          decoration: const InputDecoration(hintText: 'Escreva a legenda da matéria'),
         ),
       ]);
     }
@@ -240,7 +243,7 @@ class BlocksEditorState extends State<BlocksEditor> {
   @override
   Widget build(BuildContext context) {
     const names = {
-      BlockType.text: 'Texto',
+      BlockType.text: 'Legenda',
       BlockType.photo: 'Foto',
       BlockType.video: 'Vídeo',
     };
