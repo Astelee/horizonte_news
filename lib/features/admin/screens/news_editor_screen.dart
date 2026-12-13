@@ -336,12 +336,12 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
 
   bool _validate() {
     if (_titleCtrl.text.trim().isEmpty) {
-      _showError('O título é obrigatório.');
+      _showError('A manchete é obrigatória.');
       FocusScope.of(context).requestFocus(_titleFocusNode);
       return false;
     }
     if (_blocksKey.currentState?.blocks.isEmpty ?? _initialBlocks().isEmpty) {
-      _showError('Adicione pelo menos um texto, foto ou vídeo.');
+      _showError('Escreva a legenda ou adicione uma foto ou vídeo.');
       return false;
     }
     if (_customCategory && _categoryCtrl.text.trim().isEmpty) {
@@ -508,24 +508,20 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
                               title: 'Informações da notícia',
                               icon: Icons.info_outline_rounded,
                               children: [
-                                _label('Título'),
+                                _label('Manchete'),
                                 _CounterTextField(
                                   controller: _titleCtrl,
                                   focusNode: _titleFocusNode,
-                                  hint: 'Título chamativo e direto da notícia',
+                                  hint: 'Manchete chamativa e direta da notícia',
                                   maxLines: null,
                                   minLines: 1,
                                 ),
                                 const SizedBox(height: 14),
-                                _label('Resumo / linha fina'),
-                                _CounterTextField(
-                                  controller: _summaryCtrl,
-                                  focusNode: _summaryFocusNode,
-                                  hint:
-                                      'Resumo curto que aparece na listagem e no compartilhamento',
-                                  maxLines: 3,
-                                  minLines: 2,
-                                  softLimit: _kSummarySoftLimit,
+                                _label('Legenda'),
+                                BlocksEditor(
+                                  key: _blocksKey,
+                                  initial: _initialBlocks(),
+                                  initialMusic: widget.existingPost?.music,
                                 ),
                                 const SizedBox(height: 14),
                                 _label('Categoria'),
@@ -534,78 +530,6 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
                                   customMode: _customCategory,
                                   onSelected: _selectCategory,
                                   onCustomSelected: _selectCustomCategory,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            _SectionCard(
-                              title: 'Portal (site)',
-                              icon: Icons.language_rounded,
-                              children: [
-                                SwitchListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  activeColor: AppColors.primaryOrange,
-                                  title: const Text(
-                                    'Destaque no carrossel do site',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: const Text(
-                                    'Aparece no carrossel da página inicial do portal '
-                                    '(até 5 destaques, os mais recentes primeiro).',
-                                    style: TextStyle(
-                                      color: AppColors.textSecondary,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  value: _portalFeatured,
-                                  onChanged: (v) =>
-                                      setState(() => _portalFeatured = v),
-                                ),
-                                SwitchListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  activeColor: AppColors.primaryOrange,
-                                  title: const Text(
-                                    'Conteúdo patrocinado',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: const Text(
-                                    'O portal identifica a matéria como patrocinada.',
-                                    style: TextStyle(
-                                      color: AppColors.textSecondary,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  value: _portalSponsored,
-                                  onChanged: (v) =>
-                                      setState(() => _portalSponsored = v),
-                                ),
-                                if (_portalSponsored) ...[
-                                  const SizedBox(height: 8),
-                                  _label('Nome do patrocinador'),
-                                  _textField(
-                                    _sponsorCtrl,
-                                    hint: 'Ex.: Loja XYZ',
-                                  ),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            _SectionCard(
-                              title: 'Conteúdo',
-                              icon: Icons.article_rounded,
-                              children: [
-                                BlocksEditor(
-                                  key: _blocksKey,
-                                  initial: _initialBlocks(),
-                                  initialMusic: widget.existingPost?.music,
                                 ),
                               ],
                             ),
