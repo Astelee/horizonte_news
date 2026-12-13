@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -14,6 +13,7 @@ import '../providers/user_xp_provider.dart';
 import '../config/app_colors.dart';
 import '../widgets/comments_section.dart';
 import '../widgets/post_video_player.dart';
+import '../widgets/post_blocks_view.dart';
 import '../widgets/news_card.dart';
 import '../features/admin/services/admin_views_service.dart';
 import '../config/app_links_config.dart';
@@ -319,14 +319,18 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                               _buildTitle(context, post),
                               _buildMeta(context, post),
                               _buildGlowDivider(),
+                              if (post.blocks.isNotEmpty)
+                                PostBlocksView(
+                                    blocks: post.blocks, music: post.music)
+                              else ...[
                               if (post.videoUrl != null &&
                                   post.videoUrl!.trim().isNotEmpty)
                                 PostVideoPlayer(
                                   videoUrl: post.videoUrl!,
                                   frameConfig: post.videoFrameConfig,
                                 ),
-                              _buildHtmlContent(
-                                  context, normalizedContent, isDark),
+                              ArticleHtml(content: normalizedContent),
+                              ],
                               _buildAuthorFooter(),
                               _buildGlowDivider(),
                               CommentsSection(
@@ -901,124 +905,6 @@ class _PostDetailScreenState extends State<PostDetailScreen>
   // ─────────────────────────────────────────────────────────────
   // CONTEÚDO HTML
   // ─────────────────────────────────────────────────────────────
-  Widget _buildHtmlContent(
-      BuildContext context, String content, bool isDark) {
-    final textColor =
-        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
-    final secondaryColor = isDark
-        ? AppColors.textSecondaryDark
-        : AppColors.textSecondaryLight;
-
-    String colorToCss(Color c) =>
-        'rgba(${c.red}, ${c.green}, ${c.blue}, ${c.opacity})';
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: HtmlWidget(
-        content,
-        textStyle: const TextStyle(fontFamily: 'Roboto'),
-        customStylesBuilder: (element) {
-          switch (element.localName) {
-            case 'p':
-              return {
-                'font-size': '14.5px',
-                'line-height': '1.85',
-                'color': colorToCss(secondaryColor),
-                'font-weight': 'normal',
-                'margin': '0 0 20px 0',
-                'display': 'block',
-              };
-            case 'br':
-              return {'display': 'none'};
-            case 'h1':
-              return {
-                'font-size': '22px',
-                'font-weight': '800',
-                'color': colorToCss(AppColors.primaryOrange),
-                'margin': '24px 0 10px 0',
-                'display': 'block',
-              };
-            case 'h2':
-              return {
-                'font-size': '20px',
-                'font-weight': '700',
-                'color': colorToCss(AppColors.primaryOrangeLight),
-                'margin': '20px 0 8px 0',
-                'display': 'block',
-              };
-            case 'h3':
-              return {
-                'font-size': '18px',
-                'font-weight': '700',
-                'color': colorToCss(AppColors.primaryOrangeLight),
-                'margin': '16px 0 6px 0',
-                'display': 'block',
-              };
-            case 'a':
-              return {
-                'color': colorToCss(AppColors.primaryOrange),
-                'text-decoration': 'underline',
-              };
-            case 'strong':
-            case 'b':
-              return {
-                'font-weight': '700',
-                'color': colorToCss(textColor),
-              };
-            case 'em':
-              return {
-                'font-style': 'italic',
-                'color': colorToCss(secondaryColor),
-              };
-            case 'blockquote':
-              return {
-                'border-left':
-                    '3px solid ${colorToCss(AppColors.primaryOrange)}',
-                'padding-left': '16px',
-                'margin': '16px 0 20px 0',
-                'font-style': 'italic',
-                'color': colorToCss(secondaryColor),
-                'font-size': '14.5px',
-              };
-            case 'ul':
-            case 'ol':
-              return {
-                'margin': '0 0 16px 4px',
-                'padding': '0',
-              };
-            case 'li':
-              return {
-                'font-size': '14.5px',
-                'line-height': '1.8',
-                'color': colorToCss(secondaryColor),
-                'font-weight': 'normal',
-                'margin': '0 0 8px 0',
-              };
-            case 'img':
-              return {
-                'margin': '16px 0',
-                'padding': '0',
-                'display': 'block',
-              };
-            case 'div':
-            case 'span':
-              return {'margin': '0', 'padding': '0'};
-            case 'mark':
-              return {
-                'background-color': 'transparent',
-                'color': colorToCss(AppColors.primaryOrange),
-                'font-weight': '800',
-                'padding': '0',
-                'margin': '0',
-              };
-            default:
-              return null;
-          }
-        },
-      ),
-    );
-  }
-
   // ─────────────────────────────────────────────────────────────
   // BOTÃO GLASS
   // ─────────────────────────────────────────────────────────────
