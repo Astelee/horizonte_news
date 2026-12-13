@@ -16,8 +16,20 @@ class AdminNewsService {
 
   /// Lista todas as notícias (qualquer status), mais recentes
   /// primeiro — usado na listagem do painel ADM.
-  Stream<QuerySnapshot<Map<String, dynamic>>> allNewsStream() {
-    return _col.orderBy('atualizadoEm', descending: true).snapshots();
+  Stream<QuerySnapshot<Map<String, dynamic>>> allNewsStream({int? limit}) {
+    final query = _col.orderBy('atualizadoEm', descending: true);
+    return (limit == null ? query : query.limit(limit)).snapshots();
+  }
+
+  /// Totais sem baixar as notícias (consulta de contagem).
+  Future<(int total, int published, int draft)> counts() async {
+    Future<int> count(Query<Map<String, dynamic>> q) async =>
+        (await q.count().get()).count ?? 0;
+    return (
+      await count(_col),
+      await count(_col.where('status', isEqualTo: 'publicado')),
+      await count(_col.where('status', isEqualTo: 'rascunho')),
+    );
   }
 
   Future<PostModel?> getById(String postId) async {
