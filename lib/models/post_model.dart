@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'category_model.dart';
+import 'content_block.dart';
 import '../utils/search_normalizer.dart';
 
 /// Status de publicação de uma notícia.
@@ -225,6 +226,8 @@ class PostModel {
   final PostStatus status;
   final String? authorUid;
   final String? authorName;
+  final List<ContentBlock> blocks;
+  final PostMusic? music;
 
   PostModel({
     required this.id,
@@ -244,6 +247,8 @@ class PostModel {
     this.status = PostStatus.published,
     this.authorUid,
     this.authorName,
+    this.blocks = const [],
+    this.music,
   });
 
   bool get isPublished => status == PostStatus.published;
@@ -267,6 +272,8 @@ class PostModel {
       status: status,
       authorUid: authorUid ?? this.authorUid,
       authorName: authorName ?? this.authorName,
+      blocks: blocks,
+      music: music,
     );
   }
 
@@ -321,6 +328,8 @@ class PostModel {
       status: _statusFromString(data['status'] as String?),
       authorUid: data['autorUid'] as String?,
       authorName: data['autorNome'] as String?,
+      blocks: ContentBlock.listFrom(data['blocos']),
+      music: PostMusic.from(data['musica']),
     );
   }
 
@@ -365,6 +374,10 @@ class PostModel {
         ].join(' '),
       ),
     };
+    if (blocks.isNotEmpty) {
+      map['blocos'] = blocks.map((b) => b.toMap()).toList();
+      map['musica'] = music?.toMap();
+    }
     if (forCreate) {
       map['criadoEm'] = FieldValue.serverTimestamp();
     }
