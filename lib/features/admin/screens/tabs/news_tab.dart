@@ -53,8 +53,29 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
   // Guardando o Stream aqui, criado uma única vez, ele nunca muda de
   // identidade entre rebuilds — só é criado de novo se a tela inteira
   // for desmontada e remontada (troca real de aba/tela).
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _newsStream =
-      widget.newsService.allNewsStream();
+  // Paginação: 20 por vez. Busca e rascunhos leem a lista completa.
+  int _limit = 20;
+  int? _streamLimit = 20;
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _cached =
+      widget.newsService.allNewsStream(limit: 20);
+  (int, int, int) _counts = (0, 0, 0);
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> get _newsStream {
+    final full = _search.isNotEmpty || _filterStatus == PostStatus.draft;
+    final wanted = full ? null : _limit;
+    if (wanted != _streamLimit) {
+      _streamLimit = wanted;
+      _cached = widget.newsService.allNewsStream(limit: wanted);
+    }
+    return _cached;
+  }
+
+  Future<void> _loadCounts() async {
+    try {
+      final c = await widget.newsService.counts();
+      if (mounted) setState(() => _counts = c);
+    } catch (_) {}
+  }
 
   late final AnimationController _glowCtrl;
   late final Animation<double> _glowAnim;
@@ -70,7 +91,9 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
     _glowCtrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
+      value: 1, // parado: sem repintura contínua
+    );
+    _loadCounts();
 
     _glowAnim = Tween<double>(begin: 0.5, end: 1.0).animate(
       CurvedAnimation(parent: _glowCtrl, curve: Curves.easeInOut),
@@ -129,6 +152,7 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
         ),
       ),
     );
+    _loadCounts();
   }
 
   Future<void> _togglePublish(PostModel post) async {
@@ -136,6 +160,7 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
         ? PostStatus.unpublished
         : PostStatus.published;
     final pushResult = await widget.newsService.setStatus(post.id, newStatus);
+    _loadCounts();
     if (mounted && pushResult != null && !pushResult.success) {
       AppMessenger.error(pushResult.message ?? 'Falha ao enviar notificação push.');
     }
@@ -154,6 +179,7 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
     );
     if (confirmed == true) {
       await widget.newsService.deleteNews(post.id);
+      _loadCounts();
     }
   }
 
@@ -178,7 +204,8 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
         StreamBuilder(
           stream: _newsStream,
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
               return const Center(
                 child: CircularProgressIndicator(color: AppColors.primaryOrange),
               );
@@ -204,11 +231,9 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
             // Contagens por status calculadas sobre a lista completa,
             // antes de aplicar busca/filtro — para os chips do topo
             // sempre refletirem o total real.
-            final total = posts.length;
-            final publishedCount =
-                posts.where((p) => p.status == PostStatus.published).length;
-            final draftCount =
-                posts.where((p) => p.status == PostStatus.draft).length;
+            final (total, publishedCount, draftCount) = _counts;
+            final hasMore = _streamLimit != null &&
+                snapshot.data!.docs.length >= _streamLimit!;
 
             if (_filterStatus != null) {
               posts = posts.where((p) => p.status == _filterStatus).toList();
@@ -216,17 +241,6 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
             if (_search.isNotEmpty) {
               final q = _search.toLowerCase();
               posts = posts.where((p) => p.title.toLowerCase().contains(q)).toList();
-            } else if (_filterStatus == null ||
-                _filterStatus == PostStatus.published) {
-              // Sem busca ativa, em "Todas" ou em "Publicadas": mostra só
-              // as 3 notícias mais recentes (a lista já vem ordenada por
-              // atualizadoEm descendente do allNewsStream). São os dois
-              // filtros com volume alto (a maioria das notícias termina
-              // publicada), então nenhum dos dois precisa da lista
-              // completa nem de paginação aqui. Para ver as demais, o
-              // usuário busca pelo título. Outros filtros (Rascunhos)
-              // continuam mostrando a lista inteira daquele status.
-              posts = posts.take(3).toList();
             }
 
             // O header (contadores + chips + campo de busca) é um widget
@@ -262,43 +276,20 @@ class _NewsTabState extends State<NewsTab> with TickerProviderStateMixin {
                       },
                     ),
                     Expanded(
-                      child: posts.isEmpty
+                      child: posts.isEmpty && !hasMore
                           ? const AdminEmptyState(
                               icon: Icons.search_off_rounded,
                               message: 'Nenhuma notícia encontrada',
                             )
                           : ListView.builder(
                               padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                              itemCount: posts.length +
-                                  (_search.isEmpty &&
-                                          (_filterStatus == null ||
-                                              _filterStatus == PostStatus.published) &&
-                                          (_filterStatus == null
-                                                  ? total
-                                                  : publishedCount) >
-                                              3
-                                      ? 1
-                                      : 0),
+                              itemCount: posts.length + (hasMore ? 1 : 0),
                               itemBuilder: (context, i) {
                                 if (i == posts.length) {
-                                  // Aviso ao final das 3 mais recentes, só
-                                  // quando não há busca ativa, o filtro é
-                                  // "Todas" ou "Publicadas", e existem mais
-                                  // notícias daquele total além dessas 3.
-                                  final shownTotal = _filterStatus == null
-                                      ? total
-                                      : publishedCount;
-                                  return Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 16),
-                                    child: Text(
-                                      'Mostrando as 3 mais recentes de $shownTotal. '
-                                      'Busque pelo título para ver as demais.',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: AppColors.textSecondary,
-                                        fontSize: 12,
-                                      ),
-                                    ),
+                                  return TextButton(
+                                    onPressed: () =>
+                                        setState(() => _limit += 20),
+                                    child: const Text('Carregar mais'),
                                   );
                                 }
                                 return _NewsCard(
