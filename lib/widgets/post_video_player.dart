@@ -18,7 +18,17 @@ class PostVideoPlayer extends StatefulWidget {
     Key? key,
     required this.videoUrl,
     this.frameConfig = VideoFrameConfig.original,
+    this.silent = false,
+    this.active,
+    this.onPlaying,
   }) : super(key: key);
+
+  /// true = sem o áudio original (a música da matéria acompanha).
+  final bool silent;
+
+  /// Só um vídeo toca por vez: quem começa grava o próprio estado aqui.
+  final ValueNotifier<Object?>? active;
+  final ValueChanged<bool>? onPlaying;
 
   final String videoUrl;
   final VideoFrameConfig frameConfig;
@@ -33,25 +43,44 @@ class _PostVideoPlayerState extends State<PostVideoPlayer> {
   bool _hasError = false;
   bool _muted = false;
   bool _showControls = true;
+  bool _wasPlaying = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
+    _muted = widget.silent;
+    widget.active?.addListener(_onActive);
+    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl),
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: widget.silent))
       ..initialize().then((_) {
         if (!mounted) return;
+        if (widget.silent) _controller.setVolume(0);
         setState(() => _initialized = true);
       }).catchError((_) {
         if (!mounted) return;
         setState(() => _hasError = true);
       });
     _controller.addListener(() {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      final playing = _controller.value.isPlaying;
+      if (playing != _wasPlaying) {
+        _wasPlaying = playing;
+        if (playing) widget.active?.value = this;
+        widget.onPlaying?.call(playing);
+      }
+      setState(() {});
     });
+  }
+
+  void _onActive() {
+    if (widget.active?.value != this && _controller.value.isPlaying) {
+      _controller.pause();
+    }
   }
 
   @override
   void dispose() {
+    widget.active?.removeListener(_onActive);
     _controller.dispose();
     super.dispose();
   }
@@ -280,6 +309,7 @@ class _PostVideoPlayerState extends State<PostVideoPlayer> {
                           style: const TextStyle(
                               color: Colors.white, fontSize: 11),
                         ),
+                        if (!widget.silent)
                         IconButton(
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
