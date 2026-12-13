@@ -72,6 +72,9 @@ export function toPost(raw) {
     coverRatio: typeof raw.capaAspectRatio === 'number' ? raw.capaAspectRatio : null,
     gallery: Array.isArray(raw.galeria) ? raw.galeria.filter(Boolean) : [],
     video: webVideoUrl(raw.videoUrl || ''),
+    blocks: (Array.isArray(raw.blocos) ? raw.blocos : []).filter(Boolean)
+      .map((b) => (b.tipo === 'video' ? { ...b, url: webVideoUrl(b.url || '') } : b)),
+    music: raw.musica?.url ? raw.musica : null,
     author: raw.autorNome || '',
     publishedAt: raw.publicadoEm || raw.criadoEm || null,
     updatedAt: raw.atualizadoEm || null,
