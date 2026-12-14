@@ -218,35 +218,8 @@ class _HomeScreenState extends State<HomeScreen>
                   onTap: () => Scaffold.of(context).openDrawer(),
                 ),
               ),
-              title: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const _PulsingLogoBadge(),
-                  const SizedBox(width: 10),
-                  ShaderMask(
-                    shaderCallback: (bounds) =>
-                        AppColors.orangeGradient.createShader(bounds),
-                    child: const Text(
-                      'HORIZONTE',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 2,
-                      ),
-                    ),
-                  ),
-                  const Text(
-                    ' NEWS',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w300,
-                      letterSpacing: 2,
-                    ),
-                  ),
-                ],
-              ),
+              title: const FittedBox(
+                  fit: BoxFit.scaleDown, child: _ShineTitle()),
               centerTitle: true,
               actions: [
                 const NotificationBell(),
@@ -462,183 +435,9 @@ class _HomeScreenState extends State<HomeScreen>
 
 // ── Badge do logo com pulso de brilho (substitui o ícone de globo) ──────────
 
-class _PulsingLogoBadge extends StatefulWidget {
-  const _PulsingLogoBadge();
 
-  @override
-  State<_PulsingLogoBadge> createState() => _PulsingLogoBadgeState();
-}
 
-class _PulsingLogoBadgeState extends State<_PulsingLogoBadge>
-    with TickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _pulse;
-  late final AnimationController _fireCtrl;
 
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
-    _pulse = Tween<double>(begin: 0.55, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
-    );
-    _fireCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 3),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    _fireCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: Listenable.merge([_pulse, _fireCtrl]),
-      builder: (_, __) => SizedBox(
-        width: 42,
-        height: 42,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Partículas soltas ao redor do badge
-            CustomPaint(
-              size: const Size(42, 42),
-              painter: _BadgeParticlePainter(_fireCtrl.value),
-            ),
-            // Glow duplo (laranja + vermelho-fogo)
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primaryOrange
-                        .withOpacity(0.55 * _pulse.value),
-                    blurRadius: 16 * _pulse.value,
-                    spreadRadius: 2 * _pulse.value,
-                  ),
-                  BoxShadow(
-                    color: const Color(0xFFFF3300)
-                        .withOpacity(0.30 * _fireCtrl.value.clamp(0.0, 1.0)),
-                    blurRadius: 22,
-                    spreadRadius: 1,
-                  ),
-                ],
-              ),
-            ),
-            // Anel de fogo giratório
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: SweepGradient(
-                  colors: [
-                    AppColors.primaryOrange.withOpacity(0.0),
-                    AppColors.primaryOrange.withOpacity(0.9 * _pulse.value),
-                    const Color(0xFFFF3300).withOpacity(0.7),
-                    AppColors.primaryOrange.withOpacity(0.0),
-                  ],
-                  stops: const [0.0, 0.3, 0.6, 1.0],
-                  transform: GradientRotation(_fireCtrl.value * 2 * math.pi),
-                ),
-              ),
-            ),
-            // Núcleo do badge
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: AppColors.orangeGradient,
-                border: Border.all(
-                  color: Colors.white.withOpacity(0.15),
-                  width: 0.5,
-                ),
-              ),
-              child: Center(
-                child: const Text(
-                  'HN',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.2,
-                    height: 1,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BadgeParticlePainter extends CustomPainter {
-  final double t;
-  _BadgeParticlePainter(this.t);
-
-  static final _particles = List.generate(6, (i) {
-    final rng = math.Random(i * 17);
-    return _BadgeParticle(
-      angle: rng.nextDouble() * 2 * math.pi,
-      radiusJitter: rng.nextDouble(),
-      speed: 0.5 + rng.nextDouble() * 0.8,
-      size: 0.8 + rng.nextDouble() * 1.2,
-    );
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final paint = Paint()..style = PaintingStyle.fill;
-
-    for (final p in _particles) {
-      final angle = p.angle + t * 2 * math.pi * p.speed;
-      final radius = 17 + p.radiusJitter * 4;
-      final wobble = math.sin(t * 2 * math.pi * p.speed * 2) * 2;
-      final pos = center +
-          Offset(math.cos(angle), math.sin(angle)) * (radius + wobble);
-      final opacity =
-          (0.15 + math.sin((t + p.radiusJitter) * math.pi).abs() * 0.35)
-              .clamp(0.0, 0.5);
-
-      paint
-        ..color = (p.speed > 1.1 ? const Color(0xFFFF3300) : AppColors.primaryOrange)
-            .withOpacity(opacity)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2);
-
-      canvas.drawCircle(pos, p.size, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BadgeParticlePainter old) => old.t != t;
-}
-
-class _BadgeParticle {
-  final double angle;
-  final double radiusJitter;
-  final double speed;
-  final double size;
-  _BadgeParticle({
-    required this.angle,
-    required this.radiusJitter,
-    required this.speed,
-    required this.size,
-  });
-}
 
 class _HeaderParticlePainter extends CustomPainter {
   final double progress;
@@ -940,6 +739,80 @@ class _AnimatedCardWrapperState extends State<_AnimatedCardWrapper>
     return FadeTransition(
       opacity: _opacity,
       child: SlideTransition(position: _slide, child: widget.child),
+    );
+  }
+}
+
+/// Nome do app com o mesmo brilho do site: passa por "HORIZONTE" e depois
+/// por "NEWS", repetindo a cada 5 s.
+class _ShineTitle extends StatefulWidget {
+  const _ShineTitle();
+
+  @override
+  State<_ShineTitle> createState() => _ShineTitleState();
+}
+
+class _ShineTitleState extends State<_ShineTitle>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 5),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Widget _word(String text, FontWeight weight, Gradient base, Color shine,
+      double from, double to) {
+    final label = Text(
+      text,
+      style: TextStyle(
+        color: Colors.white,
+        fontSize: 19,
+        fontWeight: weight,
+        letterSpacing: 2,
+      ),
+    );
+    // Posição da faixa de luz: de fora à esquerda até fora à direita.
+    final t = Curves.easeInOut
+        .transform(((_ctrl.value - from) / (to - from)).clamp(0.0, 1.0));
+    return Stack(children: [
+      ShaderMask(shaderCallback: base.createShader, child: label),
+      ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (bounds) => LinearGradient(
+          colors: [shine.withOpacity(0), shine, shine.withOpacity(0)],
+          stops: const [0.38, 0.5, 0.62],
+        ).createShader(bounds.shift(Offset(bounds.width * (t * 1.4 - 0.7), 0))),
+        child: label,
+      ),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, __) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _word('HORIZONTE', FontWeight.w900, AppColors.orangeGradient,
+                const Color(0xFFFFF6E6), 0.0, 0.5),
+            const SizedBox(width: 7),
+            _word(
+                'NEWS',
+                FontWeight.w300,
+                const LinearGradient(colors: [Colors.white, Colors.white]),
+                const Color(0xFFFFB74D),
+                0.45,
+                0.75),
+          ],
+        ),
+      ),
     );
   }
 }
