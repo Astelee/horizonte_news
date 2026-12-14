@@ -10,6 +10,7 @@ import '../config/app_colors.dart';
 import '../config/badge_3d_config.dart';
 import '../services/xp_service.dart';
 import 'medal_3d_painter.dart';
+import 'animated_emblem.dart';
 
 // ═══════════════════════════════════════════════════════════════════
 // WIDGETS DAS MEDALHAS 3D
@@ -111,26 +112,12 @@ class Medal3DCanvas extends StatelessWidget {
   }) : super(key: key);
 
   @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: CustomPaint(
-        size: Size.square(size),
-        painter: Medal3DPainter(
-          spec: spec,
-          unlocked: unlocked,
-          rotX: rotX,
-          rotY: rotY,
-          shine: shine,
-          flash: flash,
-          glow: glow,
-          sparkle: sparkle,
-          burst: burst,
-          appear: appear,
-          quality: quality,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => AnimatedEmblem(
+        spec: spec,
+        size: size,
+        unlocked: unlocked,
+        animate: quality != Medal3DQuality.low,
+      );
 }
 
 /// Medalha minúscula e estática (comentários, ao lado do nome).
@@ -300,13 +287,8 @@ class _Medal3DState extends State<Medal3D> with TickerProviderStateMixin {
       !_reduceMotion &&
       Medal3DPerf.quality != Medal3DQuality.low;
 
-  void _syncIdle() {
-    if (_idleWanted) {
-      if (!_idle.isAnimating) _idle.repeat();
-    } else if (_idle.isAnimating) {
-      _idle.stop();
-    }
-  }
+  // Emblemas parados: sem balanço contínuo.
+  void _syncIdle() => _idle.stop();
 
   double _spinAngle(double u) {
     if (_reduceMotion) return 0;
@@ -387,30 +369,10 @@ class _Medal3DState extends State<Medal3D> with TickerProviderStateMixin {
     final sized = SizedBox(width: widget.size, height: widget.size, child: medal);
     if (!widget.interactive) return sized;
 
+    // Toque só abre os detalhes, sem mover a medalha.
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTapDown: (d) {
-        _pressDx = ((d.localPosition.dx / widget.size) * 2 - 1)
-            .clamp(-1.0, 1.0)
-            .toDouble();
-        _pressDy = ((d.localPosition.dy / widget.size) * 2 - 1)
-            .clamp(-1.0, 1.0)
-            .toDouble();
-        _press.forward();
-      },
-      onTapUp: (_) => _press.reverse(),
-      onTapCancel: () => _press.reverse(),
-      onTap: () {
-        HapticFeedback.selectionClick();
-        if (!_reduceMotion) _spin.forward(from: 0);
-        final cb = widget.onTap;
-        if (cb != null) {
-          // Dá tempo de ver a resposta ao toque antes de abrir os detalhes.
-          Future.delayed(const Duration(milliseconds: 240), () {
-            if (mounted) cb();
-          });
-        }
-      },
+      onTap: widget.onTap,
       child: sized,
     );
   }
@@ -763,11 +725,7 @@ class _MedalViewerState extends State<_MedalViewer>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduce = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    if (!_reduce && widget.unlocked) {
-      if (!_idle.isAnimating) _idle.repeat();
-    } else {
-      _idle.stop();
-    }
+    _idle.stop();
   }
 
   @override
@@ -777,32 +735,6 @@ class _MedalViewerState extends State<_MedalViewer>
     _relax.dispose();
     Medal3DPerf.release();
     super.dispose();
-  }
-
-  void _onPanStart(DragStartDetails d) {
-    _inertia.stop();
-    _relax.stop();
-    setState(() => _dragging = true);
-  }
-
-  void _onPanUpdate(DragUpdateDetails d) {
-    setState(() {
-      _ry += d.delta.dx * 0.012;
-      // Inclinação vertical limitada (~25°).
-      _rx = (_rx - d.delta.dy * 0.008).clamp(-0.45, 0.45).toDouble();
-    });
-  }
-
-  void _onPanEnd(DragEndDetails d) {
-    setState(() => _dragging = false);
-    // Inércia controlada: velocidade angular limitada e atrito alto.
-    final v = (d.velocity.pixelsPerSecond.dx * 0.012).clamp(-6.0, 6.0).toDouble();
-    if (!_reduce && v.abs() > 0.25) {
-      _inertia.animateWith(FrictionSimulation(0.02, _ry, v));
-    }
-    _rxFrom = _rx;
-    _rxTo = -0.08;
-    _relax.forward(from: 0);
   }
 
   @override
@@ -855,49 +787,19 @@ class _MedalViewerState extends State<_MedalViewer>
                     onPressed: () => Navigator.of(context).maybePop(),
                   ),
                 ),
-                // Medalha fora da rolagem: o arrasto nunca briga com ela.
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onPanStart: _onPanStart,
-                  onPanUpdate: _onPanUpdate,
-                  onPanEnd: _onPanEnd,
-                  child: AnimatedBuilder(
-                    animation: Listenable.merge([_idle, _inertia, _relax]),
-                    builder: (context, _) {
-                      var rx = _rx;
-                      var ry = _ry;
-                      var shine = 0.2 + 0.0;
-                      var glow = 0.5;
-                      var sparkle = 0.25;
-                      if (_idle.isAnimating && !_dragging) {
-                        final t = _idle.value * 2 * math.pi;
-                        ry += 0.035 * math.sin(t);
-                        rx += 0.03 * math.cos(t);
-                        shine = _idle.value;
-                        glow = 0.5 + 0.5 * math.sin(t);
-                        sparkle = _idle.value;
-                      }
-                      return Medal3DCanvas(
-                        spec: spec,
-                        size: medalSize,
-                        unlocked: widget.unlocked,
-                        rotX: rx,
-                        rotY: ry,
-                        shine: shine,
-                        glow: glow,
-                        sparkle: sparkle,
-                        quality: quality,
-                      );
-                    },
-                  ),
+                // Medalha parada: sem giro por toque ou animação.
+                Medal3DCanvas(
+                  spec: spec,
+                  size: medalSize,
+                  unlocked: widget.unlocked,
+                  rotX: _rx,
+                  rotY: _ry,
+                  shine: 0.2,
+                  glow: 0.5,
+                  sparkle: 0.25,
+                  quality: quality,
                 ),
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    'Arraste para girar a medalha',
-                    style: TextStyle(color: Color(0xFF666666), fontSize: 11),
-                  ),
-                ),
+                const SizedBox(height: 8),
                 Flexible(
                   child: SingleChildScrollView(
                     physics: const ClampingScrollPhysics(),
