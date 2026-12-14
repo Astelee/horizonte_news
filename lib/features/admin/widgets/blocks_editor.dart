@@ -38,10 +38,17 @@ class _Item {
 class BlocksEditorState extends State<BlocksEditor> {
   final _picker = ImagePicker();
   final _cloud = CloudinaryUploadService();
-  // Matéria nova já abre com o campo da legenda.
-  late final List<_Item> _items = widget.initial.isEmpty
-      ? [_Item(ContentBlock(id: _newId(), type: BlockType.text))]
-      : widget.initial.map(_Item.new).toList();
+  late final List<_Item> _items = _initialItems();
+  late final _Item _caption =
+      _items.firstWhere((i) => i.block.type == BlockType.text);
+
+  List<_Item> _initialItems() {
+    final list = widget.initial.map(_Item.new).toList();
+    if (!list.any((i) => i.block.type == BlockType.text)) {
+      list.insert(0, _Item(ContentBlock(id: 'legenda', type: BlockType.text)));
+    }
+    return list;
+  }
 
   late PostMusic? music = widget.initialMusic;
   bool _sendingMusic = false;
@@ -207,10 +214,23 @@ class BlocksEditorState extends State<BlocksEditor> {
         ]),
         TextField(
           controller: c,
-          minLines: 4,
-          maxLines: 12,
+          minLines: 5,
+          maxLines: null,
           style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(hintText: 'Escreva a legenda da matéria'),
+          decoration: InputDecoration(
+            hintText: 'Escreva a legenda da matéria',
+            hintStyle: const TextStyle(color: Colors.white38),
+            filled: true,
+            fillColor: const Color(0xFF0D0D0D),
+            contentPadding: const EdgeInsets.all(16),
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: Colors.white12)),
+            focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide:
+                    const BorderSide(color: AppColors.primaryOrange)),
+          ),
         ),
       ]);
     }
@@ -240,65 +260,112 @@ class BlocksEditorState extends State<BlocksEditor> {
     ]);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    const names = {
-      BlockType.text: 'Legenda',
-      BlockType.photo: 'Foto',
-      BlockType.video: 'Vídeo',
-    };
-    return Column(children: [
-      for (var i = 0; i < _items.length; i++)
-        Card(
-          key: ValueKey(_items[i].block.id),
-          color: const Color(0xFF141414),
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Column(children: [
-              Row(children: [
-                Expanded(
-                    child: Text(names[_items[i].block.type]!,
-                        style: const TextStyle(
-                            color: AppColors.primaryOrange,
-                            fontWeight: FontWeight.w800))),
-                IconButton(
-                    onPressed: () => _move(i, -1),
-                    icon: const Icon(Icons.arrow_upward, color: Colors.white70)),
-                IconButton(
-                    onPressed: () => _move(i, 1),
-                    icon:
-                        const Icon(Icons.arrow_downward, color: Colors.white70)),
-                IconButton(
-                    onPressed: () => _remove(_items[i]),
-                    icon:
-                        const Icon(Icons.delete_outline, color: Colors.white70)),
-              ]),
-              _body(_items[i]),
-            ]),
+  static const _photoColor = Color(0xFF2F80ED);
+  static const _videoColor = Color(0xFF8E5CF7);
+  static const _musicColor = Color(0xFF1FA971);
+
+  Widget _action(
+          String label, IconData icon, Color color, VoidCallback onTap) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: FilledButton.icon(
+          onPressed: onTap,
+          icon: Icon(icon),
+          label: Text(label,
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+          style: FilledButton.styleFrom(
+            backgroundColor: color,
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(52),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14)),
           ),
         ),
-      if (_sendingMusic)
-        const LinearProgressIndicator()
-      else
-        ListTile(
-          leading:
-              const Icon(Icons.music_note, color: AppColors.primaryOrange),
-          title: Text(music?.name ?? 'Adicionar música (conteúdo autorizado)',
-              style: const TextStyle(color: Colors.white)),
-          onTap: _pickMusic,
-          trailing: music == null
-              ? null
-              : IconButton(
-                  onPressed: () => setState(() => music = null),
-                  icon: const Icon(Icons.close, color: Colors.white70)),
-        ),
-      Wrap(spacing: 8, children: [
-        for (final t in BlockType.values)
-          OutlinedButton.icon(
-              onPressed: () => _add(t),
-              icon: const Icon(Icons.add),
-              label: Text(names[t]!)),
-      ]),
-    ]);
+      );
+
+  Widget _card(int i) {
+    final item = _items[i];
+    // A legenda é um campo fixo, sem cabeçalho nem botões de mover.
+    if (identical(item, _caption)) {
+      return KeyedSubtree(key: ValueKey(item.block.id), child: _body(item));
+    }
+    final type = item.block.type;
+    final color = type == BlockType.photo
+        ? _photoColor
+        : type == BlockType.video
+            ? _videoColor
+            : AppColors.primaryOrange;
+    final name = type == BlockType.photo
+        ? 'Foto'
+        : type == BlockType.video
+            ? 'Vídeo'
+            : 'Texto extra';
+    return Card(
+      key: ValueKey(item.block.id),
+      color: const Color(0xFF141414),
+      margin: const EdgeInsets.only(top: 10),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: color)),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(children: [
+          Row(children: [
+            Expanded(
+                child: Text(name,
+                    style: TextStyle(
+                        color: color, fontWeight: FontWeight.w800))),
+            IconButton(
+                tooltip: 'Subir',
+                onPressed: () => _move(i, -1),
+                icon: const Icon(Icons.arrow_upward, color: Colors.white70)),
+            IconButton(
+                tooltip: 'Descer',
+                onPressed: () => _move(i, 1),
+                icon:
+                    const Icon(Icons.arrow_downward, color: Colors.white70)),
+            IconButton(
+                tooltip: 'Excluir',
+                onPressed: () => _remove(item),
+                icon:
+                    const Icon(Icons.delete_outline, color: Colors.white70)),
+          ]),
+          _body(item),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < _items.length; i++) _card(i),
+          const SizedBox(height: 6),
+          _action('Adicionar foto', Icons.add_photo_alternate_rounded,
+              _photoColor, () => _add(BlockType.photo)),
+          _action('Adicionar vídeo', Icons.video_call_rounded, _videoColor,
+              () => _add(BlockType.video)),
+          if (_sendingMusic) ...[
+            const SizedBox(height: 14),
+            const LinearProgressIndicator(color: _musicColor),
+            const Text('Enviando música...',
+                style: TextStyle(color: Colors.white70)),
+          ] else
+            _action(
+                music == null
+                    ? 'Adicionar música de fundo'
+                    : 'Trocar música: ${music!.name}',
+                Icons.library_music_rounded,
+                _musicColor,
+                _pickMusic),
+          if (music != null && !_sendingMusic)
+            TextButton.icon(
+                onPressed: () => setState(() => music = null),
+                icon: const Icon(Icons.close, color: Colors.redAccent),
+                label: const Text('Remover música',
+                    style: TextStyle(color: Colors.redAccent))),
+        ]);
   }
 }
