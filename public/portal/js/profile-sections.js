@@ -9,6 +9,7 @@
 import { levelColor, levelGradient, levelTitle, nextLevelUnlock, MAX_LEVEL } from './levels.js';
 import { isPremiumActive, premiumExpiresAtMs } from './name-style.js';
 import { ageOn, parseBirthDate, MIN_AGE } from './user-model.js';
+import { emblemSvg } from './emblem-art.js';
 
 export function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -165,11 +166,8 @@ export function emblemsHtml(xp) {
   const locked = items.filter((a) => !a.unlocked);
 
   const medal = (a) => {
-    const disc = a.unlocked
-      ? `background:linear-gradient(135deg, ${a.color}, ${shade(a.color, 0.55)})`
-      : 'background:#1A1A1A';
     return `<div class="pf-medal${a.unlocked ? '' : ' pf-medal--locked'}" data-emblem-id="${escapeHtml(a.id)}">
-      <span class="pf-medal__disc" style="${disc};--pf-c:${a.color}">${iconSvg(a.icon)}</span>
+      <span style="display:block">${emblemSvg(a.id, iconSvg(a.icon), 92, a.unlocked)}</span>
       <span class="pf-medal__title">${escapeHtml(a.title)}</span>
       <span class="pf-medal__desc">${escapeHtml(a.description)}</span>
     </div>`;
