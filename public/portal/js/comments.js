@@ -29,9 +29,10 @@ import { activateAuras } from './aura.js';
 import { parseNameStyle, styledNameHtml, paintNameCanvases, stopNameCanvases } from './name-style.js';
 import { petInlineHtml, subscriberBadgeHtml, activePremiumTier } from './ranking.js';
 import { paintPetCanvases } from './pets.js';
+import { emblemSvg } from './emblem-art.js';
 import { paintPremiumAvatarCanvases, startPremiumAvatarAnim, activePremiumAvatarFor } from './premium-avatars.js';
 import { startAvatarPhotoCycles } from './avatar-cycle.js';
-import { ACHIEVEMENTS } from './profile-sections.js';
+import { ACHIEVEMENTS, iconSvg } from './profile-sections.js';
 import { levelTitle, rarityLabel, clampLevel } from './levels.js';
 import { ageOn } from './user-model.js';
 
@@ -624,7 +625,10 @@ function profileSheetHtml({ doc, live, uid }) {
       ${age != null ? `<p class="muted">${age} anos</p>` : ''}
       <p class="muted">Nível ${level} · ${esc(levelTitle(level))} · ${esc(rarityLabel(level))}</p>
       <p class="cm-sheet-pet">${petInlineHtml({ level, petId: xp.equippedPetId ?? d.userEquippedPetId })}${totalXp > 0 ? `<span class="muted">${totalXp} XP</span>` : ''}</p></div></div>
-    ${achs.length ? `<div class="cm-sheet-achs">${achs.map((a) => `<span class="cm-ach" title="${esc(byId.get(a)?.description || a)}">${esc(byId.get(a)?.title || a)}</span>`).join('')}</div>` : '<p class="muted">Sem conquistas ainda.</p>'}
+    ${achs.length ? `<div class="cm-sheet-achs">${achs.map((a) => {
+      const def = byId.get(a);
+      return def ? `<span title="${esc(def.title)}">${emblemSvg(a, iconSvg(def.icon), 70)}</span>` : '';
+    }).join('')}</div>` : '<p class="muted">Sem conquistas ainda.</p>'}
   </div>`;
 }
 
