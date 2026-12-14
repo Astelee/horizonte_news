@@ -1,3 +1,5 @@
+import 'animated_emblem.dart';
+import '../config/badge_3d_config.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../config/badge_config.dart';
@@ -222,12 +224,14 @@ class UnlockedBadgesRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (unlockedAchievements.isEmpty) return const SizedBox.shrink();
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: _topByRarity.map((id) => Padding(
-        padding: const EdgeInsets.only(left: 4),
-        child: AchievementBadgeInline(achievementId: id, size: badgeSize),
-      )).toList(),
+    // Perfil aberto pelos comentários: emblemas grandes e animados.
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        for (final id in _topByRarity)
+          AnimatedEmblem(spec: Badge3DConfig.specFor(id), size: 62),
+      ],
     );
   }
 }
