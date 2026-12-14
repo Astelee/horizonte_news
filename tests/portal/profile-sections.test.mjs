@@ -131,8 +131,9 @@ test('emblemas: desbloqueado/bloqueado e pílula "X / 10"', () => {
   assert.ok(html.includes('BLOQUEADOS'));
   assert.ok(html.includes('data-emblem-id="first_login"'));
   assert.ok(html.includes('data-emblem-id="level_30"'));
-  // Desbloqueado: gradiente da cor; bloqueado: disco cinza.
-  assert.ok(html.includes('linear-gradient(135deg, #29B6F6'));
+  // Emblemas atuais são SVGs animados: a cor desbloqueada aparece na paleta
+  // do SVG (stop-color), não mais em um gradiente CSS no HTML externo.
+  assert.ok(html.includes('stop-color="#29B6F6"'));
   assert.ok(html.includes('pf-medal--locked'));
   const locked = (html.match(/pf-medal--locked/g) || []).length;
   assert.equal(locked, 8);
