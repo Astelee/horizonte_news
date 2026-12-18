@@ -13,6 +13,7 @@ import '../../../services/cloudinary_upload_service.dart';
 import '../services/admin_news_service.dart';
 import '../services/push_notification_service.dart';
 import '../../../utils/plain_text_html_converter.dart';
+import '../../../utils/case_context_menu.dart';
 import '../widgets/news_image_crop_screen.dart';
 import '../widgets/blocks_editor.dart';
 import '../../../widgets/post_blocks_view.dart';
@@ -1038,6 +1039,7 @@ class _CounterTextField extends StatelessWidget {
         TextField(
           controller: controller,
           focusNode: focusNode,
+          contextMenuBuilder: caseContextMenuBuilder,
           maxLines: maxLines,
           minLines: minLines,
           textCapitalization: TextCapitalization.sentences,
