@@ -6,7 +6,7 @@ import '../../../config/app_colors.dart';
 import '../../../models/content_block.dart';
 import '../../../models/post_model.dart';
 import '../../../services/cloudinary_upload_service.dart';
-import '../../../utils/text_case.dart';
+import '../../../utils/case_context_menu.dart';
 import 'news_image_crop_screen.dart';
 import 'video_frame_editor.dart';
 
@@ -136,7 +136,10 @@ class BlocksEditorState extends State<BlocksEditor> {
       if (file == null || !mounted) return;
     }
     final item = _Item(ContentBlock(id: _newId(), type: type))..file = file;
-    setState(() => _items.add(item));
+    // Vídeo entra no início (acima da legenda); foto vai para o fim.
+    setState(() => type == BlockType.video
+        ? _items.insert(0, item)
+        : _items.add(item));
     if (file != null) await _upload(item);
   }
 
@@ -179,16 +182,6 @@ class BlocksEditorState extends State<BlocksEditor> {
         .addPostFrameCallback((_) => item.text?.dispose());
   }
 
-  void _case(TextEditingController c, TextCaseMode mode) {
-    if (c.text.isEmpty) return;
-    final s = c.selection;
-    final has = s.isValid && !s.isCollapsed;
-    final out = TextCase.apply(
-        c.text, has ? s.start : 0, has ? s.end : c.text.length, mode);
-    c.value = TextEditingValue(
-        text: out, selection: TextSelection.collapsed(offset: out.length));
-  }
-
   void _wrap(TextEditingController c, String tag) {
     final s = c.selection;
     if (!s.isValid || s.isCollapsed) return;
@@ -208,12 +201,10 @@ class BlocksEditorState extends State<BlocksEditor> {
         Wrap(children: [
           _tool('Negrito', () => _wrap(c, 'b')),
           _tool('Destacar', () => _wrap(c, 'mark')),
-          _tool('MAIÚSC.', () => _case(c, TextCaseMode.upper)),
-          _tool('minúsc.', () => _case(c, TextCaseMode.lower)),
-          _tool('Frase', () => _case(c, TextCaseMode.sentence)),
         ]),
         TextField(
           controller: c,
+          contextMenuBuilder: caseContextMenuBuilder,
           minLines: 5,
           maxLines: null,
           style: const TextStyle(color: Colors.white),
