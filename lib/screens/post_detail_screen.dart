@@ -7,6 +7,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/post_model.dart';
+import '../models/content_block.dart';
+import '../utils/cover_helper.dart';
 import '../providers/favorites_provider.dart';
 import '../providers/posts_provider.dart';
 import '../providers/user_xp_provider.dart';
@@ -495,7 +497,13 @@ class _PostDetailScreenState extends State<PostDetailScreen>
     // é dispensado — o player de verdade (com controles) já aparece
     // no conteúdo logo abaixo do título, e duplicar a prévia aqui em
     // cima (sem poder tocar) só confunde, parecendo um segundo vídeo.
-    final bool hasOwnThumbnail = post.thumbnailUrl.trim().isNotEmpty;
+    // Capa em vídeo: `capaUrl` é só um quadro dele (para os cards) e o
+    // próprio vídeo é o primeiro bloco — não duplica um hero em cima.
+    final bool coverIsVideo = isVideoPoster(post.thumbnailUrl) &&
+        post.blocks.isNotEmpty &&
+        post.blocks.first.type == BlockType.video;
+    final bool hasOwnThumbnail =
+        post.thumbnailUrl.trim().isNotEmpty && !coverIsVideo;
     double expandedHeight = hasOwnThumbnail ? 280 : 0;
     // Capa com proporção definida no recorte do editor: a altura do hero
     // acompanha essa proporção (largura / ratio), então a imagem aparece
