@@ -1,20 +1,17 @@
-import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:image_picker/image_picker.dart';
 import '../../../config/app_colors.dart';
 import '../../../models/category_model.dart';
 import '../../../models/post_model.dart';
-import '../../../services/cloudinary_upload_service.dart';
 import '../services/admin_news_service.dart';
 import '../services/push_notification_service.dart';
 import '../../../utils/plain_text_html_converter.dart';
 import '../../../utils/case_context_menu.dart';
-import '../widgets/news_image_crop_screen.dart';
+import '../../../utils/cover_helper.dart';
 import '../widgets/blocks_editor.dart';
 import '../../../widgets/post_blocks_view.dart';
 import '../../../models/content_block.dart';
@@ -86,19 +83,12 @@ const int _kSummarySoftLimit = 180;
 
 class _NewsEditorScreenState extends State<NewsEditorScreen>
     with TickerProviderStateMixin {
-  final _cloudinary = CloudinaryUploadService();
-  final _picker = ImagePicker();
-
   late final TextEditingController _titleCtrl;
   late final TextEditingController _summaryCtrl;
   final _blocksKey = GlobalKey<BlocksEditorState>();
   late final TextEditingController _categoryCtrl;
 
-  String _coverUrl = '';
-  double? _coverAspectRatio; // proporção definida no recorte da capa
   bool _customCategory = false; // "Outra categoria" selecionada
-  bool _coverLoadError = false;
-  bool _uploadingCover = false;
   bool _saving = false;
 
   // Controles do portal (site): destaque no carrossel e conteúdo patrocinado.
@@ -140,8 +130,6 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
           ? post.categories.first.name
           : '',
     );
-    _coverUrl = post?.thumbnailUrl ?? '';
-    _coverAspectRatio = post?.coverAspectRatio;
     final initialCategory = _categoryCtrl.text.trim();
     _customCategory = initialCategory.isNotEmpty &&
         !_kEditorCategories
@@ -220,8 +208,15 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
   List<ContentBlock> _initialBlocks() {
     final p = widget.existingPost;
     if (p == null) return const [];
-    if (p.blocks.isNotEmpty) return p.blocks;
+    // Capa em foto volta a ser o primeiro bloco do editor. Capa em vídeo
+    // (quadro gerado do vídeo) já é o primeiro bloco de vídeo.
+    final cover = p.thumbnailUrl.trim();
+    final coverBlocks = (cover.isNotEmpty && !isVideoPoster(cover))
+        ? [ContentBlock(id: 'capa', type: BlockType.photo, url: cover)]
+        : <ContentBlock>[];
+    if (p.blocks.isNotEmpty) return [...coverBlocks, ...p.blocks];
     return [
+      ...coverBlocks,
       if ((p.videoUrl ?? '').isNotEmpty)
         ContentBlock(
             id: 'v',
@@ -242,7 +237,8 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
         : [CategoryModel.fromString(_categoryCtrl.text.trim())];
 
     final editor = _blocksKey.currentState;
-    final blocks = editor?.blocks ?? _initialBlocks();
+    final composed = editor?.compose();
+    final blocks = composed?.blocks ?? _initialBlocks();
     final videos = blocks.where((b) => b.type == BlockType.video).toList();
 
     return PostModel(
@@ -256,8 +252,8 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
           .join(),
       blocks: blocks,
       music: editor?.music,
-      thumbnailUrl: _coverUrl,
-      coverAspectRatio: _coverUrl.isEmpty ? null : _coverAspectRatio,
+      thumbnailUrl: composed?.thumbnailUrl ?? '',
+      coverAspectRatio: composed?.coverRatio,
       gallery: [
         for (final b in blocks)
           if (b.type == BlockType.photo) b.url
@@ -271,64 +267,6 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
       authorUid: widget.existingPost?.authorUid,
       authorName: widget.existingPost?.authorName,
     );
-  }
-
-  /// Escolhe uma foto, abre o recorte e devolve o arquivo já recortado
-  /// (temporário) junto da proporção escolhida. Null se cancelar.
-  Future<({File file, double ratio})?> _pickAndCropImage() async {
-    final picked =
-        await _picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 85,
-        maxWidth: 1920,
-        maxHeight: 1920);
-    if (picked == null) return null;
-    final bytes = await picked.readAsBytes();
-    if (!mounted) return null;
-    final result = await Navigator.of(context).push<NewsCropResult>(
-      MaterialPageRoute(
-        builder: (_) => NewsImageCropScreen(imageBytes: bytes),
-        fullscreenDialog: true,
-      ),
-    );
-    if (result == null) return null;
-    final file = File(
-        '${Directory.systemTemp.path}/news_crop_${DateTime.now().microsecondsSinceEpoch}.png');
-    await file.writeAsBytes(result.bytes, flush: true);
-    return (file: file, ratio: result.aspectRatio);
-  }
-
-  Future<void> _pickAndUploadCover() async {
-    if (_uploadingCover) return;
-    final cropped = await _pickAndCropImage();
-    if (cropped == null) return;
-    setState(() {
-      _uploadingCover = true;
-      _coverLoadError = false;
-    });
-    try {
-      final url = await _cloudinary.uploadImage(cropped.file);
-      setState(() {
-        _coverUrl = url;
-        _coverAspectRatio = cropped.ratio;
-      });
-    } catch (e) {
-      _showError('Falha ao enviar imagem de capa. Verifique sua conexão '
-          'e tente novamente.');
-    } finally {
-      if (mounted) setState(() => _uploadingCover = false);
-      try {
-        await cropped.file.delete();
-      } catch (_) {}
-    }
-  }
-
-  void _removeCover() {
-    setState(() {
-      _coverUrl = '';
-      _coverAspectRatio = null;
-      _coverLoadError = false;
-    });
   }
 
   void _showError(String message) {
@@ -349,7 +287,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
       _showError('Digite o nome da categoria.');
       return false;
     }
-    if (_uploadingCover || (_blocksKey.currentState?.hasPending ?? false)) {
+    if (_blocksKey.currentState?.hasPending ?? false) {
       _showError('Aguarde os envios terminarem ou remova os que falharam.');
       return false;
     }
@@ -436,8 +374,8 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
         summary: _summaryCtrl.text.trim(),
         blocks: draft.blocks,
         music: draft.music,
-        coverUrl: _coverUrl,
-        coverAspectRatio: _coverAspectRatio,
+        coverUrl: draft.thumbnailUrl,
+        coverAspectRatio: draft.coverAspectRatio,
         categoryLabel:
             _categoryCtrl.text.trim().isEmpty ? null : _categoryCtrl.text.trim(),
         categoryColor: categoryOption?.color ?? AppColors.primaryOrange,
@@ -518,11 +456,15 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
                                   minLines: 1,
                                 ),
                                 const SizedBox(height: 14),
-                                _label('Legenda'),
+                                _label('Legenda e mídias (a primeira foto ou vídeo é a capa)'),
                                 BlocksEditor(
                                   key: _blocksKey,
                                   initial: _initialBlocks(),
                                   initialMusic: widget.existingPost?.music,
+                                  initialCoverRatio:
+                                      widget.existingPost?.coverAspectRatio,
+                                  titleController: _titleCtrl,
+                                  titleFocusNode: _titleFocusNode,
                                 ),
                                 const SizedBox(height: 14),
                                 _label('Categoria'),
@@ -531,23 +473,6 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
                                   customMode: _customCategory,
                                   onSelected: _selectCategory,
                                   onCustomSelected: _selectCustomCategory,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            _SectionCard(
-                              title: 'Mídia',
-                              icon: Icons.perm_media_rounded,
-                              children: [
-                                _CoverSection(
-                                  coverUrl: _coverUrl,
-                                  aspectRatio: _coverAspectRatio,
-                                  uploading: _uploadingCover,
-                                  loadError: _coverLoadError,
-                                  onPick: _pickAndUploadCover,
-                                  onRemove: _removeCover,
-                                  onLoadError: () =>
-                                      setState(() => _coverLoadError = true),
                                 ),
                               ],
                             ),
@@ -754,8 +679,6 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
   }
 
   Widget _buildActionButtons() {
-    final bool uploadingAny =
-        _uploadingCover;
     return Column(
       children: [
         // RepaintBoundary: o brilho pulsante repinta a cada frame; sem
@@ -781,7 +704,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
             width: double.infinity,
             child: ElevatedButton.icon(
               onPressed:
-                  uploadingAny ? null : () => _save(PostStatus.published),
+                  () => _save(PostStatus.published),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primaryOrange,
                 foregroundColor: Colors.white,
@@ -804,7 +727,7 @@ class _NewsEditorScreenState extends State<NewsEditorScreen>
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
-            onPressed: uploadingAny ? null : () => _save(PostStatus.draft),
+            onPressed: () => _save(PostStatus.draft),
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
               side: const BorderSide(color: Color(0xFF333333)),
@@ -1229,201 +1152,6 @@ class _CategorySelector extends StatelessWidget {
 // aplicados sobre o trecho selecionado no campo "Conteúdo completo".
 // Mesmas três ações de sempre; só o visual (labels com tooltip) foi
 // reforçado.
-// ═══════════════════════════════════════════════════════════════════
-class _CoverSection extends StatelessWidget {
-  final String coverUrl;
-  final double? aspectRatio;
-  final bool uploading;
-  final bool loadError;
-  final VoidCallback onPick;
-  final VoidCallback onRemove;
-  final VoidCallback onLoadError;
-
-  const _CoverSection({
-    required this.coverUrl,
-    required this.aspectRatio,
-    required this.uploading,
-    required this.loadError,
-    required this.onPick,
-    required this.onRemove,
-    required this.onLoadError,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Text(
-            'Imagem de capa',
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.4,
-            ),
-          ),
-        ),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: _CoverFrame(
-            aspectRatio: aspectRatio,
-            child: coverUrl.isEmpty
-                    ? const _EmptyMediaPlaceholder(
-                        icon: Icons.image_outlined,
-                        label: 'Nenhuma capa selecionada',
-                      )
-                    : Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (loadError)
-                            const _EmptyMediaPlaceholder(
-                              icon: Icons.broken_image_outlined,
-                              label: 'Não foi possível carregar esta imagem',
-                              isError: true,
-                            )
-                          else
-                            Image.network(
-                              coverUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stack) {
-                                WidgetsBinding.instance
-                                    .addPostFrameCallback((_) => onLoadError());
-                                return const _EmptyMediaPlaceholder(
-                                  icon: Icons.broken_image_outlined,
-                                  label: 'Não foi possível carregar esta imagem',
-                                  isError: true,
-                                );
-                              },
-                              loadingBuilder: (context, child, progress) {
-                                if (progress == null) return child;
-                                return const _MediaLoadingIndicator(
-                                    label: 'Carregando...');
-                              },
-                            ),
-                          if (!loadError)
-                            Positioned.fill(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      Colors.transparent,
-                                      Colors.black.withOpacity(0.35)
-                                    ],
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          Positioned(
-                            top: 8,
-                            right: 8,
-                            child: Tooltip(
-                              message: 'Remover capa',
-                              child: GestureDetector(
-                                onTap: onRemove,
-                                child: const CircleAvatar(
-                                  radius: 14,
-                                  backgroundColor: Colors.black87,
-                                  child: Icon(Icons.close_rounded,
-                                      size: 16, color: Colors.white),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: uploading ? null : onPick,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.primaryOrange,
-              side: BorderSide(color: AppColors.primaryOrange.withOpacity(0.5)),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              backgroundColor: AppColors.primaryOrange.withOpacity(0.06),
-            ),
-            icon: uploading
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: AppColors.primaryOrange),
-                  )
-                : Icon(coverUrl.isEmpty ? Icons.image_rounded : Icons.sync_alt_rounded,
-                    size: 18),
-            label: Text(
-              uploading
-                  ? 'Enviando imagem...'
-                  : (coverUrl.isEmpty ? 'Escolher capa' : 'Trocar capa'),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Moldura da capa: usa a proporção escolhida no recorte (a imagem
-/// aparece inteira, sem corte) ou altura fixa para capas antigas.
-class _CoverFrame extends StatelessWidget {
-  final double? aspectRatio;
-  final Widget child;
-  const _CoverFrame({required this.aspectRatio, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    final box = Container(
-      width: double.infinity,
-      height: aspectRatio == null ? 170 : null,
-      color: const Color(0xFF0A0A0A),
-      child: child,
-    );
-    return aspectRatio == null
-        ? box
-        : AspectRatio(aspectRatio: aspectRatio!, child: box);
-  }
-}
-
-class _MediaLoadingIndicator extends StatelessWidget {
-  final String label;
-  const _MediaLoadingIndicator({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-                strokeWidth: 2.4, color: AppColors.primaryOrange),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            label,
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _EmptyMediaPlaceholder extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -1554,7 +1282,10 @@ class _NewsPreviewSheet extends StatelessWidget {
                   padding: EdgeInsets.fromLTRB(
                       16, 0, 16, 24 + mq.viewPadding.bottom),
                   children: [
-                    if (coverUrl.isNotEmpty)
+                    // Capa em vídeo: o próprio vídeo aparece nos blocos.
+                    if (coverUrl.isNotEmpty && isVideoPoster(coverUrl))
+                      const SizedBox.shrink()
+                    else if (coverUrl.isNotEmpty)
                       ClipRRect(
                         borderRadius: BorderRadius.circular(12),
                         child: Image.network(
