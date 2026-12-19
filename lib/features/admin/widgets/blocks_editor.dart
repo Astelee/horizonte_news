@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../config/app_colors.dart';
@@ -7,6 +9,7 @@ import '../../../models/content_block.dart';
 import '../../../models/post_model.dart';
 import '../../../services/cloudinary_upload_service.dart';
 import '../../../utils/case_context_menu.dart';
+import '../../../utils/cover_helper.dart';
 import 'news_image_crop_screen.dart';
 import 'video_frame_editor.dart';
 
@@ -15,8 +18,21 @@ import 'video_frame_editor.dart';
 class BlocksEditor extends StatefulWidget {
   final List<ContentBlock> initial;
   final PostMusic? initialMusic;
-  const BlocksEditor(
-      {super.key, this.initial = const [], this.initialMusic});
+
+  /// Proporção da capa (foto) já salva, para a matéria que está sendo editada.
+  final double? initialCoverRatio;
+
+  /// Manchete: o botão "Aa" também age nela quando ela está selecionada.
+  final TextEditingController? titleController;
+  final FocusNode? titleFocusNode;
+  const BlocksEditor({
+    super.key,
+    this.initial = const [],
+    this.initialMusic,
+    this.initialCoverRatio,
+    this.titleController,
+    this.titleFocusNode,
+  });
 
   @override
   State<BlocksEditor> createState() => BlocksEditorState();
@@ -26,6 +42,8 @@ class _Item {
   ContentBlock block;
   final TextEditingController? text;
   File? file; // mantido para tentar de novo
+  Uint8List? original; // foto original (antes do recorte), p/ reajustar
+  double? ratio; // proporção escolhida no recorte (foto)
   bool uploading = false;
   bool failed = false;
 
@@ -44,6 +62,9 @@ class BlocksEditorState extends State<BlocksEditor> {
 
   List<_Item> _initialItems() {
     final list = widget.initial.map(_Item.new).toList();
+    for (final i in list) {
+      if (i.block.id == 'capa') i.ratio = widget.initialCoverRatio;
+    }
     if (!list.any((i) => i.block.type == BlockType.text)) {
       list.insert(0, _Item(ContentBlock(id: 'legenda', type: BlockType.text)));
     }
@@ -78,7 +99,8 @@ class BlocksEditorState extends State<BlocksEditor> {
     final config = await Navigator.of(context).push<VideoFrameConfig>(
       MaterialPageRoute(
           builder: (_) => VideoFrameEditor(
-              videoFile: item.file!,
+              videoFile: item.file,
+              videoUrl: item.file == null ? item.block.url : null,
               initialConfig: VideoFrameConfig.fromMap(item.block.frame)),
           fullscreenDialog: true),
     );
@@ -96,6 +118,30 @@ class BlocksEditorState extends State<BlocksEditor> {
           : b.url.isNotEmpty)
       .toList();
 
+  /// Capa automática: a primeira foto/vídeo da lista.
+  /// Foto → vira `capaUrl` e sai dos blocos. Vídeo → fica como primeiro
+  /// bloco e `capaUrl` recebe um quadro dele (para os cards).
+  ({String thumbnailUrl, double? coverRatio, List<ContentBlock> blocks})
+      compose() {
+    final all = blocks;
+    final idx = all.indexWhere((b) => b.type != BlockType.text);
+    if (idx < 0) return (thumbnailUrl: '', coverRatio: null, blocks: all);
+    final first = all[idx];
+    final rest = [...all]..removeAt(idx);
+    if (first.type == BlockType.photo) {
+      double? ratio;
+      for (final i in _items) {
+        if (i.block.id == first.id) ratio = i.ratio;
+      }
+      return (thumbnailUrl: first.url, coverRatio: ratio, blocks: rest);
+    }
+    return (
+      thumbnailUrl: videoPosterUrl(first.url),
+      coverRatio: null,
+      blocks: [first, ...rest],
+    );
+  }
+
   @override
   void dispose() {
     for (final i in _items) {
@@ -105,6 +151,9 @@ class BlocksEditorState extends State<BlocksEditor> {
   }
 
   String _newId() => '${DateTime.now().microsecondsSinceEpoch}';
+
+  Uint8List? _pickedOriginal;
+  double? _pickedRatio;
 
   Future<File?> _pick(BlockType type) async {
     if (type == BlockType.video) {
@@ -125,6 +174,8 @@ class BlocksEditorState extends State<BlocksEditor> {
           fullscreenDialog: true),
     );
     if (crop == null) return null;
+    _pickedOriginal = bytes;
+    _pickedRatio = crop.aspectRatio;
     return File('${Directory.systemTemp.path}/block_${_newId()}.png')
         .writeAsBytes(crop.bytes, flush: true);
   }
@@ -136,10 +187,11 @@ class BlocksEditorState extends State<BlocksEditor> {
       if (file == null || !mounted) return;
     }
     final item = _Item(ContentBlock(id: _newId(), type: type))..file = file;
-    // Vídeo entra no início (acima da legenda); foto vai para o fim.
-    setState(() => type == BlockType.video
-        ? _items.insert(0, item)
-        : _items.add(item));
+    if (type == BlockType.photo) {
+      item.original = _pickedOriginal;
+      item.ratio = _pickedRatio;
+    }
+    setState(() => _items.add(item));
     if (file != null) await _upload(item);
   }
 
@@ -148,6 +200,46 @@ class BlocksEditorState extends State<BlocksEditor> {
     final file = await _pick(item.block.type);
     if (file == null || !mounted) return;
     item.file = file;
+    if (item.block.type == BlockType.photo) {
+      item.original = _pickedOriginal;
+      item.ratio = _pickedRatio;
+    }
+    await _upload(item);
+  }
+
+  /// Reabre o recorte de uma foto já escolhida (ou já salva na matéria).
+  Future<void> _recrop(_Item item) async {
+    if (item.uploading) return;
+    var bytes = item.original;
+    if (bytes == null) {
+      try {
+        final client = HttpClient();
+        final req = await client.getUrl(Uri.parse(item.block.url));
+        final res = await req.close();
+        bytes = await consolidateHttpClientResponseBytes(res);
+        client.close();
+      } catch (_) {
+        bytes = null;
+      }
+    }
+    if (bytes == null || !mounted) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Não foi possível carregar a foto. Tente novamente.')));
+      }
+      return;
+    }
+    final crop = await Navigator.of(context).push<NewsCropResult>(
+      MaterialPageRoute(
+          builder: (_) => NewsImageCropScreen(imageBytes: bytes!),
+          fullscreenDialog: true),
+    );
+    if (crop == null || !mounted) return;
+    item.original = bytes;
+    item.ratio = crop.aspectRatio;
+    item.file = await File(
+            '${Directory.systemTemp.path}/block_${_newId()}.png')
+        .writeAsBytes(crop.bytes, flush: true);
     await _upload(item);
   }
 
@@ -191,6 +283,26 @@ class BlocksEditorState extends State<BlocksEditor> {
         text: out, selection: TextSelection.collapsed(offset: out.length));
   }
 
+  /// "Aa": age só no trecho selecionado — na manchete ou neste texto.
+  void _caseButton(TextEditingController c) {
+    final t = widget.titleController;
+    final tSel = t?.selection;
+    final titleSelected = t != null &&
+        tSel != null &&
+        tSel.isValid &&
+        !tSel.isCollapsed &&
+        ((widget.titleFocusNode?.hasFocus ?? false) ||
+            c.selection.isCollapsed);
+    final TextEditingController target = (titleSelected ? t : c)!;
+    final next = cycleCaseValue(target.value);
+    if (next == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Selecione um trecho do texto primeiro.')));
+      return;
+    }
+    target.value = next;
+  }
+
   Widget _tool(String label, VoidCallback onTap) =>
       TextButton(onPressed: onTap, child: Text(label));
 
@@ -201,6 +313,7 @@ class BlocksEditorState extends State<BlocksEditor> {
         Wrap(children: [
           _tool('Negrito', () => _wrap(c, 'b')),
           _tool('Destacar', () => _wrap(c, 'mark')),
+          _tool('Aa', () => _caseButton(c)),
         ]),
         TextField(
           controller: c,
@@ -209,7 +322,9 @@ class BlocksEditorState extends State<BlocksEditor> {
           maxLines: null,
           style: const TextStyle(color: Colors.white),
           decoration: InputDecoration(
-            hintText: 'Escreva a legenda da matéria',
+            hintText: identical(item, _caption)
+                ? 'Escreva a legenda da matéria'
+                : 'Escreva o texto',
             hintStyle: const TextStyle(color: Colors.white38),
             filled: true,
             fillColor: const Color(0xFF0D0D0D),
@@ -233,6 +348,8 @@ class BlocksEditorState extends State<BlocksEditor> {
             height: 160, cacheHeight: 480, fit: BoxFit.contain)
       else
         const Icon(Icons.movie_rounded, color: Colors.white54, size: 48),
+      if (item.block.type == BlockType.photo && item.block.url.isNotEmpty)
+        _tool('Ajustar proporção', () => _recrop(item)),
       if (item.block.type == BlockType.video)
         SwitchListTile(
           title: Text(
@@ -245,8 +362,8 @@ class BlocksEditorState extends State<BlocksEditor> {
           onChanged: (v) => setState(
               () => item.block = item.block.copyWith(originalAudio: v)),
         ),
-      if (item.block.type == BlockType.video && item.file != null)
-        _tool('Ajustar enquadramento', () => _frame(item)),
+      if (item.block.type == BlockType.video && item.block.url.isNotEmpty)
+        _tool('Ajustar proporção', () => _frame(item)),
       _tool('Substituir', () => _replace(item)),
     ]);
   }
@@ -286,11 +403,15 @@ class BlocksEditorState extends State<BlocksEditor> {
         : type == BlockType.video
             ? _videoColor
             : AppColors.primaryOrange;
-    final name = type == BlockType.photo
+    final isCover = type != BlockType.text &&
+        identical(
+            item, _items.firstWhere((i) => i.block.type != BlockType.text));
+    final base = type == BlockType.photo
         ? 'Foto'
         : type == BlockType.video
             ? 'Vídeo'
             : 'Texto extra';
+    final name = isCover ? '$base  •  CAPA' : base;
     return Card(
       key: ValueKey(item.block.id),
       color: const Color(0xFF141414),
@@ -334,6 +455,14 @@ class BlocksEditorState extends State<BlocksEditor> {
         children: [
           for (var i = 0; i < _items.length; i++) _card(i),
           const SizedBox(height: 6),
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text(
+                'A primeira foto ou vídeo da lista vira a capa. Use as setas para mudar a ordem.',
+                style: TextStyle(color: Colors.white54, fontSize: 12)),
+          ),
+          _action('Adicionar texto', Icons.notes_rounded,
+              AppColors.primaryOrange, () => _add(BlockType.text)),
           _action('Adicionar foto', Icons.add_photo_alternate_rounded,
               _photoColor, () => _add(BlockType.photo)),
           _action('Adicionar vídeo', Icons.video_call_rounded, _videoColor,
