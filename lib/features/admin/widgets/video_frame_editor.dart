@@ -26,11 +26,15 @@ import 'free_crop_overlay.dart';
 class VideoFrameEditor extends StatefulWidget {
   const VideoFrameEditor({
     Key? key,
-    required this.videoFile,
+    this.videoFile,
+    this.videoUrl,
     this.initialConfig,
-  }) : super(key: key);
+  })  : assert(videoFile != null || videoUrl != null),
+        super(key: key);
 
-  final File videoFile;
+  /// Arquivo local (vídeo recém-escolhido) ou [videoUrl] (já enviado).
+  final File? videoFile;
+  final String? videoUrl;
   final VideoFrameConfig? initialConfig;
 
   @override
@@ -67,7 +71,9 @@ class _VideoFrameEditorState extends State<VideoFrameEditor> {
             initial.cropWidth!, initial.cropHeight!)
         : _defaultFreeRect;
 
-    _controller = VideoPlayerController.file(widget.videoFile)
+    _controller = (widget.videoFile != null
+        ? VideoPlayerController.file(widget.videoFile!)
+        : VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl!)))
       ..initialize().then((_) {
         if (!mounted) return;
         setState(() => _initialized = true);
